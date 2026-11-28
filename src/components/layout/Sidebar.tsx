@@ -766,7 +766,9 @@ export default function Sidebar() {
                       </p>
                     )}
                     <p className="mt-2 border-t border-line-neutral-100 pt-2 text-xs text-content-neutral-600">
-                      ↑ ↓ Navigate · Enter Open · Esc Close
+                      <span className="text-accent">↑ ↓</span> Navigate ·{" "}
+                      <span className="text-accent">Enter</span> Open ·{" "}
+                      <span className="text-accent">Esc</span> Close
                     </p>
                   </MotionSurface>
                 )}
