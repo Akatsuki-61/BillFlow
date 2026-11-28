@@ -1327,9 +1327,10 @@ export default function OutsourcingView() {
                   </div>
 
                   <div className="vendor-actions-group">
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="small"
                       type="button"
-                      className="ui-button ui-button--secondary"
                       onClick={async () => {
                         try {
                           await window.billflow?.workspace?.archive?.(
@@ -1349,7 +1350,7 @@ export default function OutsourcingView() {
                       }}
                     >
                       {vendor.archivedAt ? "Restore" : "Archive"}
-                    </button>
+                    </Button>
                     <Button
                       variant="secondary"
                       size="small"
