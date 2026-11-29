@@ -845,22 +845,6 @@ export function DotMatrixCard({
           </div>
         </div>
       </div>
-
-      {!isDashboard && (
-        <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-          <span className="dashboard-widget-footer-copy truncate text-[12px]">
-            5-stage pipeline · {currency}
-          </span>
-          <Link
-            href="/invoices"
-            onClick={(e) => e.stopPropagation()}
-            className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
-          >
-            <span>Open Invoices</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      )}
     </div>
   );
 }
