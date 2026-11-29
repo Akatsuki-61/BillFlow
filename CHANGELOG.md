@@ -4,7 +4,7 @@ Notable changes between BillFlow desktop releases.
 
 ## v0.3.1 (2026-11-28)
 
-Bug-fix and stability release fixing macOS local AI crashes, upgrading the offline AI engine with optional loopback Ollama, adding an in-app GitHub Releases updater, reworking Smart Capture results and inline pickers, stacking concurrent notification toasts vertically, and polishing the Tasks board cards.
+Bug-fix and stability release fixing macOS local AI crashes, upgrading the offline AI engine with optional loopback Ollama, adding an in-app GitHub Releases updater, reworking Smart Capture results and inline pickers, stacking concurrent notification toasts vertically, polishing the Tasks board cards, smoothing page-to-page navigation, and adding staggered list animations on Outsourcing.
 
 ### What's New
 
@@ -27,10 +27,14 @@ Bug-fix and stability release fixing macOS local AI crashes, upgrading the offli
   - Replaced the left vertical bar on invoice-linked Kanban cards with a subtle top hue tint wash that smoothly deepens across all tiles sharing the same invoice on hover.
   - Reworked task category tags into tactile 3D keycap badges matching BillFlow's button/toggle aesthetic across Kanban cards, List view, and the Task Detail modal.
   - Replaced text priority badges on Kanban cards with matching-height (`24px`) 3D **Flag** icon badges using a clear 3-color priority system (**Red** High/Urgent, **Blue** Medium, **Green** Low).
+- **Smoother Page Transitions & Outsourcing List Animations:**
+  - Eliminated the brief blank/dark background flash when switching routes by replacing `.motion-page`'s `opacity: 0` fade-in with a subtle `0.94 → 1` settle, serving proper `text/x-component` static RSC payloads (`index.txt`) for `?_rsc=` / `RSC: 1` requests in Electron's `app://` protocol handler, caching immutable `/_next/static/` bundles, and replacing jarring `<Suspense>` fallbacks on Catalog and Outsourcing.
+  - Added one-by-one staggered row entrance animations (`listRowTransition`) to Outsourcing **Work Orders** and **Vendors** lists to match Expenses and Invoices while honoring `prefers-reduced-motion`.
 
 ### Fixed
 
 - Fixed a fatal macOS Electron 44 `EXC_BREAKPOINT (SIGTRAP)` crash during ONNX Runtime `BFCArena::Extend` allocation by applying `SAFE_ONNX_SESSION_OPTIONS` (`enableCpuMemArena: false`, `enableMemPattern: false`) across local AI sessions.
+- Fixed an infinite React effect and Electron IPC loop in `UpdateProvider` (`UpdateContext.tsx`) that caused excessive idle CPU usage and continuous root re-renders.
 - Fixed Standard AI semantic catalog matching so close service descriptions resolve to the matching catalog item name and default rate.
 - Expanded automated verification to **332 Vitest tests across 45 test files** (adding `electron/test/updater.test.ts` and expanded AI entity-parser, AI IPC, and menu tests).
 
