@@ -641,4 +641,24 @@ if (process.isMainFrame && trustedDocument)
         ipcRenderer.removeListener("navigate-to", handler);
       };
     },
+    window: {
+      onConfirmClose: (callback: () => void) => {
+        const listener = () => {
+          callback();
+          ipcRenderer.send("window:close-confirm-ack");
+        };
+        ipcRenderer.on("window:confirm-close", listener);
+        ipcRenderer.send("window:close-confirm-ready", true);
+        return () => {
+          ipcRenderer.removeListener("window:confirm-close", listener);
+          ipcRenderer.send("window:close-confirm-ready", false);
+        };
+      },
+      closeResponse: (confirmed: boolean): void => {
+        ipcRenderer.send("window:close-response", confirmed);
+      },
+      setCloseConfirmReady: (ready: boolean): void => {
+        ipcRenderer.send("window:close-confirm-ready", ready);
+      },
+    },
   });

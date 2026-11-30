@@ -548,7 +548,7 @@ export function AiSettingsPanel({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <label className="space-y-1 text-xs">
+            <label className="space-y-1 text-xs !mb-0">
               <span className="font-medium text-content-neutral-700">
                 Local Ollama URL
               </span>
@@ -561,7 +561,7 @@ export function AiSettingsPanel({
               />
             </label>
 
-            <label className="space-y-1 text-xs">
+            <label className="space-y-1 text-xs !mb-0">
               <span className="font-medium text-content-neutral-700">
                 Installed Model
               </span>
@@ -588,6 +588,7 @@ export function AiSettingsPanel({
                 type="button"
                 variant="secondary"
                 size="small"
+                className="h-9"
                 disabled={!isElectron || busyAction !== null}
                 onClick={() => void handleDetectOllama()}
               >
@@ -602,6 +603,7 @@ export function AiSettingsPanel({
                 type="button"
                 variant={activeTier === "ollama" ? "secondary" : "primary"}
                 size="small"
+                className="h-9"
                 disabled={
                   !isElectron ||
                   !ollamaSelectedModel.trim() ||

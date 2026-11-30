@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, MoreHorizontal } from "lucide-react";
 import { formatCents, getCurrencySymbol } from "@/lib/format";
@@ -121,12 +122,14 @@ export function PaymentsFunnelCard({
   stages,
   currency,
   isCompact = false,
+  isDashboard = true,
   onOpenInvoices,
   onRemove,
 }: {
   stages: DashboardPipelineStage[];
   currency: Currency;
   isCompact?: boolean;
+  isDashboard?: boolean;
   onOpenInvoices: () => void;
   onRemove?: () => void;
 }) {
@@ -163,18 +166,24 @@ export function PaymentsFunnelCard({
   });
 
   return (
-    <div className="ui-card relative flex flex-col justify-between h-full overflow-hidden">
+    <div
+      className={`ui-card relative flex flex-col justify-between h-full overflow-hidden ${
+        !isDashboard ? (isCompact ? "p-4 min-h-[195px]" : "p-6 min-h-[248px]") : ""
+      }`}
+    >
       {/* Header */}
       <div className="flex items-center justify-between gap-3 mb-2">
         <h3>Payments</h3>
-        <CardMenuButton
-          label="Payments options"
-          actions={[
-            { label: "Open Invoices", onClick: onOpenInvoices },
-            { label: "View Analytics", onClick: () => router.push("/analytics") },
-            ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
-          ]}
-        />
+        {isDashboard && (
+          <CardMenuButton
+            label="Payments options"
+            actions={[
+              { label: "Open Invoices", onClick: onOpenInvoices },
+              { label: "View Analytics", onClick: () => router.push("/analytics") },
+              ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+            ]}
+          />
+        )}
       </div>
 
       {/* 5-Stage Interactive Funnel Area */}
@@ -381,6 +390,22 @@ export function PaymentsFunnelCard({
           </div>
         </div>
       </div>
+
+      {!isDashboard && (
+        <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
+          <span className="dashboard-widget-footer-copy truncate text-[12px]">
+            5-stage pipeline · {currency}
+          </span>
+          <Link
+            href="/invoices"
+            onClick={(e) => e.stopPropagation()}
+            className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
+          >
+            <span>Open Invoices</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
@@ -398,6 +423,7 @@ export function GrossVolumeCard({
   paidRatioPct,
   currency,
   isCompact = false,
+  isDashboard = true,
   onOpenInvoices,
   onRemove,
 }: {
@@ -409,6 +435,7 @@ export function GrossVolumeCard({
   paidRatioPct: number;
   currency: Currency;
   isCompact?: boolean;
+  isDashboard?: boolean;
   onOpenInvoices: () => void;
   onRemove?: () => void;
 }) {
@@ -445,17 +472,23 @@ export function GrossVolumeCard({
   ];
 
   return (
-    <div className="ui-card flex flex-col justify-between h-full">
+    <div
+      className={`ui-card flex flex-col justify-between h-full ${
+        !isDashboard ? (isCompact ? "p-4 min-h-[195px]" : "p-6 min-h-[248px]") : ""
+      }`}
+    >
       <div>
         <div className="flex items-center justify-between gap-2">
           <h3>Gross Volume</h3>
-          <CardMenuButton
-            label="Gross Volume options"
-            actions={[
-              { label: "Open Invoices", onClick: onOpenInvoices },
-              ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
-            ]}
-          />
+          {isDashboard && (
+            <CardMenuButton
+              label="Gross Volume options"
+              actions={[
+                { label: "Open Invoices", onClick: onOpenInvoices },
+                ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+              ]}
+            />
+          )}
         </div>
 
         {/* Hero Figure + Elevated 3D Floating Delta Pill */}
@@ -504,6 +537,22 @@ export function GrossVolumeCard({
           ))}
         </div>
       </div>
+
+      {!isDashboard && (
+        <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
+          <span className="dashboard-widget-footer-copy truncate text-[12px]">
+            {paidRatioPct}% collected
+          </span>
+          <Link
+            href="/invoices"
+            onClick={(e) => e.stopPropagation()}
+            className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
+          >
+            <span>Open Invoices</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

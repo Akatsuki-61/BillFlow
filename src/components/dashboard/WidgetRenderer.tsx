@@ -475,6 +475,7 @@ function WidgetContent({
             paidRatioPct={paidRatioPct}
             currency={activeCurrency}
             isCompact={isCompact}
+            isDashboard={isDashboard}
             onOpenInvoices={() => router.push("/invoices")}
             onRemove={isDashboard ? onRemove : undefined}
           />
@@ -1059,6 +1060,7 @@ function WidgetContent({
             stages={pipelineStages}
             currency={activeCurrency}
             isCompact={isCompact}
+            isDashboard={isDashboard}
             onOpenInvoices={() => router.push("/invoices")}
             onRemove={isDashboard ? onRemove : undefined}
           />

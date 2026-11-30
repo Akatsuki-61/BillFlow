@@ -108,7 +108,7 @@
   position: absolute;
   left: 0.75rem;
   top: 50%;
-  transform: translateY(-50%);
+  translate: 0 -50%;
   color: var(--theme-text-placeholder);
   pointer-events: none;
 }
@@ -274,6 +274,10 @@
     align-self: center;
     gap: 1.5rem;
   }
+}
+
+.vendor-actions-group .record-status {
+  min-width: 78px;
 }
 
 .vendor-balance-box {
