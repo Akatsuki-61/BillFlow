@@ -19,6 +19,7 @@ export interface CloseConfirmEvent {
 
 export interface CloseConfirmNavigationEvent {
   isMainFrame: boolean;
+  isSameDocument?: boolean;
 }
 
 export interface CloseConfirmControllerDeps {
@@ -34,6 +35,7 @@ export const CLOSE_CONFIRM_CHANNELS = {
   confirmClose: "window:confirm-close",
   closeResponse: "window:close-response",
   closeConfirmReady: "window:close-confirm-ready",
+  closeConfirmAck: "window:close-confirm-ack",
 } as const;
 
 export function isAutomatedTestEnv(): boolean {
@@ -117,6 +119,11 @@ export function createCloseConfirmController(deps: CloseConfirmControllerDeps) {
     }
   };
 
+  const handleCloseConfirmAck = () => {
+    if (!closeConfirmPending) return;
+    clearFallbackTimer();
+  };
+
   const handleCloseResponse = (confirmed: unknown) => {
     if (typeof confirmed !== "boolean") return;
     if (!closeConfirmPending) return;
@@ -129,7 +136,7 @@ export function createCloseConfirmController(deps: CloseConfirmControllerDeps) {
   };
 
   const resetOnNavigation = (event: CloseConfirmNavigationEvent) => {
-    if (event.isMainFrame) {
+    if (event.isMainFrame && !event.isSameDocument) {
       closeConfirmPending = false;
       closeConfirmReady = false;
       clearFallbackTimer();
@@ -158,6 +165,7 @@ export function createCloseConfirmController(deps: CloseConfirmControllerDeps) {
   return {
     handleWindowClose,
     handleCloseConfirmReady,
+    handleCloseConfirmAck,
     handleCloseResponse,
     resetOnNavigation,
     resetOnRendererGone,

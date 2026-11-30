@@ -614,6 +614,9 @@ if (gotSingleInstanceLock) {
           closeConfirmController?.handleCloseConfirmReady(ready);
         },
       );
+      ipcMain.on(CLOSE_CONFIRM_CHANNELS.closeConfirmAck, () => {
+        closeConfirmController?.handleCloseConfirmAck();
+      });
 
       // Register production static file protocol
       const outDir = app.isPackaged
