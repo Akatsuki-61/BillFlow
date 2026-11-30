@@ -77,7 +77,6 @@ export default function RootLayout({
                         <Sidebar />
                         <SmartCaptureDrawer />
                         <UpdateDialog />
-                        <ExitConfirmDialog />
 
                         <WorkspaceTour />
                         <KeyboardShortcutsModal />
@@ -90,6 +89,7 @@ export default function RootLayout({
                     </UpdateProvider>
                   </ProfileWorkspace>
                   <ProfileGateHost />
+                  <ExitConfirmDialog />
                 </ProfileProvider>
               </ReportingProvider>
             </DataProvider>

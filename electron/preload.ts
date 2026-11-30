@@ -645,12 +645,17 @@ if (process.isMainFrame && trustedDocument)
       onConfirmClose: (callback: () => void) => {
         const listener = () => callback();
         ipcRenderer.on("window:confirm-close", listener);
+        ipcRenderer.send("window:close-confirm-ready", true);
         return () => {
           ipcRenderer.removeListener("window:confirm-close", listener);
+          ipcRenderer.send("window:close-confirm-ready", false);
         };
       },
       closeResponse: (confirmed: boolean): void => {
         ipcRenderer.send("window:close-response", confirmed);
+      },
+      setCloseConfirmReady: (ready: boolean): void => {
+        ipcRenderer.send("window:close-confirm-ready", ready);
       },
     },
   });

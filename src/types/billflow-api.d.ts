@@ -497,6 +497,7 @@ export interface BillFlowAPI extends WorkflowAPI {
   window?: {
     onConfirmClose: (callback: () => void) => () => void;
     closeResponse: (confirmed: boolean) => void;
+    setCloseConfirmReady?: (ready: boolean) => void;
   };
 }
 

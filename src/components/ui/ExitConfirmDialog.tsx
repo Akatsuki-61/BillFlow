@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
@@ -9,22 +9,35 @@ import { Button } from "@/components/ui/Workspace";
 /**
  * Global in-app exit confirmation dialog.
  * Triggered by the main process via `window:confirm-close` IPC push,
- * and responds via `window:close-response` IPC invoke.
+ * and responds via `window:close-response` IPC send.
  */
 export function ExitConfirmDialog() {
   const [isOpen, setIsOpen] = useState(false);
+  const isOpenRef = useRef(false);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   // Respond to main process and optionally exit
   const respond = useCallback((confirmed: boolean) => {
     setIsOpen(false);
+    isOpenRef.current = false;
     window.billflow?.window?.closeResponse(confirmed);
   }, []);
 
   useEffect(() => {
     const cleanup = window.billflow?.window?.onConfirmClose(() => {
       setIsOpen(true);
+      isOpenRef.current = true;
     });
-    return () => cleanup?.();
+    return () => {
+      if (isOpenRef.current) {
+        isOpenRef.current = false;
+        window.billflow?.window?.closeResponse(false);
+      }
+      cleanup?.();
+    };
   }, []);
 
   return (
@@ -35,7 +48,7 @@ export function ExitConfirmDialog() {
             <div className="flex items-start gap-3.5 min-w-0">
               {/* Icon badge */}
               <div
-                className="w-10 h-10 flex items-center justify-center shrink-0 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                className="w-10 h-10 inline-flex items-center justify-center shrink-0 !rounded-xl !bg-rose-500/10 !text-rose-600 dark:!text-rose-400"
                 aria-hidden="true"
               >
                 <LogOut className="w-5 h-5" />

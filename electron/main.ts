@@ -19,6 +19,10 @@ import {
 } from "./security";
 import { isWorkspaceUnlocked, lockProfileSession } from "./workspace-session";
 import {
+  createCloseConfirmController,
+  CLOSE_CONFIRM_CHANNELS,
+} from "./close-confirm";
+import {
   cachedDocumentCsp,
   resolveStaticFile,
 } from "./static-protocol";
@@ -136,6 +140,17 @@ let startupMaintenanceTimer: ReturnType<typeof setTimeout> | null = null;
 let maintenanceInFlight = false;
 let applicationResetQueued = false;
 const rendererCrashTimestamps: number[] = [];
+let closeConfirmController: ReturnType<
+  typeof createCloseConfirmController
+> | null = null;
+
+function quitWithoutPrompt() {
+  if (closeConfirmController) {
+    closeConfirmController.quitWithoutPrompt();
+  } else {
+    app.quit();
+  }
+}
 
 function appIconPath() {
   return app.isPackaged
@@ -350,6 +365,18 @@ function createWindow() {
       mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized(),
     ),
   });
+  const saveCurrentWindowState = () => {
+    captureNormalBounds();
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    try {
+      saveWindowState(statePath, currentWindowState());
+    } catch {
+      // Ignore non-fatal disk write error during window close
+    }
+  };
   const scheduleSaveWindowState = () => {
     captureNormalBounds();
     if (saveTimer) clearTimeout(saveTimer);
@@ -366,39 +393,16 @@ function createWindow() {
   mainWindow.on("move", scheduleSaveWindowState);
   mainWindow.on("maximize", scheduleSaveWindowState);
   mainWindow.on("unmaximize", scheduleSaveWindowState);
-  let closeConfirmPending = false;
-  const CLOSE_RESPONSE = "window:close-response";
+
+  closeConfirmController = createCloseConfirmController({
+    getMainWindow: () => mainWindow,
+    isWorkspaceUnlocked,
+    saveWindowState: saveCurrentWindowState,
+    quitApp: () => app.quit(),
+  });
 
   mainWindow.on("close", (event) => {
-    event.preventDefault();
-    const win = mainWindow;
-    if (!win || win.isDestroyed()) return;
-    // If the dialog is already open, ignore additional close attempts
-    if (closeConfirmPending) return;
-    closeConfirmPending = true;
-
-    // Ask the renderer to show the in-app themed exit confirmation dialog.
-    // The renderer will send 'window:close-response' back with the user's choice.
-    win.webContents.send("window:confirm-close");
-
-    ipcMain.once(CLOSE_RESPONSE, (_e, confirmed: boolean) => {
-      closeConfirmPending = false;
-      if (confirmed) {
-        // User confirmed — save state then exit cleanly
-        captureNormalBounds();
-        if (saveTimer) {
-          clearTimeout(saveTimer);
-          saveTimer = null;
-        }
-        try {
-          saveWindowState(statePath, currentWindowState());
-        } catch {
-          // Ignore non-fatal disk write error during window close
-        }
-        app.exit(0);
-      }
-      // confirmed === false → user cancelled, dialog stays closed, nothing happens
-    });
+    closeConfirmController?.handleWindowClose(event);
   });
 
 
@@ -447,11 +451,15 @@ function createWindow() {
     )
       event.preventDefault();
   });
+  mainWindow.webContents.on("did-start-navigation", (event) => {
+    closeConfirmController?.resetOnNavigation(event);
+  });
   const startUrl =
     isDev && !process.env.TEST_PROD_BUILD
       ? devUrl
       : "app://billflow/index.html";
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    closeConfirmController?.resetOnRendererGone();
     lockProfileSession();
     if (details.reason === "clean-exit") return;
     const now = Date.now();
@@ -490,6 +498,7 @@ function createWindow() {
   }
 
   mainWindow.on("closed", () => {
+    closeConfirmController?.resetOnWindowClosed();
     lockProfileSession();
     configureIpcSecurity(null, null, () => false);
     mainWindow = null;
@@ -511,7 +520,7 @@ if (gotSingleInstanceLock) {
           "BillFlow reset could not finish",
           `${error instanceof Error ? error.message : String(error)}\nRestart BillFlow to retry the reset.`,
         );
-        app.quit();
+        quitWithoutPrompt();
         return;
       }
       if (process.platform === "darwin") app.dock?.setIcon(appIconPath());
@@ -524,7 +533,7 @@ if (gotSingleInstanceLock) {
           "BillFlow database upgrade failed",
           error instanceof Error ? error.message : String(error),
         );
-        app.quit();
+        quitWithoutPrompt();
         return;
       }
 
@@ -576,7 +585,7 @@ if (gotSingleInstanceLock) {
           queueApplicationReset(app.getPath("userData"));
           applicationResetQueued = true;
           app.relaunch();
-          setImmediate(() => app.quit());
+          setImmediate(() => quitWithoutPrompt());
         },
       );
       registerEncryptedBackupHandlers(broadcastDataChanged);
@@ -592,7 +601,19 @@ if (gotSingleInstanceLock) {
       registerExpenseHandlers(broadcastDataChanged);
       registerCalendarHandlers(broadcastDataChanged);
       registerAiHandlers(() => mainWindow);
-      registerUpdateHandlers(() => mainWindow);
+      registerUpdateHandlers(() => mainWindow, quitWithoutPrompt);
+      ipcMain.on(
+        CLOSE_CONFIRM_CHANNELS.closeResponse,
+        (_event, confirmed: unknown) => {
+          closeConfirmController?.handleCloseResponse(confirmed);
+        },
+      );
+      ipcMain.on(
+        CLOSE_CONFIRM_CHANNELS.closeConfirmReady,
+        (_event, ready: unknown) => {
+          closeConfirmController?.handleCloseConfirmReady(ready);
+        },
+      );
 
       // Register production static file protocol
       const outDir = app.isPackaged
@@ -665,7 +686,7 @@ if (gotSingleInstanceLock) {
         "BillFlow could not open your data",
         `${error instanceof Error ? error.message : String(error)}\nNo business writes were enabled. Keep your data directory and repair or reinstall the app.`,
       );
-      app.quit();
+      quitWithoutPrompt();
     });
 
   app.on("window-all-closed", () => {
@@ -674,7 +695,7 @@ if (gotSingleInstanceLock) {
     }
   });
 
-  app.on("before-quit", () => {
+  app.on("will-quit", () => {
     if (startupMaintenanceTimer) {
       clearTimeout(startupMaintenanceTimer);
       startupMaintenanceTimer = null;
@@ -687,9 +708,6 @@ if (gotSingleInstanceLock) {
     void disposeAiResources();
     tray?.destroy();
     tray = null;
-  });
-
-  app.on("will-quit", () => {
     closeAllDatabases();
   });
 }

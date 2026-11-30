@@ -744,6 +744,12 @@ export function cancelUpdateDownload(): AppUpdateStatus {
   return getUpdateStatus();
 }
 
+let quitAppFn: () => void = () => app.quit();
+
+export function setQuitAppForTesting(fn: () => void): void {
+  quitAppFn = fn;
+}
+
 export async function installDownloadedUpdate(): Promise<{
   started: boolean;
   mode: "in-place" | "installer" | "opened-dmg";
@@ -766,7 +772,7 @@ export async function installDownloadedUpdate(): Promise<{
       windowsHide: false,
     });
     child.unref();
-    setTimeout(() => app.quit(), 400);
+    setTimeout(() => quitAppFn(), 400);
     return { started: true, mode: "installer" };
   }
 
@@ -809,7 +815,7 @@ export async function installDownloadedUpdate(): Promise<{
           stdio: "ignore",
         });
         helper.unref();
-        setTimeout(() => app.quit(), 400);
+        setTimeout(() => quitAppFn(), 400);
         return { started: true, mode: "in-place" };
       } catch (err) {
         try {
@@ -852,7 +858,9 @@ export async function installDownloadedUpdate(): Promise<{
 
 export function registerUpdateHandlers(
   getMainWindow: () => BrowserWindow | null,
+  quitApp: () => void = () => app.quit(),
 ): void {
+  quitAppFn = quitApp;
   broadcastFn = (status) => {
     const win = getMainWindow();
     if (win && !win.isDestroyed()) {
