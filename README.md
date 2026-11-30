@@ -82,7 +82,7 @@ Export or restore standard JSON or password-protected AES-256-GCM **encrypted ro
 
 | Layer | Stack | Role |
 | :--- | :--- | :--- |
-| Desktop shell | Electron 44 | Context-isolated `window.billflow` preload bridge, persistent window bounds, Tray/Dock quick actions, native drag-and-drop, in-app GitHub Releases updater |
+| Desktop shell | Electron 44 | Context-isolated `window.billflow` preload bridge, persistent window bounds, themed exit confirmation, Tray/Dock quick actions, native drag-and-drop, in-app GitHub Releases updater |
 | Interface | Next.js 16 (App Router), React 19 | Static bundle (`output: 'export'`) loaded from loopback static protocol in packaged builds |
 | Styling and motion | Tailwind CSS v4, Motion | Light/Dark surface tokens, Profile Accent presets, unified 3D keycap controls, vertical notification toast stack, Inter & Elegant Sans typography, reduced-motion support |
 | Database and validation | SQLite (`better-sqlite3`), Drizzle ORM, Zod | WAL journal mode, foreign-key cascades, versioned schema migrations, schema-checked IPC payloads |
@@ -168,11 +168,11 @@ Additional local files stay in the same `userData` directory: SHA-256 receipt at
 
 ## Project background and credits
 
-BillFlow was originally developed for **EER4189 Software Design in Group** (Group 61) at The Open University of Sri Lanka and is maintained by team Akatsuki-61. See [CONTRIBUTIONS.md](CONTRIBUTIONS.md) for the full module breakdown and development history.
+BillFlow was originally developed for **EER4189 Software Design in Group** (Group 61) at The Open University of Sri Lanka and is maintained by team Akatsuki-61. See [documentation/CONTRIBUTIONS.md](documentation/CONTRIBUTIONS.md) for the full module breakdown and development history, [documentation/CHANGELOG.md](documentation/CHANGELOG.md) for release notes, and [documentation/TestCases.md](documentation/TestCases.md) for the QA test case suite.
 
 | Contributor | GitHub | Area |
 | :--- | :--- | :--- |
 | Nipun Yatawara | [@nipunyatawara-dev](https://github.com/nipunyatawara-dev) | Architecture, Electron shell, SQLite/Drizzle schema, multi-profile workspaces, task-to-invoice flow, local AI/OCR Smart Capture, in-app GitHub Releases updater, motion tokens |
-| GVSL-Lahiru | [@GVSL-Lahiru](https://github.com/GVSL-Lahiru) | Lead QA, deliverable handoff workflow, overdue aging summaries, CSV exports, navigation polish |
+| GVSL-Lahiru | [@GVSL-Lahiru](https://github.com/GVSL-Lahiru) | Lead QA, deliverable handoff workflow, overdue aging summaries, CSV exports, exit confirmation dialog, navigation and UI polish |
 | Binuka Reshan | [@Binukareshane](https://github.com/Binukareshane) | Subcontractor outsourcing engine, payable vouchers (`VND-INV-xxxx`), WhatsApp dispatch, ledger expense posting, Excel exports |
 | Sandika | [@Sandika-2003](https://github.com/Sandika-2003) | Service catalog, bulk CSV/Excel imports, UI integration, invoice sheet preview, macOS Calendar `.ics` sync |

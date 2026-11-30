@@ -2,6 +2,25 @@
 
 Notable changes between BillFlow desktop releases.
 
+## Unreleased (post-v0.3.1)
+
+### What's New
+
+- **In-App Exit Confirmation Dialog:**
+  - Added a themed in-app exit confirmation dialog (`ExitConfirmDialog.tsx`, `electron/close-confirm.ts`) when closing an unlocked workspace, replacing abrupt window closes while preserving clean Electron shutdown (`app.quit()` and `will-quit` teardown for SQLite WAL checkpoints, AI/PDF resource disposal, and tray cleanup).
+  - Wired renderer readiness and prompt-open acknowledgments (`window:close-confirm-ready`, `window:close-confirm-ack`), automatic bypass for programmatic quits (in-app updater, full application reset, startup errors, automated E2E tests) and locked/onboarding screens, minimized-window restore/focus before prompting, and same-document SPA navigation guards.
+
+### Changed & Improved
+
+- **Analytics Widgets (`Payments` & `Gross Volume`):** Fixed card padding, hid the dashboard-only 3-dot overflow menu on `/analytics`, and added `Open Invoices` footer links to match other Analytics cards (`WidgetRenderer.tsx`, `ZentraCharts.tsx`).
+- **Outsourcing View Polish:** Aligned the vendor Archive/Restore button with `<Button size="small">`, stabilized vendor status badge widths (`min-width: 78px`), and fixed the search icon focus jump by using CSS `translate` (`OutsourcingView.tsx`, `outsourcing.css`).
+- **Search Popover & AI Settings Polish:** Highlighted top-bar search keyboard hints (`↑ ↓`, `Enter`, `Esc`) with the active profile accent color (`Sidebar.tsx`) and aligned Local Ollama URL/Model inputs with the `Detect Models` / `Use Ollama` buttons (`AiSettingsPanel.tsx`).
+- **Documentation Organization:** Moved `CHANGELOG.md` and `CONTRIBUTIONS.md` into `documentation/` alongside the new `documentation/TestCases.md` QA test suite and updated links across `README.md`.
+
+### Testing
+
+- Expanded automated verification to **345 Vitest tests across 46 test files**, adding `electron/test/close-confirm.test.ts` (13 unit tests covering exit confirmation, fallback acknowledgment, programmatic/locked bypasses, and SPA vs. full-document navigations).
+
 ## v0.3.1 (2026-11-28)
 
 Bug-fix and stability release fixing macOS local AI crashes, upgrading the offline AI engine with optional loopback Ollama, adding an in-app GitHub Releases updater, reworking Smart Capture results and inline pickers, stacking concurrent notification toasts vertically, polishing the Tasks board cards, smoothing page-to-page navigation, and adding staggered list animations on Outsourcing.
