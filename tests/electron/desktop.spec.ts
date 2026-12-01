@@ -231,7 +231,9 @@ test("installed app preserves both billing loops, offline PDFs, profiles and bac
     };
   }, invoice.id);
   expect(profit.task.activeSince).toBeNull();
-  expect(profit.summary.netProfitCents).toBe(85000);
+  expect(profit.summary.netProfitCents).toBe(80000);
+  expect(profit.summary.committedCostCents).toBe(30000);
+  expect(profit.summary.paidCostCents).toBe(25000);
   const receipt = path.join(directory, "receipt.png");
   fs.writeFileSync(
     receipt,
@@ -811,7 +813,8 @@ test("customizes profiles and connects invoice stages, standalone payables and t
     context.fillRect(0, 0, 48, 48);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await page.locator('input[type="file"][accept^="image/"]').setInputFiles({
+  await page.getByRole("group", { name: "Profile avatar", exact: true })
+    .locator('input[type="file"]').setInputFiles({
     name: "profile-fixture.png",
     mimeType: "image/png",
     buffer: Buffer.from(png, "base64"),
@@ -1015,7 +1018,8 @@ test("customizes profiles and connects invoice stages, standalone payables and t
     path: voucher.filePath,
     contentType: "application/pdf",
   });
-  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("dialog", { name: "Vendor Payable", exact: true })
+    .getByRole("button", { name: "Close dialog" }).click();
 
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("button", { name: "Select tasks" }).click();

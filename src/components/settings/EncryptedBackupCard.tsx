@@ -575,6 +575,13 @@ export function EncryptedBackupCard() {
                   </Button>
                 </div>
 
+                {restoreMode === "replace" && (
+                  <p className="text-xs text-content-neutral-600">
+                    BillFlow saves an encrypted copy of this workspace before replacing it.
+                    The safety copy uses the same passphrase as the backup you’re restoring.
+                  </p>
+                )}
+
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold text-content-neutral-700">
                     Backup Passphrase

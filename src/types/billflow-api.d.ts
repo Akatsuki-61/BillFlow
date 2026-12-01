@@ -117,7 +117,7 @@ export interface BillFlowAPI extends WorkflowAPI {
       key: string,
       value?: string | null,
     ) => Promise<string | null>;
-    snapshot: (datasets?: WorkspaceDataset[]) => Promise<WorkspaceSnapshot>;
+    snapshot: (datasets?: WorkspaceDataset[], compactInvoices?: boolean) => Promise<WorkspaceSnapshot>;
   };
   platform?: string;
   theme: {
@@ -158,6 +158,11 @@ export interface BillFlowAPI extends WorkflowAPI {
     remove: (id: string) => Promise<{ success: boolean }>;
   };
   events: {
+    appleCalendarPreferences: () => Promise<import("./calendar").AppleCalendarPreferences>;
+    appleCalendars: () => Promise<import("./calendar").AppleCalendarSource[]>;
+    saveAppleCalendarPreferences: (input: import("./calendar").AppleCalendarPreferences) =>
+      Promise<import("./calendar").AppleCalendarPreferences>;
+
     list: (filter?: {
       startDate?: string;
       endDate?: string;
@@ -176,6 +181,7 @@ export interface BillFlowAPI extends WorkflowAPI {
         string,
         { startTime: string | null; endTime: string | null }
       >,
+      importEvents?: boolean,
     ) => Promise<{ syncedFromMac: number; pushedToMac: number }>;
     openNative?: (
       taskTimeSlots?: Record<
@@ -197,6 +203,7 @@ export interface BillFlowAPI extends WorkflowAPI {
     remove: (id: string) => Promise<{ success: boolean }>;
   };
   invoices: {
+    details: (ids: string[]) => Promise<InvoiceWithClient[]>;
     setStatuses: (
       ids: string[],
       status: InvoiceStatus,

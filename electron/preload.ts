@@ -165,8 +165,8 @@ if (process.isMainFrame && trustedDocument)
         value?: string | null,
       ): Promise<string | null> =>
         invoke("workspace:draft", profileId, key, value),
-      snapshot: (datasets?: WorkspaceDataset[]): Promise<WorkspaceSnapshot> =>
-        invoke("workspace:snapshot", datasets),
+      snapshot: (datasets?: WorkspaceDataset[], compactInvoices?: boolean): Promise<WorkspaceSnapshot> =>
+        invoke("workspace:snapshot", datasets, compactInvoices),
     },
     platform: process.platform,
     theme: {
@@ -234,13 +234,18 @@ if (process.isMainFrame && trustedDocument)
       ): Promise<CalendarEventItem> => invoke("events:update", id, patch),
       remove: (id: string): Promise<{ success: boolean }> =>
         invoke("events:remove", id),
+      appleCalendarPreferences: () => invoke("events:appleCalendarPreferences"),
+      appleCalendars: () => invoke("events:appleCalendars"),
+      saveAppleCalendarPreferences: (input: import("../src/types/calendar").AppleCalendarPreferences) =>
+        invoke("events:saveAppleCalendarPreferences", input),
       syncNative: (
         taskTimeSlots?: Record<
           string,
           { startTime: string | null; endTime: string | null }
         >,
+        importEvents?: boolean,
       ): Promise<{ syncedFromMac: number; pushedToMac: number }> =>
-        invoke("events:syncNative", taskTimeSlots),
+        invoke("events:syncNative", taskTimeSlots, importEvents),
       openNative: (
         taskTimeSlots?: Record<
           string,
@@ -276,6 +281,7 @@ if (process.isMainFrame && trustedDocument)
       correctPayment: (
         input: CorrectPaymentInput,
       ): Promise<InvoiceWithClient> => invoke("invoices:correctPayment", input),
+      details: (ids: string[]): Promise<InvoiceWithClient[]> => invoke("invoices:details", ids),
       list: (filter?: { clientId?: string }): Promise<InvoiceWithClient[]> =>
         invoke("invoices:list", filter),
       nextCode: (): Promise<string> => invoke("invoices:nextCode"),

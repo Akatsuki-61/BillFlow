@@ -96,13 +96,19 @@ export function calculateFinancials(input: {
     0,
   );
   const matchingOrders = workOrders.filter((w) => matchesCurrency(w.currency));
-  const committedCostCents = matchingOrders
-    .filter((w) =>
-      w.invoiceId
-        ? cohort.some((i) => i.id === w.invoiceId)
-        : financialDateInPeriod(w.createdAt ?? w.payoutDueDate, period, now),
-    )
-    .reduce((sum, w) => sum + w.feeCents, 0);
+  const invoiceDates = new Map(issued.map((invoice) => [invoice.id, invoice.issueDate]));
+  const draftIds = new Set(invoices.filter((invoice) => invoice.status === "DRAFT").map((invoice) => invoice.id));
+  const commitments = matchingOrders
+    .filter((order) => !order.invoiceId || !draftIds.has(order.invoiceId))
+    .map((order) => ({
+      amountCents: order.feeCents,
+      date: (order.invoiceId ? invoiceDates.get(order.invoiceId) : undefined)
+        ?? order.createdAt ?? order.payoutDueDate,
+    }));
+  const committedCostCents = commitments
+    .filter(({ date }) => period === "all" || period === "all-time" ||
+      Boolean(date && financialDateInPeriod(date, period, now)))
+    .reduce((sum, commitment) => sum + commitment.amountCents, 0);
   const payouts = matchingOrders.flatMap((order) =>
     order.payouts
       ? order.payouts.filter((payout) => !payout.voidedAt)
@@ -121,7 +127,8 @@ export function calculateFinancials(input: {
     )
     .reduce((sum, e) => sum + e.amountCents, 0);
   const totalOperatingCostsCents = paidCostCents + generalExpensesCents;
-  const accrualProfitCents = totalRevenueCents - totalOperatingCostsCents;
+  const totalCommittedCostsCents = committedCostCents + generalExpensesCents;
+  const accrualProfitCents = totalRevenueCents - totalCommittedCostsCents;
   const cashProfitCents = paidCents - totalOperatingCostsCents;
   const netProfitCents =
     accountingMethod === "cash" ? cashProfitCents : accrualProfitCents;
@@ -153,22 +160,22 @@ export function calculateFinancials(input: {
         : issued
             .filter((i) => calendarDateKey(i.issueDate).slice(0, 7) === key)
             .reduce((s, i) => s + i.amountCents, 0);
-    const expensesCents =
-      expenses
-        .filter(
-          (e) =>
-            e.currency === currency &&
-            calendarDateKey(e.incurredAt).slice(0, 7) === key,
-        )
-        .reduce((s, e) => s + e.amountCents, 0) +
-      payouts
-        .filter((p) => calendarDateKey(p.paidAt).slice(0, 7) === key)
-        .reduce((s, p) => s + p.amountCents, 0);
+    const operatingExpenses = expenses
+      .filter((e) => e.currency === currency && calendarDateKey(e.incurredAt).slice(0, 7) === key)
+      .reduce((sum, expense) => sum + expense.amountCents, 0);
+    const cashExpensesCents = operatingExpenses + payouts
+      .filter((p) => calendarDateKey(p.paidAt).slice(0, 7) === key)
+      .reduce((sum, payout) => sum + payout.amountCents, 0);
+    const expensesCents = accountingMethod === "cash" ? cashExpensesCents
+      : operatingExpenses + commitments
+          .filter((cost) => cost.date && calendarDateKey(cost.date).slice(0, 7) === key)
+          .reduce((sum, cost) => sum + cost.amountCents, 0);
     return {
       key,
       label: d.toLocaleString("en", { month: "short" }),
       revenueCents,
       expensesCents,
+      cashExpensesCents,
       profitCents: revenueCents - expensesCents,
       marginPct: revenueCents
         ? Math.round(((revenueCents - expensesCents) / revenueCents) * 100)
@@ -179,7 +186,7 @@ export function calculateFinancials(input: {
     tasks
       .filter((t) => !t.currency || t.currency === currency)
       .reduce((sum, t) => sum + (t.activeMilliseconds || 0), 0) / 3600000;
-  const burn = monthlyTrends.reduce((sum, m) => sum + m.expensesCents, 0) / 6;
+  const burn = monthlyTrends.reduce((sum, m) => sum + m.cashExpensesCents, 0) / 6;
   return {
     totalRevenueCents,
     billedAmountCents: totalRevenueCents,
@@ -192,6 +199,7 @@ export function calculateFinancials(input: {
     paidCostCents,
     generalExpensesCents,
     totalOperatingCostsCents,
+    totalCommittedCostsCents,
     accrualProfitCents,
     cashProfitCents,
     netProfitCents,

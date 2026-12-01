@@ -181,7 +181,7 @@ describe("Section 6 high-impact features", () => {
     expect(() => initDatabase(corruptPath)).toThrow(/quick_check|not a database|malformed/i);
   });
 
-  it("encrypts/decrypts AES-256-GCM backups, rejects wrong passphrases/tampering, and rotates rolling snapshots", () => {
+  it("encrypts/decrypts AES-256-GCM backups, rejects wrong passphrases/tampering, and rotates rolling snapshots", async () => {
     const client = seedClient({
       id: "cli-enc-1",
       name: "Encrypted Client",
@@ -218,7 +218,7 @@ describe("Section 6 high-impact features", () => {
     fs.symlinkSync(realBackupDir, symlinkBackupDir);
     updateSettings({ rollingBackupDirectory: symlinkBackupDir });
     setRollingBackupPassphrase("vault-passphrase-99");
-    expect(() => runRollingEncryptedBackup({ force: true })).toThrow(
+    await expect(runRollingEncryptedBackup({ force: true })).rejects.toThrow(
       /symbolic link/i,
     );
 
@@ -229,7 +229,7 @@ describe("Section 6 high-impact features", () => {
       rollingBackupRetention: 2,
     });
     for (let i = 0; i < 4; i++) {
-      const res = runRollingEncryptedBackup({ force: true });
+      const res = await runRollingEncryptedBackup({ force: true });
       expect(res.ran).toBe(true);
     }
     const retained = listRollingBackupFiles(realBackupDir);

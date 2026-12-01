@@ -1,28 +1,14 @@
 import fs from "node:fs";
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { atomicWriteWith, MAX_RECEIPT_BYTES } from "./managed-files";
-import { exportWorkspace, importWorkspace, readBackupAttachment } from "./backup";
+import path from "node:path";
+import { Worker } from "node:worker_threads";
+import { createDecipheriv, scryptSync } from "node:crypto";
+import { managedAttachmentPath, MAX_RECEIPT_BYTES } from "./managed-files";
+import { exportWorkspace, importWorkspace } from "./backup";
 import { MAX_BACKUP_BYTES } from "../src/lib/backup-limits";
 import type { ExportDataPayload } from "../src/types/settings";
 
-const MAGIC = Buffer.from("BILLFLOW-BACKUP-3\n");
-const SALT_BYTES = 16;
-const TAG_BYTES = 16;
-const MAX_FILES = 5000;
-
-function receiptRows(payload: ExportDataPayload) {
-  const rows = payload.records?.attachments;
-  if (!Array.isArray(rows)) throw new Error("Backup is missing its receipt list.");
-  const unique = new Map(rows.map((row) => [String(row.stored_name), row]));
-  if (unique.size > MAX_FILES) throw new Error("Backup contains too many receipts.");
-  return unique;
-}
-
-function frameNonce(index: number) {
-  const nonce = Buffer.alloc(12);
-  nonce.writeUInt32BE(index, 8);
-  return nonce;
-}
+import { MAGIC, SALT_BYTES, TAG_BYTES, receiptRows, frameNonce } from "./backup-format";
+import { writeArchive, type ArchiveWriteJob } from "./backup-writer";
 
 function openBackup(filePath: string) {
   if (!fs.lstatSync(filePath).isFile()) throw new Error("Backup must be a regular file.");
@@ -40,29 +26,41 @@ function readAt(handle: number, position: number, size: number) {
   return bytes;
 }
 
-export function writeBackupArchive(filePath: string, passphrase?: string) {
+function captureBackupArchive(filePath: string, passphrase?: string): ArchiveWriteJob {
   const payload = exportWorkspace({ metadataOnly: true });
-  const salt = randomBytes(SALT_BYTES);
-  const key = passphrase === undefined ? null : scryptSync(passphrase, salt, 32);
-  atomicWriteWith(filePath, (handle) => {
-    fs.writeFileSync(handle, Buffer.concat([MAGIC, Buffer.from([key ? 1 : 0]), salt]));
-    let index = 0;
-    const writeFrame = (bytes: Buffer) => {
-      const size = Buffer.alloc(4);
-      size.writeUInt32BE(bytes.length);
-      fs.writeFileSync(handle, size);
-      if (!key) {
-        fs.writeFileSync(handle, bytes);
-      } else {
-        const cipher = createCipheriv("aes-256-gcm", key, frameNonce(index));
-        fs.writeFileSync(handle, cipher.update(bytes));
-        fs.writeFileSync(handle, cipher.final());
-        fs.writeFileSync(handle, cipher.getAuthTag());
-      }
-      index++;
-    };
-    writeFrame(Buffer.from(JSON.stringify(payload), "utf8"));
-    for (const row of receiptRows(payload).values()) writeFrame(readBackupAttachment(row));
+  return {
+    filePath,
+    passphrase,
+    payload,
+    receipts: [...receiptRows(payload).values()].map((row) => ({
+      path: managedAttachmentPath(String(row.stored_name)),
+      size: Number(row.size_bytes),
+      hash: String(row.sha256),
+    })),
+  };
+}
+
+export function writeBackupArchive(filePath: string, passphrase?: string) {
+  writeArchive(captureBackupArchive(filePath, passphrase));
+}
+
+export async function writeBackupArchiveInBackground(filePath: string, passphrase?: string) {
+  const job = captureBackupArchive(filePath, passphrase);
+  const workerPath = path.join(__dirname, "backup-writer.js")
+    .replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
+  // Unbundled test environments call the same writer directly.
+  if (process.env.VITEST && !fs.existsSync(workerPath)) {
+    writeArchive(job);
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const worker = new Worker(workerPath, { workerData: { type: "write-billflow-backup", job }, execArgv: [] });
+    worker.once("message", (result: { success: boolean; error?: string }) => {
+      if (result.success) resolve();
+      else reject(new Error(result.error || "Could not write the backup."));
+    });
+    worker.once("error", reject);
+    worker.once("exit", () => reject(new Error("The backup worker exited before saving.")));
   });
 }
 
@@ -75,6 +73,7 @@ export function restoreBackupArchive(
     preview?: boolean;
     passphrase?: string;
     recovery?: boolean;
+    checkpointAlreadySaved?: boolean;
     readLegacy?: (bytes: Buffer) => ExportDataPayload;
   } = {},
 ) {
@@ -88,7 +87,7 @@ export function restoreBackupArchive(
       const payload = options.readLegacy ? options.readLegacy(bytes)
         : JSON.parse(bytes.toString("utf8")) as ExportDataPayload;
       return {
-        ...importWorkspace(payload, mode, options.preview, { recovery: options.recovery }),
+        ...importWorkspace(payload, mode, options.preview, { recovery: options.recovery, checkpointAlreadySaved: options.checkpointAlreadySaved, checkpointPassphrase: options.passphrase }),
         exportedAt: payload.exportedAt,
         receiptsCount: payload.files?.length ?? 0,
       };
@@ -133,6 +132,8 @@ export function restoreBackupArchive(
     return {
       ...importWorkspace(payload, mode, options.preview, {
         recovery: options.recovery,
+        checkpointAlreadySaved: options.checkpointAlreadySaved,
+        checkpointPassphrase: options.passphrase,
         readAttachment: (name) => {
           const read = readers.get(name);
           if (!read) throw new Error("A receipt is missing from the backup.");

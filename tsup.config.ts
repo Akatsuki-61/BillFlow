@@ -5,6 +5,7 @@ export default defineConfig({
     main: "electron/main.ts",
     preload: "electron/preload.ts",
     "recovery-preload": "electron/recovery-preload.ts",
+    "backup-writer": "electron/backup-writer.ts",
     "ocr-worker": "electron/ai/ocr-worker.ts",
   },
   outDir: "dist-electron",

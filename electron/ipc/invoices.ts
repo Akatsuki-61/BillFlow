@@ -127,11 +127,12 @@ type RawInvoiceClientRow = {
 function hydrateInvoices(
   db: ReturnType<typeof getDb>,
   allInvoices: RawInvoiceClientRow[],
+  compact = false,
 ): InvoiceWithClient[] {
   if (allInvoices.length === 0) return [];
 
   const ids = allInvoices.map((row) => row.invoice.id);
-  const allItems = chunks(ids).flatMap((batch) =>
+  const allItems = compact ? [] : chunks(ids).flatMap((batch) =>
     db
       .select()
       .from(invoiceItems)
@@ -139,6 +140,19 @@ function hydrateInvoices(
       .orderBy(asc(invoiceItems.position))
       .all(),
   );
+  const descriptions = new Map<string, string[]>();
+  if (compact) {
+    for (const batch of chunks(ids)) {
+      const items = db.select({ id: invoiceItems.invoiceId, description: invoiceItems.description })
+        .from(invoiceItems).where(inArray(invoiceItems.invoiceId, batch))
+        .orderBy(asc(invoiceItems.position)).all();
+      for (const item of items) {
+        const text = descriptions.get(item.id) ?? [];
+        text.push(item.description);
+        descriptions.set(item.id, text);
+      }
+    }
+  }
   const allPayments = readPayments(ids);
   const itemMap = new Map<string, typeof allItems>();
   const paymentMap = new Map<string, InvoicePayment[]>();
@@ -187,7 +201,7 @@ function hydrateInvoices(
       clientContactPerson:
         snapshot?.contactPerson || r.clientContactPerson || null,
       clientCategory: snapshot?.category || r.clientCategory || null,
-      items,
+      ...(compact ? { itemDescriptions: descriptions.get(r.invoice.id) ?? [] } : { items }),
       payments,
     };
   });
@@ -216,6 +230,7 @@ export function getInvoiceWithClient(
 export function listInvoicesWithClient(
   clientId?: string,
   trash = false,
+  compact = false,
 ): InvoiceWithClient[] {
   const db = getDb();
   const allInvoices = db
@@ -231,7 +246,16 @@ export function listInvoicesWithClient(
     .orderBy(desc(invoices.issueDate), desc(invoices.createdAt))
     .all();
 
-  return hydrateInvoices(db, allInvoices);
+  return hydrateInvoices(db, allInvoices, compact);
+}
+
+export function listInvoiceDetails(ids: string[]): InvoiceWithClient[] {
+  if (!ids.length) return [];
+  const db = getDb();
+  const rows = db.select(invoiceWithClientSelect).from(invoices)
+    .leftJoin(clients, eq(invoices.clientId, clients.id))
+    .where(and(inArray(invoices.id, ids), isNull(invoices.trashedAt))).all();
+  return hydrateInvoices(db, rows);
 }
 
 export async function buildInvoicePdfPayloadAndBuffer(
@@ -1464,6 +1488,10 @@ const invoiceListFilterSchema = z
   .optional();
 
 export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
+  ipcMain.handle("invoices:details", (_event, ids: string[]) =>
+    listInvoiceDetails(z.array(recordId).max(50).parse(ids)),
+  );
+
   ipcMain.handle(
     "invoices:list",
     async (_event, filter?: { clientId?: string }) => {

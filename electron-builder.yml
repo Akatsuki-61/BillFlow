@@ -41,6 +41,7 @@ asarUnpack:
   - "**/node_modules/is-url/**"
   - "**/node_modules/wasm-feature-detect/**"
   - "dist-electron/ocr-worker.js"
+  - "dist-electron/backup-writer.js"
 extraResources:
   - from: build/THIRD_PARTY_NOTICES.txt
     to: THIRD_PARTY_NOTICES.txt

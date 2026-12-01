@@ -513,7 +513,7 @@ export function computeDashboardMetrics({
   const pendingReceivablesStr = formatCents(pendingCents, activeCurrency);
   const overdueTotalStr = formatCents(overdueTotalCents, activeCurrency);
 
-  const opexCents = financials.totalOperatingCostsCents;
+  const opexCents = financials.totalCommittedCostsCents;
   const opexStr = formatCents(opexCents, activeCurrency);
   const opexRatioPct =
     totalRevenueCents > 0
@@ -573,15 +573,15 @@ export function computeDashboardMetrics({
       sub: `${filteredInvoices.length} issued invoice${filteredInvoices.length === 1 ? "" : "s"}`,
     },
     {
-      label: "Collected",
+      label: "Cash Received",
       href: "/invoices",
-      value: paidCents,
-      sub: `${paidRatioPct}% realized receipts`,
+      value: financials.paidCents,
+      sub: "Payments received in this period",
     },
     {
-      label: "Net Profit",
+      label: "Profit After Costs",
       href: "/analytics",
-      value: Math.max(0, netProfitCents),
+      value: netProfitCents,
       sub: `${marginPct}% margin after costs`,
     },
     {
@@ -591,7 +591,7 @@ export function computeDashboardMetrics({
       sub: `${pendingCount} open balance${pendingCount === 1 ? "" : "s"}`,
     },
     {
-      label: "Costs & Payouts",
+      label: "Costs Owed or Paid",
       href: "/expenses",
       value: opexCents,
       sub: `${opexRatioPct}% overhead ratio`,
@@ -607,8 +607,7 @@ export function computeDashboardMetrics({
           ? 100
           : 0;
     const dropOffPct = idx === 0 ? 0 : Math.max(0, 100 - conversionPct);
-    const heightPct =
-      stage.value === 0 ? 12 : Math.max(16, Math.round((Math.abs(stage.value) / scale) * 100));
+    const heightPct = Math.round((Math.abs(stage.value) / scale) * 100);
     return {
       ...stage,
       valueStr: formatCents(stage.value, activeCurrency),

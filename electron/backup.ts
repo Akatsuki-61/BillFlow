@@ -131,7 +131,7 @@ const backupSchema = z
   })
   .strict();
 
-export function readBackupAttachment(row: Row) {
+function readBackupAttachment(row: Row) {
   const file = managedAttachmentPath(String(row.stored_name));
   if (fs.statSync(file).size > MAX_RECEIPT_BYTES)
     throw new Error("Receipt exceeds 20 MiB.");
@@ -488,11 +488,23 @@ const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
   },
 };
 
+export function workspaceCheckpointPath(encrypted: boolean) {
+  const directory = path.join(path.dirname(getDatabasePath()), "backups");
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const extension = encrypted ? "bfbackup" : "billflowbak";
+  return path.join(directory, `before-restore-${Date.now()}-${randomUUID()}.${extension}`);
+}
+
 export function importWorkspace(
   input: ExportDataPayload,
   mode: "replace" | "merge" = "replace",
   validateOnly = false,
-  options?: { readAttachment?: (name: string) => Buffer; recovery?: boolean },
+  options?: {
+    readAttachment?: (name: string) => Buffer;
+    recovery?: boolean;
+    checkpointPassphrase?: string;
+    checkpointAlreadySaved?: boolean;
+  },
 ) {
   if (input?.version !== "2")
     throw new Error(
@@ -768,14 +780,9 @@ export function importWorkspace(
       importedClients: payload.records.clients.length,
       importedInvoices: payload.records.invoices.length,
     };
-  if (mode === "replace" && !options?.recovery) {
-    const directory = path.join(path.dirname(getDatabasePath()), "backups");
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const file = path.join(
-      directory,
-      `before-restore-${Date.now()}-${randomUUID()}.billflowbak`,
-    );
-    writeBackupArchive(file);
+  if (mode === "replace" && !options?.recovery && !options?.checkpointAlreadySaved) {
+    const passphrase = options?.checkpointPassphrase;
+    writeBackupArchive(workspaceCheckpointPath(passphrase !== undefined), passphrase);
   }
   let importedClients = 0;
   let importedInvoices = 0;

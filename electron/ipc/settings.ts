@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { escapeCsvField } from "../../src/lib/csv-export";
-import { restoreBackupArchive, writeBackupArchive } from "../backup-archive";
+import { restoreBackupArchive, writeBackupArchiveInBackground } from "../backup-archive";
 import { dialog, shell } from "electron";
 import { captureWorkspace } from "../workspace-session";
 import { atomicWrite } from "../managed-files";
@@ -115,7 +115,7 @@ export function updateSettings(patch: UpdateSettingsInput): AppSettings {
   return updated as unknown as AppSettings;
 }
 
-function readBackupState() {
+export function readBackupState() {
   return getSqlite()
     .prepare(
       "SELECT revision, backup_revision, last_backup_at FROM workspace_backup_state WHERE id = 1",
@@ -149,7 +149,8 @@ export async function saveWorkspaceBackup() {
   if (result.canceled || !result.filePath)
     return { success: false, canceled: true };
   const revision = readBackupState().revision;
-  writeBackupArchive(result.filePath);
+  await writeBackupArchiveInBackground(result.filePath);
+  workspace.assertCurrent();
   getSqlite()
     .prepare(
       "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",

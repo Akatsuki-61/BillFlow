@@ -18,7 +18,7 @@ import {
   isTrustedDocument,
   sanitizeExternalUrl,
 } from "./security";
-import { isWorkspaceUnlocked, lockProfileSession } from "./workspace-session";
+import { captureWorkspace, isWorkspaceUnlocked, lockProfileSession } from "./workspace-session";
 import {
   createCloseConfirmController,
   CLOSE_CONFIRM_CHANNELS,
@@ -288,9 +288,11 @@ async function runBackgroundMaintenance() {
     }
     syncAppBadgeCount({ tray });
     maybeSendDailyDigest({ navigate: navigateToRoute });
+    const backupWorkspace = captureWorkspace();
     try {
-      runRollingEncryptedBackup();
+      await runRollingEncryptedBackup();
     } catch (error) {
+      try { backupWorkspace.assertCurrent(); } catch { return; }
       const message = error instanceof Error ? error.message : "Check the backup folder in Settings.";
       if (recordRollingBackupError(message)) {
         dialog.showErrorBox("BillFlow automatic backup failed", message);

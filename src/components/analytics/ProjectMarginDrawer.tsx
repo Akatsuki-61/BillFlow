@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { m, useReducedMotion } from "motion/react";
 import {
@@ -24,6 +24,7 @@ import {
   type ClientMarginSummary,
   type ProjectMarginSummary,
 } from "@/lib/project-margin";
+import { MotionSurface } from "@/components/ui/MotionSurface";
 import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import type { ClientWithStats, InvoiceWithClient } from "@/types/billing";
 
@@ -33,6 +34,7 @@ interface ProjectMarginDrawerProps {
   client?: ClientWithStats | null;
   onSelectInvoice?: (invoice: InvoiceWithClient) => void;
   onClose: () => void;
+  returnFocusTo?: HTMLElement | null;
 }
 
 function formatHours(hours: number): string {
@@ -46,22 +48,14 @@ export function ProjectMarginDrawer({
   client,
   onSelectInvoice,
   onClose,
+  returnFocusTo,
 }: ProjectMarginDrawerProps) {
   const reducedMotion = useReducedMotion();
   const reporting = useReportingData();
   const { invoices, workOrders, expenses, tasks } = useData();
   const [basis, setBasis] = useState<"accrual" | "cash">("accrual");
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose]);
+
 
   const targetCurrency = reporting.currency;
 
@@ -148,9 +142,6 @@ export function ProjectMarginDrawer({
   return createPortal(
     <div
       className="fixed inset-0 z-[120] flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label={titleText}
     >
       <m.div
         initial={{ opacity: 0 }}
@@ -160,18 +151,7 @@ export function ProjectMarginDrawer({
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
       />
 
-      <m.aside
-        initial={reducedMotion ? { opacity: 1 } : { x: 48, opacity: 0 }}
-        animate={{
-          x: 0,
-          opacity: 1,
-          transition: { duration: reducedMotion ? 0 : 0.24, ease: EASE_ENTER },
-        }}
-        exit={
-          reducedMotion
-            ? { opacity: 0 }
-            : { x: 40, opacity: 0, transition: { duration: 0.18, ease: EASE_EXIT } }
-        }
+      <MotionSurface kind="panel" onDismiss={onClose} aria-label={titleText} returnFocusTo={returnFocusTo}
         className="relative z-10 h-full w-full max-w-[600px] bg-surface border-l border-line-neutral-200 shadow-[0_2.8px_2.2px_rgba(0,0,0,0.034),0_6.7px_5.3px_rgba(0,0,0,0.048),0_12.5px_10px_rgba(0,0,0,0.06),0_22.3px_17.9px_rgba(0,0,0,0.072),0_41.8px_33.4px_rgba(0,0,0,0.086),0_100px_80px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden"
       >
         {/* Drawer Header */}
@@ -212,7 +192,7 @@ export function ProjectMarginDrawer({
                     : "text-content-neutral-500 hover:text-content-neutral-800"
                 }`}
               >
-                Accrual (Billed vs Committed)
+                Billed − Costs Owed or Paid
               </button>
               <button
                 type="button"
@@ -223,7 +203,7 @@ export function ProjectMarginDrawer({
                     : "text-content-neutral-500 hover:text-content-neutral-800"
                 }`}
               >
-                Cash (Collected vs Paid)
+                Cash Received − Costs Paid
               </button>
             </div>
             <span className="text-xs text-content-neutral-500 font-medium">
@@ -554,7 +534,7 @@ export function ProjectMarginDrawer({
             )}
           </section>
         </div>
-      </m.aside>
+      </MotionSurface>
     </div>,
     document.body,
   );

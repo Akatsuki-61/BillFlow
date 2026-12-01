@@ -55,3 +55,14 @@ export type NewCalendarEventInput = {
 export type CalendarEventPatchInput = Partial<
   Omit<CalendarEventItem, "id" | "createdAt">
 >;
+
+export interface AppleCalendarSource {
+  id: string;
+  name: string;
+}
+
+export interface AppleCalendarPreferences {
+  calendarIds: string[];
+  includeDetails: boolean;
+  publishBillFlowEvents: boolean;
+}

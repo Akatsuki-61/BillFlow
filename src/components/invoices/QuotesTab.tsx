@@ -120,7 +120,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     convertQuoteToInvoice,
     refresh,
   } = useQuotes();
-  const { clients } = useClients();
+  const { clients, createClient } = useClients();
   const { catalogItems } = useCatalog();
   const { settings } = useSettings();
 
@@ -142,6 +142,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formCode, setFormCode] = useState("");
   const [formClientId, setFormClientId] = useState("");
+  const [capturedClient, setCapturedClient] = useState<{
+    name: string;
+    email?: string;
+  } | null>(null);
+  const [isCreatingClient, setIsCreatingClient] = useState(false);
   const [formTitle, setFormTitle] = useState("");
   const [formCurrency, setFormCurrency] = useState<Currency>(
     settings?.defaultCurrency || "USD",
@@ -184,6 +189,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const openNewQuoteModal = async () => {
     const today = localDateKey();
     setEditingQuote(null);
+    setCapturedClient(null);
     setFormClientId(activeClients[0]?.id || "");
     setFormTitle("");
     setFormCurrency(
@@ -218,7 +224,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     const matchedClient = draft.matchedClientId
       ? activeClients.find((c) => c.id === draft.matchedClientId)
       : undefined;
-    const targetClient = matchedClient ?? activeClients[0];
+    const targetClient = matchedClient;
 
     const mappedItems: QuoteLineDraft[] =
       draft.items.length > 0
@@ -234,6 +240,10 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     queueMicrotask(() => {
       setEditingQuote(null);
       setFormClientId(targetClient?.id || "");
+      setCapturedClient(!targetClient && draft.suggestedClient?.name ? {
+        name: draft.suggestedClient.name,
+        email: draft.suggestedClient.email || undefined,
+      } : null);
       setFormTitle(draft.items[0]?.description?.slice(0, 80) || "Project Proposal");
       setFormCurrency(
         draft.currency ||
@@ -276,6 +286,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const openEditQuoteModal = (quote: QuoteWithClient) => {
     if (quote.status === "CONVERTED") return;
     setEditingQuote(quote);
+    setCapturedClient(null);
     setFormCode(quote.code);
     setFormClientId(quote.clientId || "");
     setFormTitle(quote.title || "");
@@ -330,6 +341,25 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const totalCents = subtotalCents - discountCents + taxCents;
   const advancePct = Math.max(0, Math.min(100, Number.parseFloat(formAdvancePercent) || 0));
   const advanceCents = Math.round((totalCents * advancePct) / 100);
+
+  const addCapturedClient = async () => {
+    if (!capturedClient || isCreatingClient) return;
+    setIsCreatingClient(true);
+    try {
+      const client = await createClient({
+        name: capturedClient.name,
+        email: capturedClient.email ?? "",
+        currency: formCurrency,
+      });
+      await refresh(["clients"]);
+      setFormClientId(client.id);
+      setCapturedClient(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not add the suggested client.", "error");
+    } finally {
+      setIsCreatingClient(false);
+    }
+  };
 
   const handleSaveQuote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -702,6 +732,22 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
             </div>
             <form onSubmit={handleSaveQuote} className="app-dialog-form">
               <div className="app-dialog-body space-y-4">
+                {capturedClient && !formClientId && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span>Suggested client: {capturedClient.name}</span>
+                    <label className="flex-1 min-w-[180px]">
+                      <span className="sr-only">Suggested client email</span>
+                      <input type="email" value={capturedClient.email ?? ""} placeholder="Client email"
+                        className="ui-field w-full px-3"
+                        onChange={(e) => setCapturedClient({ ...capturedClient, email: e.target.value })} />
+                    </label>
+                    <Button type="button" size="small" variant="secondary"
+                      disabled={isCreatingClient || !capturedClient.email?.trim()}
+                      onClick={() => void addCapturedClient()}>
+                      {isCreatingClient ? "Adding…" : "Add suggested client"}
+                    </Button>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1">
                     <span className="text-xs font-semibold text-content-neutral-700">

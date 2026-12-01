@@ -606,11 +606,13 @@ it("validates payout currency and protects paid voucher history", () => {
   expect(() => updateWorkOrder(wo.id, { currency: "EUR" })).toThrow(/currency/);
   expect(() => removeWorkOrder(wo.id)).toThrow(/payout history/);
 });
-it("uses actual payouts and refuses to silently omit foreign currencies without rates", () => {
+it("counts agreed costs in billed profit and actual payouts in cash profit", () => {
   const wo = order();
-  expect(getAnalyticsSummary("all", "USD").netProfitCents).toBe(10000);
+  expect(getAnalyticsSummary("all", "USD").netProfitCents).toBe(7000);
+  expect(getAnalyticsSummary("all", "USD").cashProfitCents).toBe(0);
   recordWorkOrderPayout({ workOrderId: wo.id, amountCents: 1500 });
-  expect(getAnalyticsSummary("all", "USD").netProfitCents).toBe(8500);
+  expect(getAnalyticsSummary("all", "USD").netProfitCents).toBe(7000);
+  expect(getAnalyticsSummary("all", "USD").cashProfitCents).toBe(-1500);
   expect(() => getAnalyticsSummary("month", "EUR")).toThrow("Exchange rates");
 });
 it("reports ambiguous legacy financial conflicts without changing their records", () => {
@@ -831,8 +833,46 @@ it("limits the shipped calendar deletion loop to its initiating profile", () => 
   } as Record<string, unknown>;
   vm.createContext(context);
   vm.runInContext(script, context);
-  (context.run as (args: string[]) => string)(["[]", "0", "profile-b:"]);
+  (context.run as (args: string[]) => string)([JSON.stringify({
+    items: [],
+    preferences: { calendarIds: [], includeDetails: false, publishBillFlowEvents: true },
+  }), "profile-b:"]);
   expect(removed).toEqual([events[1]]);
+
+  const selectedEvent = {
+    startDate: () => new Date(),
+    endDate: () => new Date(),
+    alldayEvent: () => false,
+    uid: () => "event-id",
+    summary: () => "Selected meeting",
+    description: () => { throw new Error("Should not read event notes."); },
+    location: () => { throw new Error("Should not read event locations."); },
+  };
+  const selectedCalendar = {
+    calendarIdentifier: () => "work",
+    name: () => "Calendar",
+    events: { whose: () => () => [selectedEvent] },
+  };
+  const unselectedCalendar = {
+    calendarIdentifier: () => "private",
+    name: () => "Calendar",
+    get events() { throw new Error("Should not read events from an unselected calendar."); },
+  };
+  context.Application = () => ({
+    running: () => true,
+    calendars: () => [unselectedCalendar, selectedCalendar],
+  });
+  const response = JSON.parse((context.run as (args: string[]) => string)([JSON.stringify({
+    items: [],
+    preferences: { calendarIds: ["work"], includeDetails: false, publishBillFlowEvents: false },
+  }), "profile-b:"]));
+  expect(response.pulledComplete).toBe(true);
+  expect(response.pulledEvents).toMatchObject([{
+    calendarId: "work",
+    title: "Selected meeting",
+    description: "",
+    location: null,
+  }]);
 });
 
 it("keeps an invoice's payment history unchanged when its amount increases", async () => {

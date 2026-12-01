@@ -41,7 +41,7 @@ import {
   POPOVER_INITIAL_SCALE,
   listRowTransition,
 } from "@/lib/motion";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useId, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Plus,
@@ -166,6 +166,8 @@ interface FloatingStatusMenuState {
 
 export default function InvoicesView() {
   const reporting = useReportingData();
+  const invoiceToolsId = useId();
+  const invoiceTools = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
@@ -193,6 +195,7 @@ export default function InvoicesView() {
   const {
     tasks,
     workflow,
+    trackingOffers,
     activeCurrency,
     getUnbilledCompletedTasks,
     isElectron,
@@ -215,6 +218,7 @@ export default function InvoicesView() {
   const [actionMenu, setActionMenu] = useState<FloatingActionMenuState | null>(
     null,
   );
+  const invoiceMenuTrigger = useRef<HTMLButtonElement | null>(null);
   const [statusMenu, setStatusMenu] = useState<FloatingStatusMenuState | null>(
     null,
   );
@@ -225,6 +229,7 @@ export default function InvoicesView() {
   // Document Design Preview Sheet Modal
   const [previewInvoice, setPreviewInvoice] =
     useState<InvoiceWithClient | null>(null);
+  const [marginReturnFocus, setMarginReturnFocus] = useState<HTMLElement | null>(null);
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
 
@@ -514,24 +519,29 @@ export default function InvoicesView() {
   const handledNewQueryRef = useRef<string | null>(null);
 
   // Handle ?invoice=ID&preview=1 to automatically open the InvoiceDocumentSheet preview
-  const previewTargetInv =
-    invoiceHighlightParam && previewParam === "1"
-      ? allInvoices.find((inv) => inv.id === invoiceHighlightParam)
-      : undefined;
-  const previewQueryKey = previewTargetInv
-    ? `${invoiceHighlightParam}:${previewParam}`
-    : null;
-  const [prevPreviewQueryKey, setPrevPreviewQueryKey] = useState<string | null>(
-    null,
-  );
-  if (
-    previewQueryKey &&
-    prevPreviewQueryKey !== previewQueryKey &&
-    previewTargetInv
-  ) {
-    setPrevPreviewQueryKey(previewQueryKey);
-    setPreviewInvoice(previewTargetInv);
-  }
+  const openPreview = useCallback(async (invoice: InvoiceWithClient) => {
+    try {
+      const detail = invoice.items !== undefined ? invoice
+        : (await window.billflow?.invoices.details([invoice.id]))?.[0];
+      if (detail) setPreviewInvoice(detail);
+    } catch {
+      showToast("Could not load the invoice. Try again.", "error");
+    }
+  }, [showToast]);
+
+  const previewTargetInv = invoiceHighlightParam && previewParam === "1"
+    ? allInvoices.find((inv) => inv.id === invoiceHighlightParam) : undefined;
+  const previewQueryKey = previewTargetInv ? `${invoiceHighlightParam}:${previewParam}` : null;
+  const previewedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!previewQueryKey) {
+      previewedRef.current = null;
+      return;
+    }
+    if (previewedRef.current === previewQueryKey || !previewTargetInv) return;
+    previewedRef.current = previewQueryKey;
+    void openPreview(previewTargetInv);
+  }, [previewQueryKey, previewTargetInv, openPreview]);
 
   useWorkspaceCommand("trash", () => {
     if (!isElectron) return false;
@@ -541,7 +551,7 @@ export default function InvoicesView() {
   useWorkspaceCommand("record", (id) => {
     const invoice = allInvoices.find((item) => item.id === id);
     if (!invoice) return false;
-    setPreviewInvoice(invoice);
+    void openPreview(invoice);
     return true;
   });
 
@@ -975,7 +985,7 @@ export default function InvoicesView() {
         setNewDeliveryUrl(draft.deliveryUrl || "");
       } else {
         setClientMode(activeClients.length ? "existing" : "new");
-        setNewClientId(activeClients[0]?.id ?? "");
+        setNewClientId("");
         setClientName("");
         setClientEmail("");
         setClientContact("");
@@ -983,14 +993,11 @@ export default function InvoicesView() {
         setClientWhatsApp("");
         setNewCurrency(
           draft.currency ||
-            activeClients[0]?.currency ||
             settings?.defaultCurrency ||
             activeCurrency ||
             "USD",
         );
-        setNewDeliveryUrl(
-          draft.deliveryUrl || activeClients[0]?.driveUrl || "",
-        );
+        setNewDeliveryUrl(draft.deliveryUrl || "");
       }
 
       setNewDueDate(draft.dueDate || fallbackDueDate);
@@ -1083,9 +1090,8 @@ export default function InvoicesView() {
       const codeMatch = inv.code.toLowerCase().includes(q);
       const clientMatch = inv.clientName.toLowerCase().includes(q);
       const titleMatch = inv.title?.toLowerCase().includes(q);
-      const itemsMatch = inv.items?.some((it) =>
-        it.description.toLowerCase().includes(q),
-      );
+      const itemsMatch = (inv.itemDescriptions ?? inv.items?.map((item) => item.description))
+        ?.some((description) => description.toLowerCase().includes(q));
       if (!codeMatch && !clientMatch && !titleMatch && !itemsMatch) {
         return false;
       }
@@ -1096,10 +1102,44 @@ export default function InvoicesView() {
 
   const invoicePageCount = Math.max(1, Math.ceil(filteredInvoices.length / 50));
   const visibleInvoicePage = Math.min(invoicePage, invoicePageCount);
-  const visibleInvoices = filteredInvoices.slice(
+  const visibleInvoiceIndex = filteredInvoices.slice(
     (visibleInvoicePage - 1) * 50,
     visibleInvoicePage * 50,
   );
+
+  const visibleInvoiceIds = JSON.stringify(visibleInvoiceIndex.map((invoice) => invoice.id));
+  const [invoicePageDetails, setInvoicePageDetails] = useState<{
+    source: InvoiceWithClient[];
+    ids: string;
+    records: Map<string, InvoiceWithClient>;
+    error?: string;
+  } | null>(null);
+  const [invoicePageRetry, retryInvoicePage] = useState(0);
+  useEffect(() => {
+    const ids = JSON.parse(visibleInvoiceIds) as string[];
+    if (!isElectron || !ids.length || !window.billflow?.invoices.details) return;
+    let active = true;
+    void window.billflow.invoices.details(ids).then((records) => {
+      if (!active) return;
+      setInvoicePageDetails({
+        source: allInvoices,
+        ids: visibleInvoiceIds,
+        records: new Map(records.map((record) => [record.id, record])),
+      });
+    }).catch(() => {
+      if (!active) return;
+      setInvoicePageDetails({ source: allInvoices, ids: visibleInvoiceIds, records: new Map(),
+        error: "Could not load invoice details." });
+    });
+    return () => { active = false; };
+  }, [allInvoices, visibleInvoiceIds, isElectron, invoicePageRetry]);
+  const currentPage = invoicePageDetails?.source === allInvoices && invoicePageDetails.ids === visibleInvoiceIds
+    ? invoicePageDetails : null;
+  const visibleInvoices = visibleInvoiceIndex.flatMap((invoice) => {
+    const detail = currentPage?.records.get(invoice.id);
+    return detail ? [detail] : invoice.items !== undefined ? [invoice] : [];
+  });
+  const loadingInvoiceRows = Boolean(visibleInvoiceIndex.length && !visibleInvoices.length);
 
   const activeClientFilterObj = clientFilterParam
     ? clients.find((c) => c.id === clientFilterParam)
@@ -1157,6 +1197,7 @@ export default function InvoicesView() {
     inv: InvoiceWithClient,
   ) => {
     e.stopPropagation();
+    invoiceMenuTrigger.current = e.currentTarget;
     if (actionMenu?.invoice.id === inv.id) {
       setActionMenu(null);
       return;
@@ -2295,36 +2336,6 @@ export default function InvoicesView() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowOverdueSummary(true)}
-            className="zentra-control-pill hover:!border-accent/50"
-            title="Open Overdue Invoices Summary & Professional CSV Template Table"
-          >
-            <FileSpreadsheet className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-            <span>Overdue Summary & CSV Template</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const target =
-                allInvoices.length > 0 ? allInvoices[0] : getSampleInvoice();
-              setPreviewInvoice(target);
-            }}
-            className="zentra-control-pill hover:!border-accent/50"
-            title="Preview the geometric EPS invoice design template"
-          >
-            <Eye className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-            <span>Preview Template</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("Advance Paid")}
-            className="zentra-control-pill"
-          >
-            <CreditCard className="w-3.5 h-3.5 text-accent" />
-            <span>Advance Queue</span>
-          </button>
-          <button
-            type="button"
             onClick={openSmartCapture}
             className="zentra-control-pill hover:!border-accent/50"
             title="Paste a screenshot or client message to auto-fill a new invoice"
@@ -2357,13 +2368,116 @@ export default function InvoicesView() {
       {/* =====================================================================
           ZENTRA 3-CARD INVOICES BENTO HEADER ROW
          ===================================================================== */}
-      <WorkspaceActivityPanel exportsOnly />
       {viewMode === "quotes" ? (
         <QuotesTab onConvertedToInvoice={() => setViewMode("invoices")} />
       ) : viewMode === "recurring" ? (
         <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
       ) : (
         <>
+
+
+      {/* Filters, Search and Active Client Chip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 w-full pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeClientFilterObj && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
+              <span>Client: {activeClientFilterObj.name}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                type="button"
+                onClick={() => router.push("/invoices")}
+                title="Clear filter"
+              >
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          )}
+
+          <SegmentedControl
+            value={activeTab}
+            onChange={setActiveTab}
+            label="Invoice status"
+            options={(
+              [
+                "All Invoices",
+                "Advance Paid",
+                "Drafts",
+                "Overdue",
+                "Paid",
+              ] as FilterTab[]
+            ).map((value) => ({ value, label: value }))}
+          />
+
+          {activeTab === "Overdue" && (
+            <Button
+              variant="secondary"
+              size="small"
+              type="button"
+              onClick={() => setShowOverdueSummary(true)}
+              className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+              title="Open Overdue Summary & Aging Analysis"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Overdue Summary</span>
+            </Button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search invoices and clients"
+              placeholder="Search invoices, clients..."
+              className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
+              style={{ paddingLeft: "38px" }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
+            Invoice Tools
+          </button>
+          <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
+            className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
+            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+              invoiceTools.current?.hidePopover();
+              setIsExportDialogOpen(true);
+            }}>Export invoices</button>
+            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+              invoiceTools.current?.hidePopover();
+              setShowOverdueSummary(true);
+            }}>Overdue summary and CSV</button>
+            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+              invoiceTools.current?.hidePopover();
+              void openPreview(allInvoices[0] ?? getSampleInvoice());
+            }}>Preview invoice template</button>
+            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+              invoiceTools.current?.hidePopover();
+              setActiveTab("Advance Paid");
+            }}>Advance queue</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Invoice register */}
+      <details className="ui-card px-4 py-2">
+        <summary className="cursor-pointer text-sm font-medium">Billing summary and export status</summary>
+        <div className="mt-3 space-y-3">
+          <WorkspaceActivityPanel exportsOnly />
       <ReportingGuard>
         {(() => {
           const issued = reporting.invoices.filter(
@@ -2519,95 +2633,9 @@ export default function InvoicesView() {
           );
         })()}
       </ReportingGuard>
-
-      {/* Filters, Search and Active Client Chip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 w-full pt-1">
-        <div className="flex flex-wrap items-center gap-2">
-          {activeClientFilterObj && (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
-              <span>Client: {activeClientFilterObj.name}</span>
-              <Button
-                variant="ghost"
-                size="icon"
-                type="button"
-                onClick={() => router.push("/invoices")}
-                title="Clear filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          )}
-
-          <SegmentedControl
-            value={activeTab}
-            onChange={setActiveTab}
-            label="Invoice status"
-            options={(
-              [
-                "All Invoices",
-                "Advance Paid",
-                "Drafts",
-                "Overdue",
-                "Paid",
-              ] as FilterTab[]
-            ).map((value) => ({ value, label: value }))}
-          />
-
-          {activeTab === "Overdue" && (
-            <Button
-              variant="secondary"
-              size="small"
-              type="button"
-              onClick={() => setShowOverdueSummary(true)}
-              className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
-              title="Open Overdue Summary & Aging Analysis"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Overdue Summary</span>
-            </Button>
-          )}
         </div>
+      </details>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search invoices, clients..."
-              className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-              style={{ paddingLeft: "38px" }}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsExportDialogOpen(true)}
-            className="zentra-control-pill hover:!border-accent/50 shrink-0"
-            title={
-              activeTab === "Overdue"
-                ? "Export overdue summary report as CSV or Excel"
-                : "Export currently filtered invoices as CSV or Excel"
-            }
-          >
-            <Download className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-            <span>Export</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Invoice register */}
       <div className="ui-card record-list-card">
         <div className="record-list-heading">
           <div className="flex items-center gap-2.5">
@@ -2778,6 +2806,14 @@ export default function InvoicesView() {
                     </EmptyState>
                   </td>
                 </tr>
+              ) : loadingInvoiceRows ? (
+                <tr><td colSpan={7} className="py-8 text-center text-sm">
+                  {currentPage?.error ? (
+                    <button type="button" onClick={() => retryInvoicePage((value) => value + 1)}>
+                      Could not load invoice details. Retry
+                    </button>
+                  ) : <span role="status">Loading invoices…</span>}
+                </td></tr>
               ) : (
                 visibleInvoices.map((inv, idx) => {
                   const isSelected = selectedIds.includes(inv.id);
@@ -2868,6 +2904,12 @@ export default function InvoicesView() {
                             })()}
                           </div>
                         </div>
+                        {trackingOffers.some((offer) => offer.invoiceId === inv.id) && (
+                          <button type="button" className="mt-1 text-xs font-medium text-accent"
+                            onClick={() => window.dispatchEvent(new CustomEvent("billflow:review-tracking", { detail: inv.id }))}>
+                            Review task tracking
+                          </button>
+                        )}
                       </td>
                       <td className="invoice-register-work">
                         <p
@@ -4622,7 +4664,12 @@ export default function InvoicesView() {
           freelancerName={settings?.businessName || ""}
           paymentInstructions={settings?.paymentDetails}
           onFilterToOverdue={() => setActiveTab("Overdue")}
-          onInspectInvoice={(inv) => setInspectingInvoice(inv)}
+          onInspectInvoice={(inv) => {
+            void (async () => {
+              const detail = (await window.billflow?.invoices.details([inv.id]))?.[0];
+              if (detail) setInspectingInvoice(detail);
+            })().catch(() => showToast("Could not load invoice details.", "error"));
+          }}
           showToast={showToast}
         />
       )}
@@ -4814,6 +4861,7 @@ export default function InvoicesView() {
               onClick={() => {
                 const inv = actionMenu.invoice;
                 setActionMenu(null);
+                setMarginReturnFocus(invoiceMenuTrigger.current);
                 setMarginDrawerInvoice(inv);
               }}
               className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
@@ -5107,6 +5155,7 @@ export default function InvoicesView() {
           <ProjectMarginDrawer
             mode="invoice"
             invoice={marginDrawerInvoice}
+            returnFocusTo={marginReturnFocus}
             onClose={() => setMarginDrawerInvoice(null)}
           />
         )}

@@ -22,8 +22,9 @@ import {
   getSqlite,
 } from "./db";
 import { settings } from "./db/schema";
-import { restoreBackupArchive, writeBackupArchive } from "./backup-archive";
-import { getOrCreateSettings, updateSettings } from "./ipc/settings";
+import { restoreBackupArchive, writeBackupArchiveInBackground } from "./backup-archive";
+import { getOrCreateSettings, readBackupState, updateSettings } from "./ipc/settings";
+import { workspaceCheckpointPath } from "./backup";
 import { recordActivity } from "./workspace-activity";
 import { formatError } from "./ipc/errors";
 import { localDateKey } from "../src/lib/visual-metrics";
@@ -335,15 +336,17 @@ function formatAutoTimestamp(now: Date): string {
   return `${yyyy}${mm}${dd}-${hh}${min}${ss}-${ms}${seq}`;
 }
 
-export function runRollingEncryptedBackup(options?: {
+const rollingBackupsInProgress = new Set<string>();
+
+export async function runRollingEncryptedBackup(options?: {
   force?: boolean;
   passphraseOverride?: string;
-}): {
+}): Promise<{
   ran: boolean;
   reason?: string;
   filePath?: string;
   prunedCount?: number;
-} {
+}> {
   const current = getOrCreateSettings();
   const force = Boolean(options?.force);
 
@@ -375,11 +378,21 @@ export function runRollingEncryptedBackup(options?: {
     );
   }
 
-  const profileId = getActiveProfileId();
+  const workspace = captureWorkspace();
+  const profileId = workspace.profileId;
+  if (rollingBackupsInProgress.has(profileId)) return { ran: false, reason: "IN_PROGRESS" };
   const now = new Date();
   const fileName = `${rollingAutoFilePrefix(profileId)}${formatAutoTimestamp(now)}.bfbackup`;
   const destination = path.join(directory, fileName);
-  writeBackupArchive(destination, backupPassphraseSchema.parse(passphrase));
+  const revision = readBackupState().revision;
+  rollingBackupsInProgress.add(profileId);
+  try {
+    await writeBackupArchiveInBackground(destination, backupPassphraseSchema.parse(passphrase));
+  } finally {
+    rollingBackupsInProgress.delete(profileId);
+  }
+  workspace.assertCurrent();
+  const changedWhileSaving = readBackupState().revision !== revision;
 
   const retention = Math.max(1, Math.min(100, current.rollingBackupRetention ?? 10));
   const allFiles = listRollingBackupFiles(directory, profileId);
@@ -411,7 +424,7 @@ export function runRollingEncryptedBackup(options?: {
       .prepare(
         "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
       )
-      .run(stateRow.revision, nowIso);
+      .run(changedWhileSaving ? revision : stateRow.revision, nowIso);
   }
 
   fs.rmSync(rollingBackupErrorPath(), { force: true });
@@ -443,7 +456,7 @@ function expireEncryptedSelectionsOnNavigation(sender: Electron.WebContents) {
 
 export function restoreEncryptedBackupFile(
   filePath: string, passphrase: string, mode: "replace" | "merge",
-  options: { preview?: boolean; recovery?: boolean } = {},
+  options: { preview?: boolean; recovery?: boolean; checkpointAlreadySaved?: boolean } = {},
 ) {
   const key = backupPassphraseSchema.parse(passphrase);
   return restoreBackupArchive(filePath, mode, {
@@ -500,7 +513,9 @@ export function registerEncryptedBackupHandlers(
         if (result.canceled || !result.filePath) {
           return { success: false, canceled: true };
         }
-        writeBackupArchive(result.filePath, parsedPassphrase);
+        const revision = readBackupState().revision;
+        await writeBackupArchiveInBackground(result.filePath, parsedPassphrase);
+        workspace.assertCurrent();
         const stateRow = getSqlite()
           .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
           .get() as { revision: number } | undefined;
@@ -509,7 +524,7 @@ export function registerEncryptedBackupHandlers(
             .prepare(
               "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
             )
-            .run(stateRow.revision, new Date().toISOString());
+            .run(revision, new Date().toISOString());
         }
         broadcastDataChanged();
         return { success: true, filePath: result.filePath };
@@ -578,12 +593,12 @@ export function registerEncryptedBackupHandlers(
 
   ipcMain.handle(
     "settings:runRollingBackupNow",
-    (_event, passphraseOverride?: string) => {
+    async (_event, passphraseOverride?: string) => {
       try {
         const parsedPassphrase = passphraseOverride
           ? backupPassphraseSchema.parse(passphraseOverride)
           : undefined;
-        const result = runRollingEncryptedBackup({
+        const result = await runRollingEncryptedBackup({
           force: true,
           passphraseOverride: parsedPassphrase,
         });
@@ -660,7 +675,7 @@ export function registerEncryptedBackupHandlers(
 
   ipcMain.handle(
     "settings:restoreEncryptedBackup",
-    (
+    async (
       event,
       token: string,
       passphrase: string,
@@ -670,7 +685,19 @@ export function registerEncryptedBackupHandlers(
         const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
         const parsedToken = z.string().uuid().parse(token);
         const selection = resolveEncryptedSelection(event.sender, parsedToken);
-        const res = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode);
+        let checkpointAlreadySaved = false;
+        if (parsedMode === "replace") {
+          const key = backupPassphraseSchema.parse(passphrase);
+          restoreEncryptedBackupFile(selection.filePath, key, "replace", { preview: true });
+          const revision = readBackupState().revision;
+          await writeBackupArchiveInBackground(workspaceCheckpointPath(true), key);
+          selection.workspace.assertCurrent();
+          if (readBackupState().revision !== revision) {
+            throw new Error("The workspace changed while making the safety backup. Try restoring again.");
+          }
+          checkpointAlreadySaved = true;
+        }
+        const res = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode, { checkpointAlreadySaved });
         encryptedSelections.delete(parsedToken);
         broadcastDataChanged();
         return res;

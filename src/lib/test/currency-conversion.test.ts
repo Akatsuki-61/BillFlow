@@ -111,7 +111,8 @@ describe("profile reporting currency", () => {
     });
     expect(converted.missingCurrencies).toEqual([]);
     expect(totals.totalRevenueCents).toBe(6002500);
-    expect(totals.netProfitCents).toBe(3901625);
+    expect(totals.netProfitCents).toBe(2401000);
+    expect(totals.cashProfitCents).toBe(3901625);
     expect(converted.catalogItems[0].priceCents).toBe(3001250);
     expect(JSON.stringify({ invoice, expense, order, catalog })).toBe(before);
     expect(

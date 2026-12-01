@@ -120,6 +120,7 @@ function ClientsContent() {
   };
   const [selectedClientForBill, setSelectedClientForBill] =
     useState<ClientWithStats | null>(null);
+  const [marginReturnFocus, setMarginReturnFocus] = useState<HTMLElement | null>(null);
   const [marginDrawerClient, setMarginDrawerClient] =
     useState<ClientWithStats | null>(null);
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
@@ -802,6 +803,7 @@ function ClientsContent() {
                             activeMenuId === client.id ? null : client.id,
                           )
                         }
+                        id={`client-options-${client.id}`}
                         aria-label="Options"
                         aria-expanded={activeMenuId === client.id}
                         className="zentra-circle-btn zentra-circle-btn--sm"
@@ -860,6 +862,7 @@ function ClientsContent() {
                               variant="menu"
                               onClick={() => {
                                 setMarginDrawerInvoice(null);
+                                setMarginReturnFocus(document.getElementById(`client-options-${client.id}`));
                                 setMarginDrawerClient(client);
                                 setActiveMenuId(null);
                               }}
@@ -1722,6 +1725,7 @@ function ClientsContent() {
                           const target = selectedClientForHistory;
                           setSelectedClientForHistory(null);
                           setMarginDrawerInvoice(null);
+                          setMarginReturnFocus(document.getElementById(`client-options-${target.id}`));
                           setMarginDrawerClient(target);
                         }}
                       >
@@ -1956,6 +1960,7 @@ function ClientsContent() {
         {(marginDrawerInvoice || marginDrawerClient) && (
           <ProjectMarginDrawer
             mode={marginDrawerInvoice ? "invoice" : "client"}
+            returnFocusTo={marginReturnFocus}
             invoice={marginDrawerInvoice}
             client={marginDrawerClient}
             onSelectInvoice={(inv) => setMarginDrawerInvoice(inv)}
