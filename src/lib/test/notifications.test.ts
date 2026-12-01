@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  buildWorkspaceNotifications,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  getNotificationPreferences,
+  getReadNotificationIds,
+  markAllNotificationsRead,
+  markNotificationRead,
+  setNotificationPreferences,
+} from "@/lib/notifications";
+import type { InvoiceWithClient } from "@/types/billing";
+import type { WorkOrderItem } from "@/types/outsourcing";
+import type { TaskItem } from "@/types/tasks";
+
+function makeMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
+
+describe("workspace notifications", () => {
+  beforeEach(() => {
+    const storage = makeMemoryStorage();
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        localStorage: storage,
+        dispatchEvent: () => true,
+      },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, "CustomEvent", {
+      value: class CustomEvent<T> {
+        type: string;
+        detail?: T;
+        constructor(type: string, init?: { detail?: T }) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+      configurable: true,
+    });
+  });
+
+  it("includes overdue invoices, outstanding invoices, tasks due/overdue, payouts, and active tasks with amounts", () => {
+    const invoices = [
+      {
+        id: "inv-1",
+        code: "INV-001",
+        clientName: "Acme Corp",
+        status: "OVERDUE",
+        dueDate: "2026-11-20",
+        amountCents: 150000,
+        paidCents: 50000,
+        currency: "USD",
+      },
+      {
+        id: "inv-2",
+        code: "INV-002",
+        clientName: "Beta LLC",
+        status: "ADVANCE_PAID",
+        dueDate: "2026-12-10",
+        amountCents: 200000,
+        paidCents: 100000,
+        currency: "USD",
+      },
+    ] as InvoiceWithClient[];
+
+    const tasks = [
+      {
+        id: "tsk-1",
+        title: "Overdue API handoff",
+        status: "todo",
+        dueDate: "2026-11-28",
+      },
+      {
+        id: "tsk-2",
+        title: "Review UI build",
+        status: "review",
+        dueDate: "",
+      },
+    ] as TaskItem[];
+
+    const workOrders = [
+      {
+        id: "wo-1",
+        vendorName: "PixelCraft",
+        taskTitle: "Design pack",
+        scope: "Design pack",
+        feeCents: 40000,
+        payoutAmountCents: 10000,
+        currency: "USD",
+        payoutDueDate: "2026-12-03",
+        status: "done",
+      },
+    ] as WorkOrderItem[];
+
+    const all = buildWorkspaceNotifications({
+      today: "2026-12-01",
+      invoices,
+      tasks,
+      workOrders,
+      reportingCurrency: "USD",
+      convert: (cents) => cents,
+      preferences: DEFAULT_NOTIFICATION_PREFERENCES,
+    });
+
+    expect(all.map((item) => item.category)).toEqual([
+      "overdue_invoices",
+      "tasks_due",
+      "vendor_payouts",
+      "outstanding_invoices",
+      "tasks_in_progress",
+    ]);
+    expect(all[0].amount).toBe("$1,000.00");
+    expect(all[2].amount).toBe("$300.00");
+    expect(all[3].amount).toBe("$1,000.00");
+  });
+
+  it("filters by user notification preferences and persists read state", () => {
+    setNotificationPreferences(
+      {
+        ...DEFAULT_NOTIFICATION_PREFERENCES,
+        tasks_in_progress: false,
+        outstanding_invoices: false,
+      },
+      "prof-1",
+    );
+    const prefs = getNotificationPreferences("prof-1");
+    expect(prefs.tasks_in_progress).toBe(false);
+    expect(prefs.overdue_invoices).toBe(true);
+
+    markNotificationRead("inv-overdue:1:100", "prof-1");
+    expect(getReadNotificationIds("prof-1")).toEqual(["inv-overdue:1:100"]);
+
+    markAllNotificationsRead(["inv-overdue:1:100", "task-due:2:2026-12-01"], "prof-1");
+    expect(getReadNotificationIds("prof-1")).toEqual([
+      "inv-overdue:1:100",
+      "task-due:2:2026-12-01",
+    ]);
+  });
+});
