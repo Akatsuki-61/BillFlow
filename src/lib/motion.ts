@@ -12,47 +12,57 @@ export const EASE_EXIT = [0.4, 0, 0.7, 1] as const;
 export const BUTTON_PRESS_SCALE = 0.97;
 export const POPOVER_INITIAL_SCALE = 0.95;
 
-export const SPRING_LIQUID_BUTTON: Transition = {
-  duration: 0.16,
-  ease: EASE_ON_SCREEN,
+/** Liquid Glass unified spring tokens (derived from engine.ts omega/zeta with mass = 1). */
+export const LIQUID_PRESS_SPRING: Transition = {
+  type: "spring",
+  stiffness: 256,
+  damping: 19.2,
 };
 
-export const SPRING_NAV_GLIDE: Transition = {
-  duration: 0.22,
-  ease: EASE_ON_SCREEN,
+export const LIQUID_NAV_SPRING: Transition = {
+  type: "spring",
+  stiffness: 784,
+  damping: 56,
 };
 
-export const ENTER_DROPDOWN: Transition = {
-  duration: 0.19,
-  ease: EASE_ON_SCREEN,
+export const LIQUID_SETTLE_SPRING: Transition = {
+  type: "spring",
+  stiffness: 256,
+  damping: 32,
 };
+
+export const LIQUID_TILES_SPRING: Transition = {
+  type: "spring",
+  stiffness: 300,
+  damping: 20,
+};
+
+export const SPRING_LIQUID_BUTTON: Transition = LIQUID_PRESS_SPRING;
+
+export const SPRING_NAV_GLIDE: Transition = LIQUID_NAV_SPRING;
+
+export const ENTER_DROPDOWN: Transition = LIQUID_SETTLE_SPRING;
 
 export const EXIT_DROPDOWN: Transition = {
   duration: 0.15,
-  ease: EASE_ON_SCREEN,
+  ease: EASE_EXIT,
 };
 
 export const SPRING_MENU_POPOVER: Transition = ENTER_DROPDOWN;
 
 export const EXIT_MENU_POPOVER: Transition = EXIT_DROPDOWN;
 
-export const SPRING_MODAL_SHEET: Transition = {
-  duration: 0.25,
-  ease: EASE_ENTER,
-};
+export const SPRING_MODAL_SHEET: Transition = LIQUID_TILES_SPRING;
 
 export const EXIT_MODAL_SHEET: Transition = {
-  duration: 0.2,
+  duration: 0.16,
   ease: EASE_EXIT,
 };
 
-export const SPRING_TOAST_PILL: Transition = {
-  duration: 0.24,
-  ease: EASE_ENTER,
-};
+export const SPRING_TOAST_PILL: Transition = LIQUID_PRESS_SPRING;
 
 export const EXIT_TOAST_PILL: Transition = {
-  duration: 0.19,
+  duration: 0.18,
   ease: EASE_EXIT,
 };
 
@@ -66,10 +76,7 @@ export const EXIT_DETAILS: Transition = {
   ease: EASE_EXIT,
 };
 
-export const SWITCH_KNOB_TRANSITION: Transition = {
-  duration: 0.22,
-  ease: EASE_ON_SCREEN,
-};
+export const SWITCH_KNOB_TRANSITION: Transition = LIQUID_PRESS_SPRING;
 
 export const KEYFRAME_ERROR_SHAKE = {
   x: [0, -9, 9, -6, 6, -3, 3, 0],

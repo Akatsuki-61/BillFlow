@@ -1779,6 +1779,12 @@ input[type="checkbox"] {
   color: var(--nav-selection-text);
   background: transparent;
 }
+.workspace-nav-track[data-glass-traveling] .workspace-nav-link[aria-current="page"],
+:root[data-theme="dark"]
+  .workspace-nav-track[data-glass-traveling]
+  .workspace-nav-link[aria-current="page"] {
+  color: var(--ui-text);
+}
 .nav-active-pill {
   position: absolute;
   inset: 0;

@@ -9,16 +9,13 @@ import React, {
   useCallback,
 } from "react";
 import Link from "next/link";
-import { AnimatePresence, m, MotionConfig } from "motion/react";
-import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";
-import {
-  SPRING_NAV_GLIDE,
-  SPRING_LIQUID_BUTTON,
-  POPOVER_INITIAL_SCALE,
-} from "@/lib/motion";
+import { MotionConfig } from "motion/react";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Check,
+  CheckCheck,
+  Sparkles,
   Search,
   Bell,
   Settings,
@@ -35,15 +32,14 @@ import {
   GitFork,
   BarChart3,
   LayoutGrid,
-  X,
   Lock,
   UsersRound,
   Compass,
   Keyboard,
-  Sparkles,
-  Check,
-  CheckCheck,
 } from "@/components/icons";
+import { GlassButton, GlassLens, GlassTabs } from "@/components/liquid-glass";
+import { GlassSearch, type GlassSearchLayer } from "@/components/liquid-glass/glass-search";
+import { GlassPopover, GlassPopoverContent, GlassPopoverTrigger } from "@/components/liquid-glass/glass-popover";
 
 import { useAiCapture } from "@/context/AiCaptureContext";
 
@@ -196,9 +192,6 @@ export default function Sidebar() {
   } = useWidgetContext();
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeResult, setActiveResult] = useState(0);
   const [activityDay, setActivityDay] = useState(localDateKey);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -226,16 +219,14 @@ export default function Sidebar() {
   }, [activeProfile?.id]);
 
   const searchRef = useRef<HTMLDivElement>(null);
+  const searchOverlayRef = useRef<HTMLDivElement>(null);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const sheenId = useId();
   const isMac = useIsMac();
 
   const openSearch = useCallback(() => {
-    setSearchFocused(true);
-    setSearchQuery("");
-    setActiveResult(0);
     setSearchOpen(true);
     setNotificationsOpen(false);
     setProfileOpen(false);
@@ -243,7 +234,6 @@ export default function Sidebar() {
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
-    setSearchFocused(false);
   }, []);
 
   const toggleSearch = useCallback(() => {
@@ -257,26 +247,24 @@ export default function Sidebar() {
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (searchRef.current && !searchRef.current.contains(target)) {
-        closeSearch();
-      }
       if (
-        notificationsRef.current &&
-        !notificationsRef.current.contains(target)
+        searchOpen &&
+        searchRef.current &&
+        !searchRef.current.contains(target) &&
+        (!searchOverlayRef.current || !searchOverlayRef.current.contains(target))
       ) {
-        setNotificationsOpen(false);
-      }
-      if (profileRef.current && !profileRef.current.contains(target)) {
-        setProfileOpen(false);
+        closeSearch();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [closeSearch]);
+  }, [searchOpen, closeSearch]);
 
   useEffect(() => {
     if (searchOpen) {
-      const timer = setTimeout(() => searchInputRef.current?.focus(), 40);
+      const timer = setTimeout(() => {
+        searchOverlayRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      }, 40);
       return () => clearTimeout(timer);
     }
   }, [searchOpen]);
@@ -290,28 +278,14 @@ export default function Sidebar() {
         return;
       }
       if (event.key !== "Escape") return;
-      const openRef = searchOpen
-        ? searchRef
-        : notificationsOpen
-          ? notificationsRef
-          : profileOpen
-            ? profileRef
-            : null;
-      closeSearch();
-      setNotificationsOpen(false);
-      setProfileOpen(false);
-      openRef?.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      if (searchOpen) {
+        closeSearch();
+        searchTriggerRef.current?.focus();
+      }
     };
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [
-    searchOpen,
-    notificationsOpen,
-    profileOpen,
-    toggleSearch,
-    closeSearch,
-    isGateOpen,
-  ]);
+  }, [searchOpen, toggleSearch, closeSearch, isGateOpen]);
 
   useEffect(() => {
     const timer = setInterval(() => setActivityDay(localDateKey()), 60_000);
@@ -519,58 +493,117 @@ export default function Sidebar() {
     vendors,
     workOrders,
   ]);
-  const searchResults = useMemo(() => {
+  const searchLayers = useMemo<GlassSearchLayer[]>(() => {
     if (!searchOpen) return [];
-    const query = searchQuery.trim().toLowerCase();
-    if (!query)
-      return searchIndex.filter(
-        (entry) => entry.kind === "Create" || entry.kind === "Page",
-      );
-    const tokens = query.split(/\s+/);
-    return searchIndex
-      .filter((entry) => {
-        const text =
-          `${entry.title} ${entry.kind} ${entry.keywords || ""}`.toLowerCase();
-        return tokens.every((token) => text.includes(token));
-      })
-      .sort(
-        (a, b) =>
-          Number(b.title.toLowerCase().includes(query)) -
-          Number(a.title.toLowerCase().includes(query)),
-      )
-      .slice(0, 60);
-  }, [searchOpen, searchIndex, searchQuery]);
-  const selectedResult = Math.min(activeResult, searchResults.length - 1);
-  const activateResult = (entry: SearchResult) => {
-    closeSearch();
-    router.push(entry.href);
-  };
-  const onSearchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.altKey && /^Digit[1-7]$/.test(event.code)) {
-      event.preventDefault();
-      activateResult(creationCommands[Number(event.code.slice(-1)) - 1]);
-      return;
-    }
-    if (event.key === "Enter" && selectedResult >= 0) {
-      event.preventDefault();
-      activateResult(searchResults[selectedResult]);
-    } else if (
-      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-      searchResults.length
-    ) {
-      event.preventDefault();
-      const next =
-        (selectedResult +
-          (event.key === "ArrowDown" ? 1 : -1) +
-          searchResults.length) %
-        searchResults.length;
-      setActiveResult(next);
-      document
-        .getElementById(`${sheenId}-search-${next}`)
-        ?.scrollIntoView({ block: "nearest" });
-    }
-  };
+    type LayerDef = {
+      value: string;
+      label: string;
+      icon: React.ReactNode;
+      entries: SearchResult[];
+    };
+    const defs: LayerDef[] = [
+      {
+        value: "Invoice",
+        label: "Invoice",
+        icon: <Receipt className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Invoice"),
+      },
+      {
+        value: "Client",
+        label: "Client",
+        icon: <Users className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Client"),
+      },
+      {
+        value: "Task",
+        label: "Task",
+        icon: <ClipboardList className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Task"),
+      },
+      {
+        value: "Settings",
+        label: "Settings",
+        icon: <Settings className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Settings"),
+      },
+      {
+        value: "Vendor",
+        label: "Vendor",
+        icon: <UsersRound className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Vendor"),
+      },
+      {
+        value: "Catalog item",
+        label: "Catalog item",
+        icon: <Shapes className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Catalog item"),
+      },
+      {
+        value: "Expense",
+        label: "Expense",
+        icon: <CreditCard className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Expense"),
+      },
+      {
+        value: "Work order",
+        label: "Work order",
+        icon: <GitFork className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Work order"),
+      },
+      {
+        value: "Create",
+        label: "Create",
+        icon: <Sparkles className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Create"),
+      },
+      {
+        value: "Page",
+        label: "Page",
+        icon: <LayoutGrid className="w-4 h-4" />,
+        entries: searchIndex.filter((e) => e.kind === "Page"),
+      },
+    ];
+    return defs.map((def) => {
+      const items = def.entries.map((entry) => ({
+        value: entry.href,
+        label: entry.title,
+        description: entry.shortcut
+          ? formatShortcut(`Alt+${entry.shortcut}`, isMac)
+          : undefined,
+        keywords: entry.keywords
+          ? [entry.keywords, ...entry.keywords.split(/\s+/).filter(Boolean)]
+          : undefined,
+      }));
+      return {
+        value: def.value,
+        label: def.label,
+        icon: def.icon,
+        items,
+        search: async (q: string) => {
+          const trimmed = q.trim().toLowerCase();
+          if (!trimmed || !trimmed.includes(" ")) return [];
+          const tokens = trimmed.split(/\s+/).filter(Boolean);
+          return def.entries
+            .filter((entry) => {
+              const haystack =
+                `${entry.title} ${entry.kind} ${entry.keywords || ""}`.toLowerCase();
+              return tokens.every((token) => haystack.includes(token));
+            })
+            .map((entry) => ({
+              value: entry.href,
+              label: entry.title,
+              description: entry.shortcut
+                ? formatShortcut(`Alt+${entry.shortcut}`, isMac)
+                : undefined,
+              keywords: entry.keywords ? [entry.keywords] : undefined,
+            }));
+        },
+      };
+    });
+  }, [searchOpen, searchIndex, isMac]);
+
+  const activeNavId =
+    mainNavItems.find((item) => isNavActive(pathname, item.href))?.id ?? null;
 
   const dragClass = isGateOpen ? "app-no-drag" : "app-drag-region";
 
@@ -609,11 +642,13 @@ export default function Sidebar() {
             </Link>
           </div>
 
-          {/* Center: Middle-Aligned Horizontal Navigation */}
+          {/* Center: Middle-Aligned Horizontal Navigation with Travelling Liquid Glass Lens */}
           <nav
             aria-label="Main Navigation"
-            className="workspace-nav-track app-no-drag"
+            data-glass-host=""
+            className="workspace-nav-track app-no-drag relative"
           >
+            <GlassLens value={activeNavId} />
             {mainNavItems.map((item) => {
               const isActive = isNavActive(pathname, item.href);
               const isHome = item.id === "dashboard";
@@ -678,24 +713,25 @@ export default function Sidebar() {
                   className="workspace-nav-link"
                 >
                   {isActive && !dropState && (
-                    <m.span
+                    <span
                       aria-hidden="true"
-                      className="nav-active-pill"
-                      layoutId="main-nav-active"
-                      transition={SPRING_NAV_GLIDE}
+                      data-glass-highlight=""
+                      className="nav-active-pill [[data-glass-moving]_&]:opacity-0"
                     />
                   )}
-                  {item.name}
+                  <span className="relative z-20">{item.name}</span>
                 </Link>
               );
             })}
           </nav>
 
-          {/* Right: Delicate 42px Hairline Utility Circles (Smart Capture, Search, Bell, Profile) */}
+          {/* Right: Delicate 42px Liquid Glass Utility Circles (Smart Capture, Search, Bell, Profile) */}
           <div className="flex items-center justify-self-end gap-2.5 shrink-0 app-no-drag">
             {/* Smart Invoice Capture Drawer Trigger */}
-            <button
+            <GlassButton
               type="button"
+              material={aiCaptureOpen ? "tinted" : "clear"}
+              pull={false}
               onClick={() => {
                 closeSearch();
                 setNotificationsOpen(false);
@@ -705,589 +741,500 @@ export default function Sidebar() {
               aria-expanded={aiCaptureOpen}
               aria-label="Smart Capture from screenshot or message"
               title={`Smart Capture (${formatShortcut("Cmd+Shift+I", isMac)})`}
-              className={`w-[42px] h-[42px] rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+              className={`!h-[42px] w-[42px] !px-0 rounded-full ${
                 aiCaptureOpen
-                  ? "border-accent bg-accent-faint text-accent shadow-[0_2px_10px_-2px_color-mix(in_srgb,var(--theme-accent-solid)_30%,transparent)]"
-                  : "border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright text-content-neutral-900"
+                  ? "bg-accent-solid text-white"
+                  : ""
               }`}
             >
               <Sparkles className="w-[17px] h-[17px]" strokeWidth={1.6} />
-            </button>
+            </GlassButton>
 
-            {/* Quick Search Popover */}
+            {/* Quick Search Trigger + Floating Multi-Layer GlassSearch */}
             <div className="relative" ref={searchRef}>
-              <button
+              <GlassButton
+                ref={searchTriggerRef}
                 type="button"
                 data-tour="cmd-search"
+                pull={false}
                 onClick={toggleSearch}
                 aria-expanded={searchOpen}
                 aria-controls="search-popover"
                 aria-label="Search workspace"
                 title={`Search workspace (${formatShortcut("Cmd+K", isMac)})`}
-                className="w-[42px] h-[42px] rounded-full border border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright flex items-center justify-center text-content-neutral-900 cursor-pointer"
+                className="!h-[42px] w-[42px] !px-0 rounded-full"
               >
                 <Search className="w-[17px] h-[17px]" strokeWidth={1.6} />
-              </button>
+              </GlassButton>
 
-              <MotionPresence>
-                {searchOpen && (
-                  <MotionSurface
-                    key="search"
-                    kind="menu"
-                    id="search-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[360px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3 z-50"
-                  >
-                    <div className="relative flex items-center">
-                      {!searchFocused && searchQuery.length === 0 && (
-                        <Search
-                          aria-hidden="true"
-                          className="w-4 h-4 text-content-neutral-400 absolute left-3.5 pointer-events-none"
-                        />
-                      )}
-                      <input
-                        ref={searchInputRef}
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => {
-                          setSearchQuery(e.target.value);
-                          setActiveResult(0);
-                        }}
-                        onKeyDown={onSearchKey}
-                        role="combobox"
-                        aria-label="Search workspace records and actions"
-                        aria-expanded={searchOpen}
-                        aria-autocomplete="list"
-                        aria-controls={`${sheenId}-search-results`}
-                        aria-activedescendant={
-                          selectedResult >= 0
-                            ? `${sheenId}-search-${selectedResult}`
-                            : undefined
-                        }
-                        onFocus={() => setSearchFocused(true)}
-                        onBlur={() => setSearchFocused(false)}
-                        placeholder="Search records, settings and actions…"
-                        style={{
-                          paddingLeft:
-                            !searchFocused && searchQuery.length === 0
-                              ? "40px"
-                              : "14px",
-                          paddingRight:
-                            searchQuery.length > 0 ? "34px" : "14px",
-                        }}
-                        className="ui-field w-full h-9 !min-h-[36px] rounded-[11px] bg-surface-neutral-100 border border-transparent focus:border-line-neutral-300 focus:bg-surface text-[13px] text-content-neutral-900 outline-none"
-                      />
-                      <AnimatePresence initial={false}>
-                        {searchQuery && (
-                          <m.button
-                            key="clear-search"
-                            type="button"
-                            initial={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                            }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: POPOVER_INITIAL_SCALE }}
-                            transition={SPRING_LIQUID_BUTTON}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setSearchQuery("");
-                              setActiveResult(0);
-                              setSearchFocused(true);
-                              searchInputRef.current?.focus();
-                            }}
-                            className="absolute right-2.5 text-content-neutral-400 hover:text-content-neutral-700 cursor-pointer"
-                            aria-label="Clear search"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </m.button>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    <div
-                      id={`${sheenId}-search-results`}
-                      role="listbox"
-                      aria-label="Workspace search results"
-                      className="mt-2.5 max-h-[325px] overflow-y-auto space-y-1 pr-0.5"
-                    >
-                      {searchResults.map((entry, index) => (
-                        <div
-                          id={`${sheenId}-search-${index}`}
-                          key={entry.href}
-                          role="option"
-                          aria-selected={selectedResult === index}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => activateResult(entry)}
-                          className={`cursor-pointer rounded-lg px-3 py-2 flex items-center gap-2 ${selectedResult === index ? "bg-accent-faint" : "hover:bg-surface-neutral-100"}`}
-                        >
-                          <span className="text-sm text-content-neutral-950 truncate flex-1">
-                            {entry.title}
-                          </span>
-                          <span className="text-xs text-content-neutral-600 shrink-0">
-                            {entry.kind}
-                          </span>
-                          {entry.shortcut && (
-                            <kbd className="text-xs text-content-neutral-600 shrink-0">
-                              {formatShortcut(`Alt+${entry.shortcut}`, isMac)}
-                            </kbd>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    {!searchResults.length && (
-                      <p
-                        role="status"
-                        className="px-3 py-4 text-sm text-content-neutral-600"
-                      >
-                        No matches found.
-                      </p>
-                    )}
-                    <p className="mt-2 border-t border-line-neutral-100 pt-2 text-xs text-content-neutral-600">
-                      <span className="text-accent">↑ ↓</span> Navigate ·{" "}
-                      <span className="text-accent">Enter</span> Open ·{" "}
-                      <span className="text-accent">Esc</span> Close
-                    </p>
-                  </MotionSurface>
-                )}
-              </MotionPresence>
+              {searchOpen && (
+                <div
+                  ref={searchOverlayRef}
+                  id="search-popover"
+                  onKeyDownCapture={(event) => {
+                    if (event.altKey && /^Digit[1-7]$/.test(event.code)) {
+                      event.preventDefault();
+                      const cmd =
+                        creationCommands[Number(event.code.slice(-1)) - 1];
+                      if (cmd) {
+                        closeSearch();
+                        router.push(cmd.href);
+                      }
+                    }
+                  }}
+                  className="fixed top-[84px] left-1/2 -translate-x-1/2 z-50 w-[min(36rem,calc(100vw-2rem))] app-no-drag"
+                >
+                  <GlassSearch
+                    arrive
+                    label="Search workspace records and actions"
+                    placeholder="Search records, settings and actions…"
+                    layers={searchLayers}
+                    layersAfter={1200}
+                    className="!w-full"
+                    onAction={(item) => {
+                      closeSearch();
+                      router.push(item.value);
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Activity & Notifications Button */}
+            {/* Activity & Notifications GlassPopover */}
             <div className="relative" ref={notificationsRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setActivityDay(localDateKey());
-                  setNotificationsOpen((prev) => !prev);
-                  closeSearch();
-                  setProfileOpen(false);
+              <GlassPopover
+                open={notificationsOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setActivityDay(localDateKey());
+                    closeSearch();
+                    setProfileOpen(false);
+                  }
+                  setNotificationsOpen(open);
                 }}
-                aria-expanded={notificationsOpen}
-                aria-controls="notifications-popover"
-                aria-label="Workspace notifications"
-                title="Notifications & Activity"
-                className="relative w-[42px] h-[42px] rounded-full border border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright flex items-center justify-center text-content-neutral-900 cursor-pointer"
+                from="top"
               >
-                <Bell className="w-[17px] h-[17px]" strokeWidth={1.6} />
-                {unreadAlerts.length > 0 && (
-                  <span className="absolute top-[10px] right-[11px] w-[7px] h-[7px] rounded-full bg-[#ff4d2a] ring-[1.5px] ring-canvas" />
-                )}
-              </button>
+                <GlassPopoverTrigger
+                  aria-controls="notifications-popover"
+                  aria-label="Workspace notifications"
+                  title="Notifications & Activity"
+                  className="relative !h-[42px] w-[42px] !px-0 rounded-full"
+                >
+                  <Bell className="w-[17px] h-[17px]" strokeWidth={1.6} />
+                  {unreadAlerts.length > 0 && (
+                    <span className="absolute top-[10px] right-[11px] w-[7px] h-[7px] rounded-full bg-[#ff4d2a] ring-[1.5px] ring-canvas" />
+                  )}
+                </GlassPopoverTrigger>
 
-              <MotionPresence>
-                {notificationsOpen && (
-                  <MotionSurface
-                    key="notifications"
-                    kind="menu"
-                    id="notifications-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[360px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3.5 z-50"
-                  >
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line-neutral-100">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[14px] font-medium text-content-neutral-950">
-                          Activity
-                        </span>
-                        <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
-                          {unreadAlerts.length} unread
-                        </span>
-                      </div>
-                      {unreadAlerts.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = markAllNotificationsRead(
-                              activeAlerts.map((a) => a.id),
-                              activeProfile?.id,
-                            );
-                            setReadNotificationIds(next);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline cursor-pointer"
-                        >
-                          <CheckCheck className="w-3.5 h-3.5" />
-                          <span>Mark all as read</span>
-                        </button>
-                      )}
+                <GlassPopoverContent
+                  id="notifications-popover"
+                  over="edge"
+                  side="bottom"
+                  align="end"
+                  className="w-[360px] rounded-[22px] p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-current/10">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14px] font-medium">
+                        Activity
+                      </span>
+                      <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
+                        {unreadAlerts.length} unread
+                      </span>
                     </div>
+                    {unreadAlerts.length > 0 && (
+                      <button
+                        type="button"
+                        data-glass-pick=""
+                        onClick={() => {
+                          const next = markAllNotificationsRead(
+                            activeAlerts.map((a) => a.id),
+                            activeProfile?.id,
+                          );
+                          setReadNotificationIds(next);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline cursor-pointer rounded-md px-1.5 py-0.5"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Mark all as read</span>
+                      </button>
+                    )}
+                  </div>
 
-                    <div className="py-2.5 space-y-2 max-h-[320px] overflow-y-auto">
-                      {activeAlerts.map((alert) => {
-                        const isRead = readNotificationSet.has(alert.id);
-                        return (
-                          <div
-                            key={alert.id}
-                            className={`w-full rounded-[12px] p-2.5 transition-colors ${
-                              isRead
-                                ? "bg-surface-neutral-50/50 opacity-65"
-                                : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <Link
-                                href={alert.href}
-                                onClick={() => setNotificationsOpen(false)}
-                                className="min-w-0 flex-1 text-left"
-                              >
-                                <div className="flex items-center gap-1.5">
-                                  {!isRead && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                                    />
-                                  )}
-                                  <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-                                    {alert.title}
-                                  </p>
-                                </div>
-                                <p className="text-[11.5px] text-content-neutral-600 truncate">
-                                  {alert.detail}
+                  <div className="py-2 space-y-2 max-h-[320px] overflow-y-auto">
+                    {activeAlerts.map((alert) => {
+                      const isRead = readNotificationSet.has(alert.id);
+                      return (
+                        <div
+                          key={alert.id}
+                          className={`w-full rounded-[12px] p-2.5 transition-colors ${
+                            isRead
+                              ? "bg-current/[0.03] opacity-65"
+                              : "bg-current/[0.05] hover:bg-current/[0.09]"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <Link
+                              href={alert.href}
+                              data-glass-pick=""
+                              onClick={() => setNotificationsOpen(false)}
+                              className="min-w-0 flex-1 text-left rounded-md"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                {!isRead && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                                  />
+                                )}
+                                <p className="text-[12.5px] font-medium truncate">
+                                  {alert.title}
                                 </p>
-                              </Link>
-                              {alert.amount && (
-                                <span className="text-xs font-medium tabular-nums text-content-neutral-900 shrink-0 text-right">
-                                  {alert.amount}
-                                </span>
-                              )}
-                            </div>
-                            {!isRead && (
-                              <div className="mt-1.5 flex justify-end">
-                                <button
-                                  type="button"
-                                  title="Mark as read"
-                                  aria-label={`Mark ${alert.title} as read`}
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    const next = markNotificationRead(
-                                      alert.id,
-                                      activeProfile?.id,
-                                    );
-                                    setReadNotificationIds(next);
-                                  }}
-                                  className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Check className="w-3 h-3" />
-                                  <span>Mark as read</span>
-                                </button>
                               </div>
+                              <p className="text-[11.5px] opacity-70 truncate">
+                                {alert.detail}
+                              </p>
+                            </Link>
+                            {alert.amount && (
+                              <span className="text-xs font-medium tabular-nums shrink-0 text-right">
+                                {alert.amount}
+                              </span>
                             )}
                           </div>
-                        );
-                      })}
-
-                      {activeAlerts.length === 0 && (
-                        <div className="py-6 text-center text-[12.5px] text-content-neutral-500">
-                          No workspace alerts.
+                          {!isRead && (
+                            <div className="mt-1.5 flex justify-end">
+                              <button
+                                type="button"
+                                data-glass-pick=""
+                                title="Mark as read"
+                                aria-label={`Mark ${alert.title} as read`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const next = markNotificationRead(
+                                    alert.id,
+                                    activeProfile?.id,
+                                  );
+                                  setReadNotificationIds(next);
+                                }}
+                                className="px-2 py-0.5 rounded-[7px] border border-current/15 bg-current/[0.04] hover:bg-current/[0.09] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Mark as read</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })}
 
-                    <div className="pt-2 border-t border-line-neutral-100 flex items-center justify-between gap-2">
-                      <Link
-                        href="/support"
-                        onClick={() => setNotificationsOpen(false)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100"
-                      >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        Support & Guide
-                      </Link>
-                      <Link
-                        href="/settings"
-                        onClick={() => setNotificationsOpen(false)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100"
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                        Settings
-                      </Link>
-                    </div>
-                  </MotionSurface>
-                )}
-              </MotionPresence>
+                    {activeAlerts.length === 0 && (
+                      <div className="py-6 text-center text-[12.5px] opacity-60">
+                        No workspace alerts.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-current/10 flex items-center justify-between gap-2">
+                    <Link
+                      href="/support"
+                      data-glass-pick=""
+                      onClick={() => setNotificationsOpen(false)}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium hover:bg-current/10"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      Support & Guide
+                    </Link>
+                    <Link
+                      href="/settings"
+                      data-glass-pick=""
+                      onClick={() => setNotificationsOpen(false)}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium hover:bg-current/10"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      Settings
+                    </Link>
+                  </div>
+                </GlassPopoverContent>
+              </GlassPopover>
             </div>
 
-            {/* Active Profile Avatar Button (crisp 2px iridescent conic ring + white inner spacer) */}
+            {/* Active Profile Avatar GlassPopover */}
             <div className="relative ml-0.5" ref={profileRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileOpen((prev) => !prev);
-                  closeSearch();
-                  setNotificationsOpen(false);
+              <GlassPopover
+                open={profileOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    closeSearch();
+                    setNotificationsOpen(false);
+                  }
+                  setProfileOpen(open);
                 }}
-                aria-expanded={profileOpen}
-                aria-controls="profile-popover"
-                aria-label={`Profile (${activeProfile.name}) and workspace settings`}
-                title={`${activeProfile.name} · ${activeProfile.subtitle}`}
-                style={{
-                  boxShadow: profileOpen
-                    ? `0 0 0 3px ${activeProfileStyle.ring}`
-                    : "0 2px 8px -2px rgba(0,0,0,0.12)",
-                }}
-                className="relative w-[42px] h-[42px] p-[2px] rounded-full profile-iridescent-ring flex items-center justify-center cursor-pointer group transition-[transform,box-shadow] duration-200 hover:scale-105"
+                from="top"
               >
-                <span className="relative w-full h-full rounded-full p-[1.5px] bg-canvas flex items-center justify-center">
-                <span
-                  className="relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+                <GlassPopoverTrigger
+                  aria-controls="profile-popover"
+                  aria-label={`Profile (${activeProfile.name}) and workspace settings`}
+                  title={`${activeProfile.name} · ${activeProfile.subtitle}`}
                   style={{
-                    background: activeProfileStyle.bg,
-                    color: activeProfileStyle.iconColor,
+                    boxShadow: profileOpen
+                      ? `0 0 0 3px ${activeProfileStyle.ring}`
+                      : "0 2px 8px -2px rgba(0,0,0,0.12)",
                   }}
+                  className="relative !h-[42px] w-[42px] !p-[2px] rounded-full group"
                 >
-                  {/* Profile studio geometric contour artwork */}
-                  {!activeProfile.photoData && (
-                    <svg
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                      viewBox="0 0 100 100"
-                      fill="none"
-                      aria-hidden="true"
+                  <span className="relative w-[38px] h-[38px] p-[2px] rounded-full profile-iridescent-ring flex items-center justify-center">
+                    <span className="relative w-full h-full rounded-full p-[1.5px] bg-canvas flex items-center justify-center">
+                    <span
+                      className="relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+                      style={{
+                        background: activeProfileStyle.bg,
+                        color: activeProfileStyle.iconColor,
+                      }}
                     >
-                      <circle
-                        cx="82"
-                        cy="18"
-                        r="34"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="2.2"
-                      />
-                      <circle
-                        cx="82"
-                        cy="18"
-                        r="54"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="1.6"
-                      />
-                      <path
-                        d="M-10 80 Q 42 58, 110 86"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="2.2"
-                      />
-                      <rect
-                        x="0"
-                        y="0"
-                        width="100"
-                        height="48"
-                        fill={`url(#${sheenId})`}
-                        opacity="0.22"
-                      />
-                      <defs>
-                        <linearGradient
-                          id={sheenId}
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
+                      {!activeProfile.photoData && (
+                        <svg
+                          className="absolute inset-0 w-full h-full pointer-events-none"
+                          viewBox="0 0 100 100"
+                          fill="none"
+                          aria-hidden="true"
                         >
-                          <stop offset="0%" stopColor="#FFFFFF" />
-                          <stop
-                            offset="100%"
-                            stopColor="#FFFFFF"
-                            stopOpacity="0"
+                          <circle
+                            cx="82"
+                            cy="18"
+                            r="34"
+                            stroke={activeProfileStyle.patternStroke}
+                            strokeWidth="2.2"
                           />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                  )}
-                  {activeProfile.photoData ? (
-                    <Image
-                      unoptimized
-                      src={activeProfile.photoData}
-                      alt=""
-                      fill
-                      sizes="42px"
-                      className="z-10 object-cover"
-                    />
-                  ) : (
-                    <ActiveProfileIcon
-                      className="w-4 h-4 relative z-10"
-                      strokeWidth={2}
-                    />
-                  )}
-                </span>
-                </span>
-
-                {activeProfile.hasPassword && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 z-20 w-3.5 h-3.5 rounded-full bg-zinc-900 text-zinc-100 ring-2 ring-canvas flex items-center justify-center shadow-xs"
-                  >
-                    <Lock className="w-2 h-2" strokeWidth={2.4} />
-                  </span>
-                )}
-              </button>
-
-              <MotionPresence>
-                {profileOpen && (
-                  <MotionSurface
-                    key="profile"
-                    kind="menu"
-                    id="profile-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[272px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3 z-50"
-                  >
-                    <div className="px-2 py-2 border-b border-line-neutral-100 flex items-center gap-3">
-                      <ProfileAvatarTile
-                        avatar={activeProfile.avatar}
-                        photoData={activeProfile.photoData}
-                        accent={activeProfile.accent}
-                        size="sm"
-                        hasPassword={activeProfile.hasPassword}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-semibold text-content-neutral-950 truncate">
-                          {activeProfile.name}
-                        </div>
-                        <div className="text-[11.5px] text-content-neutral-500 truncate">
-                          {activeProfile.subtitle}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Quick Theme Switcher */}
-                    <div className="py-2.5 px-1 border-b border-line-neutral-100">
-                      <div className="px-1.5 mb-1.5 text-[11px] font-medium text-content-neutral-400">
-                        Appearance
-                      </div>
-                      <div
-                        className="ui-segmented ui-segmented--compact !grid grid-cols-3 w-full"
-                        role="group"
-                        aria-label="Appearance theme"
-                      >
-                        {(
-                          [
-                            { id: "light", label: "Light", icon: Sun },
-                            { id: "dark", label: "Dark", icon: Moon },
-                            { id: "system", label: "Auto", icon: Monitor },
-                          ] as const
-                        ).map((mode) => {
-                          const ModeIcon = mode.icon;
-                          const active = preference === mode.id;
-                          return (
-                            <button
-                              key={mode.id}
-                              type="button"
-                              aria-pressed={active}
-                              data-has-pill="true"
-                              onClick={(e) =>
-                                setPreference(mode.id, {
-                                  trigger: e.currentTarget,
-                                })
-                              }
-                              className="!px-2 !py-1.5 !min-h-[28px] !text-[11.5px] w-full"
+                          <circle
+                            cx="82"
+                            cy="18"
+                            r="54"
+                            stroke={activeProfileStyle.patternStroke}
+                            strokeWidth="1.6"
+                          />
+                          <path
+                            d="M-10 80 Q 42 58, 110 86"
+                            stroke={activeProfileStyle.patternStroke}
+                            strokeWidth="2.2"
+                          />
+                          <rect
+                            x="0"
+                            y="0"
+                            width="100"
+                            height="48"
+                            fill={`url(#${sheenId})`}
+                            opacity="0.22"
+                          />
+                          <defs>
+                            <linearGradient
+                              id={sheenId}
+                              x1="0"
+                              y1="0"
+                              x2="0"
+                              y2="1"
                             >
-                              {active && (
-                                <m.span
-                                  layoutId="profile-theme-pill"
-                                  transition={SPRING_NAV_GLIDE}
-                                  className="ui-segmented-pill"
-                                />
-                              )}
-                              <ModeIcon className="w-3.5 h-3.5 relative z-10" />
-                              <span className="relative z-10">
-                                {mode.label}
-                              </span>
-                            </button>
-                          );
-                        })}
+                              <stop offset="0%" stopColor="#FFFFFF" />
+                              <stop
+                                offset="100%"
+                                stopColor="#FFFFFF"
+                                stopOpacity="0"
+                              />
+                            </linearGradient>
+                          </defs>
+                        </svg>
+                      )}
+                      {activeProfile.photoData ? (
+                        <Image
+                          unoptimized
+                          src={activeProfile.photoData}
+                          alt=""
+                          fill
+                          sizes="42px"
+                          className="z-10 object-cover"
+                        />
+                      ) : (
+                        <ActiveProfileIcon
+                          className="w-4 h-4 relative z-10"
+                          strokeWidth={2}
+                        />
+                      )}
+                    </span>
+                  </span>
+                  </span>
+
+                  {activeProfile.hasPassword && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -bottom-0.5 -right-0.5 z-20 w-3.5 h-3.5 rounded-full bg-zinc-900 text-zinc-100 ring-2 ring-canvas flex items-center justify-center shadow-xs"
+                    >
+                      <Lock className="w-2 h-2" strokeWidth={2.4} />
+                    </span>
+                  )}
+                </GlassPopoverTrigger>
+
+                <GlassPopoverContent
+                  id="profile-popover"
+                  over="edge"
+                  side="bottom"
+                  align="end"
+                  className="w-[276px] rounded-[22px] p-3"
+                >
+                  <div className="px-2 py-2 border-b border-current/10 flex items-center gap-3">
+                    <ProfileAvatarTile
+                      avatar={activeProfile.avatar}
+                      photoData={activeProfile.photoData}
+                      accent={activeProfile.accent}
+                      size="sm"
+                      hasPassword={activeProfile.hasPassword}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold truncate">
+                        {activeProfile.name}
+                      </div>
+                      <div className="text-[11.5px] opacity-65 truncate">
+                        {activeProfile.subtitle}
                       </div>
                     </div>
+                  </div>
 
-                    <div className="pt-1.5 space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          openProfileGate("select");
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <UsersRound className="w-4 h-4 text-content-neutral-500" />
-                          Switch Profile
-                        </span>
-                        <span className="text-[11px] font-medium text-content-neutral-400">
-                          {profiles.length}/{maxProfiles}
-                        </span>
-                      </button>
-
-                      {activeProfile.hasPassword && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileOpen(false);
-                            lockCurrentProfile();
-                          }}
-                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Lock className="w-4 h-4 text-content-neutral-500" />
-                            Lock Profile
-                          </span>
-                        </button>
-                      )}
-
-                      <Link
-                        href="/settings"
-                        onClick={() => setProfileOpen(false)}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                          isNavActive(pathname, "/settings")
-                            ? "bg-surface-neutral-100 text-content-neutral-950"
-                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Settings className="w-4 h-4 text-content-neutral-500" />
-                          Settings
-                        </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                      </Link>
-                      <Link
-                        href="/support"
-                        onClick={() => setProfileOpen(false)}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                          isNavActive(pathname, "/support")
-                            ? "bg-surface-neutral-100 text-content-neutral-950"
-                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <HelpCircle className="w-4 h-4 text-content-neutral-500" />
-                          Support & Docs
-                        </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          window.dispatchEvent(new CustomEvent("billflow:start-tour"));
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Compass className="w-4 h-4 text-content-neutral-500" />
-                          Interactive Tour
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          window.dispatchEvent(new CustomEvent("billflow:open-shortcuts"));
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Keyboard className="w-4 h-4 text-content-neutral-500" />
-                          Keyboard Shortcuts
-                        </span>
-                        <kbd className="text-[11px] font-mono text-content-neutral-400">
-                          {formatShortcut("Cmd+/", isMac)}
-                        </kbd>
-                      </button>
+                  {/* Quick Theme Switcher via GlassTabs */}
+                  <div className="py-2.5 px-1 border-b border-current/10">
+                    <div className="px-1.5 mb-1.5 text-[11px] font-medium opacity-60">
+                      Appearance
                     </div>
-                  </MotionSurface>
-                )}
-              </MotionPresence>
+                    <GlassTabs
+                      aria-label="Appearance theme"
+                      size="sm"
+                      value={preference}
+                      onValueChange={(mode) => setPreference(mode)}
+                      className="w-full justify-between"
+                      options={[
+                        {
+                          value: "light",
+                          label: "Light",
+                          icon: <Sun className="w-3.5 h-3.5" />,
+                        },
+                        {
+                          value: "dark",
+                          label: "Dark",
+                          icon: <Moon className="w-3.5 h-3.5" />,
+                        },
+                        {
+                          value: "system",
+                          label: "Auto",
+                          icon: <Monitor className="w-3.5 h-3.5" />,
+                        },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="pt-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      data-glass-pick=""
+                      onClick={() => {
+                        setProfileOpen(false);
+                        openProfileGate("select");
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium hover:bg-current/10 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <UsersRound className="w-4 h-4 opacity-70" />
+                        Switch Profile
+                      </span>
+                      <span className="text-[11px] font-medium opacity-60">
+                        {profiles.length}/{maxProfiles}
+                      </span>
+                    </button>
+
+                    {activeProfile.hasPassword && (
+                      <button
+                        type="button"
+                        data-glass-pick=""
+                        onClick={() => {
+                          setProfileOpen(false);
+                          lockCurrentProfile();
+                        }}
+                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium hover:bg-current/10 text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Lock className="w-4 h-4 opacity-70" />
+                          Lock Profile
+                        </span>
+                      </button>
+                    )}
+
+                    <Link
+                      href="/settings"
+                      data-glass-pick=""
+                      onClick={() => setProfileOpen(false)}
+                      className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
+                        isNavActive(pathname, "/settings")
+                          ? "bg-current/10 font-semibold"
+                          : "hover:bg-current/10"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Settings className="w-4 h-4 opacity-70" />
+                        Settings
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                    </Link>
+                    <Link
+                      href="/support"
+                      data-glass-pick=""
+                      onClick={() => setProfileOpen(false)}
+                      className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
+                        isNavActive(pathname, "/support")
+                          ? "bg-current/10 font-semibold"
+                          : "hover:bg-current/10"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <HelpCircle className="w-4 h-4 opacity-70" />
+                        Support & Docs
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+                    </Link>
+                    <button
+                      type="button"
+                      data-glass-pick=""
+                      onClick={() => {
+                        setProfileOpen(false);
+                        window.dispatchEvent(
+                          new CustomEvent("billflow:start-tour"),
+                        );
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium hover:bg-current/10 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Compass className="w-4 h-4 opacity-70" />
+                        Interactive Tour
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-glass-pick=""
+                      onClick={() => {
+                        setProfileOpen(false);
+                        window.dispatchEvent(
+                          new CustomEvent("billflow:open-shortcuts"),
+                        );
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium hover:bg-current/10 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Keyboard className="w-4 h-4 opacity-70" />
+                        Keyboard Shortcuts
+                      </span>
+                      <kbd className="text-[11px] font-mono opacity-60">
+                        {formatShortcut("Cmd+/", isMac)}
+                      </kbd>
+                    </button>
+                  </div>
+                </GlassPopoverContent>
+              </GlassPopover>
             </div>
           </div>
         </div>
