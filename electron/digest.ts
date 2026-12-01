@@ -272,6 +272,46 @@ export function maybeSendDailyDigest(options?: {
   return { sent: true, summary };
 }
 
+export function sendWorkspaceNotification(
+  input: { title: string; body: string; route?: string },
+  navigate?: (route: string) => void,
+): { sent: boolean; reason?: string } {
+  if (!isWorkspaceUnlocked()) {
+    return { sent: false, reason: "LOCKED" };
+  }
+  if (!desktopNotificationsEnabled()) {
+    return { sent: false, reason: "DISABLED" };
+  }
+  const title = typeof input?.title === "string" ? input.title.trim().slice(0, 140) : "";
+  const body = typeof input?.body === "string" ? input.body.trim().slice(0, 320) : "";
+  if (!title || !body) {
+    return { sent: false, reason: "EMPTY" };
+  }
+  const route =
+    typeof input?.route === "string" && input.route.startsWith("/")
+      ? input.route
+      : "/";
+  try {
+    if (
+      typeof Notification === "function" &&
+      (typeof Notification.isSupported !== "function" ||
+        Notification.isSupported())
+    ) {
+      const note = new Notification({ title, body });
+      if (navigate && typeof note.on === "function") {
+        note.on("click", () => navigate(route));
+      }
+      if (typeof note.show === "function") {
+        note.show();
+      }
+      return { sent: true };
+    }
+  } catch {
+    // Non-fatal in headless / test environments
+  }
+  return { sent: false, reason: "UNSUPPORTED" };
+}
+
 export function registerDigestHandlers(
   navigate?: (route: string) => void,
   onSyncBadge?: () => void,
@@ -292,4 +332,15 @@ export function registerDigestHandlers(
       throw formatError(err);
     }
   });
+
+  ipcMain.handle(
+    "digest:notify",
+    (_event, input: { title: string; body: string; route?: string }) => {
+      try {
+        return sendWorkspaceNotification(input, navigate);
+      } catch (err) {
+        throw formatError(err);
+      }
+    },
+  );
 }

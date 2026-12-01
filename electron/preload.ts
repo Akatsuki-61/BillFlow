@@ -504,6 +504,8 @@ if (process.isMainFrame && trustedDocument)
     digest: {
       summary: (): Promise<FinancialDigestSummary> => invoke("digest:summary"),
       sendTest: () => invoke("digest:sendTest"),
+      notify: (input: { title: string; body: string; route?: string }) =>
+        invoke("digest:notify", input),
     },
     tasks: {
       reorder: (id: string, target: string, placement: "before" | "after") =>

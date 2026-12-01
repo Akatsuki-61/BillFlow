@@ -41,6 +41,8 @@ import {
   Compass,
   Keyboard,
   Sparkles,
+  Check,
+  CheckCheck,
 } from "lucide-react";
 
 import { useAiCapture } from "@/context/AiCaptureContext";
@@ -58,9 +60,18 @@ import {
   PROFILE_ACCENT_STYLES,
   ProfileAvatarTile,
 } from "@/components/profiles/ProfileAvatarTile";
-import { remainingPayout } from "@/lib/cashflow-forecast";
 import { localDateKey } from "@/lib/visual-metrics";
-import { formatCents } from "@/lib/format";
+import {
+  buildWorkspaceNotifications,
+  getNotificationPreferences,
+  getReadNotificationIds,
+  getSentOsNotificationIds,
+  markAllNotificationsRead,
+  markNotificationRead,
+  markOsNotificationsSent,
+  NOTIFICATIONS_UPDATED_EVENT,
+  type NotificationPreferences,
+} from "@/lib/notifications";
 
 interface NavItem {
   id: string;
@@ -162,6 +173,7 @@ export default function Sidebar() {
   const {
     profiles,
     activeProfile,
+    desktopSetup,
     maxProfiles,
     isGateOpen,
     openProfileGate,
@@ -188,6 +200,28 @@ export default function Sidebar() {
   const [activityDay, setActivityDay] = useState(localDateKey);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notificationPrefs, setNotificationPrefs] =
+    useState<NotificationPreferences>(() =>
+      getNotificationPreferences(activeProfile?.id),
+    );
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() =>
+    getReadNotificationIds(activeProfile?.id),
+  );
+
+  useEffect(() => {
+    const syncNotificationState = () => {
+      setNotificationPrefs(getNotificationPreferences(activeProfile?.id));
+      setReadNotificationIds(getReadNotificationIds(activeProfile?.id));
+    };
+    syncNotificationState();
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, syncNotificationState);
+    return () => {
+      window.removeEventListener(
+        NOTIFICATIONS_UPDATED_EVENT,
+        syncNotificationState,
+      );
+    };
+  }, [activeProfile?.id]);
 
   const searchRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
@@ -282,66 +316,87 @@ export default function Sidebar() {
     return () => clearInterval(timer);
   }, []);
 
-  const activeAlerts = useMemo(() => {
-    const money = (cents: number, source: string) => {
-      if (source === reportingCurrency)
-        return `${reportingCurrency} ${formatCents(cents, source)}`;
-      const converted = convert(cents, source);
-      return converted === null
-        ? `${source} ${formatCents(cents, source)} · Conversion unavailable`
-        : `${formatCents(converted, reportingCurrency)} (${formatCents(cents, source)} ${source})`;
-    };
-    const dueTasks = tasks.filter(
-      (task) =>
-        task.status !== "done" && task.dueDate?.slice(0, 10) === activityDay,
+  const activeAlerts = useMemo(
+    () =>
+      buildWorkspaceNotifications({
+        today: activityDay,
+        invoices,
+        tasks,
+        workOrders,
+        reportingCurrency,
+        convert,
+        preferences: notificationPrefs,
+      }),
+    [
+      activityDay,
+      invoices,
+      tasks,
+      workOrders,
+      convert,
+      reportingCurrency,
+      notificationPrefs,
+    ],
+  );
+
+  const readNotificationSet = useMemo(
+    () => new Set(readNotificationIds),
+    [readNotificationIds],
+  );
+
+  const unreadAlerts = useMemo(
+    () => activeAlerts.filter((alert) => !readNotificationSet.has(alert.id)),
+    [activeAlerts, readNotificationSet],
+  );
+
+  useEffect(() => {
+    if (
+      !activeProfile?.id ||
+      desktopSetup?.notificationsEnabled === false ||
+      !window.billflow?.digest?.notify
+    ) {
+      return;
+    }
+    const sentSet = new Set(
+      getSentOsNotificationIds(activityDay, activeProfile.id),
     );
-    const unpaid = invoices.filter(
-      (invoice) =>
-        invoice.status !== "DRAFT" && invoice.paidCents < invoice.amountCents,
+    const unsent = unreadAlerts.filter((alert) => !sentSet.has(alert.id));
+    if (unsent.length === 0) return;
+
+    markOsNotificationsSent(
+      activityDay,
+      unsent.map((alert) => alert.id),
+      activeProfile.id,
     );
-    const payouts = workOrders
-      .filter((order) => remainingPayout(order) > 0)
-      .sort((a, b) =>
-        (a.payoutDueDate || "9999").localeCompare(b.payoutDueDate || "9999"),
-      );
-    const inProgress = tasks.filter(
-      (task) =>
-        (task.status === "in-progress" || task.status === "review") &&
-        !dueTasks.includes(task),
-    );
-    return [
-      ...dueTasks.map((task) => ({
-        title: task.title,
-        detail: "Task due today",
-        href: recordLink("/tasks", "task", task.id),
-        amount: "",
-      })),
-      ...payouts.map((order) => ({
-        title: `${order.vendorName || "Vendor"} · ${order.taskTitle || order.scope}`,
-        detail: order.payoutDueDate
-          ? `${order.payoutDueDate < activityDay ? "Overdue payout" : "Payout due"} · ${order.payoutDueDate}`
-          : "Unscheduled payout",
-        href: recordLink("/outsourcing", "order", order.id),
-        amount: money(remainingPayout(order), order.currency),
-      })),
-      ...unpaid.map((invoice) => ({
-        title: `${invoice.code} · ${invoice.clientName}`,
-        detail: invoice.status.replaceAll("_", " "),
-        href: recordLink("/invoices", "record", invoice.id),
-        amount: money(
-          invoice.amountCents - invoice.paidCents,
-          invoice.currency,
-        ),
-      })),
-      ...inProgress.map((task) => ({
-        title: task.title,
-        detail:
-          task.status === "review" ? "Task under review" : "Task in progress",
-        href: recordLink("/tasks", "task", task.id),
-        amount: "",
-      })),
-    ];
-  }, [activityDay, invoices, tasks, workOrders, convert, reportingCurrency]);
+
+    const payload =
+      unsent.length === 1
+        ? {
+            title: unsent[0].title,
+            body: [unsent[0].detail, unsent[0].amount]
+              .filter(Boolean)
+              .join(" · "),
+            route: unsent[0].href.split("?")[0],
+          }
+        : {
+            title: `BillFlow · ${unsent.length} workspace notifications`,
+            body:
+              unsent
+                .slice(0, 3)
+                .map((item) =>
+                  item.amount ? `${item.title} (${item.amount})` : item.title,
+                )
+                .join(" · ") +
+              (unsent.length > 3 ? ` +${unsent.length - 3} more` : ""),
+            route: unsent[0].href.split("?")[0],
+          };
+
+    void window.billflow.digest.notify(payload).catch(() => {});
+  }, [
+    activeProfile?.id,
+    activityDay,
+    desktopSetup?.notificationsEnabled,
+    unreadAlerts,
+  ]);
 
   const searchIndex = useMemo<SearchResult[]>(() => {
     if (!searchOpen) return [];
@@ -792,7 +847,7 @@ export default function Sidebar() {
                 className="relative w-[42px] h-[42px] rounded-full border border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright flex items-center justify-center text-content-neutral-900 cursor-pointer"
               >
                 <Bell className="w-[17px] h-[17px]" strokeWidth={1.6} />
-                {activeAlerts.length > 0 && (
+                {unreadAlerts.length > 0 && (
                   <span className="absolute top-[10px] right-[11px] w-[7px] h-[7px] rounded-full bg-[#ff4d2a] ring-[1.5px] ring-canvas" />
                 )}
               </button>
@@ -804,40 +859,97 @@ export default function Sidebar() {
                     kind="menu"
                     id="notifications-popover"
                     style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[340px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3.5 z-50"
+                    className="workspace-popover absolute right-0 mt-2.5 w-[360px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3.5 z-50"
                   >
-                    <div className="flex items-center justify-between pb-2.5 border-b border-line-neutral-100">
-                      <span className="text-[14px] font-medium text-content-neutral-950">
-                        Activity
-                      </span>
-                      <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
-                        {activeAlerts.length} active
-                      </span>
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line-neutral-100">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[14px] font-medium text-content-neutral-950">
+                          Activity
+                        </span>
+                        <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
+                          {unreadAlerts.length} unread
+                        </span>
+                      </div>
+                      {unreadAlerts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = markAllNotificationsRead(
+                              activeAlerts.map((a) => a.id),
+                              activeProfile?.id,
+                            );
+                            setReadNotificationIds(next);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline cursor-pointer"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          <span>Mark all as read</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="py-2.5 space-y-2 max-h-[260px] overflow-y-auto">
-                      {activeAlerts.map((alert) => (
-                        <Link
-                          key={alert.href}
-                          href={alert.href}
-                          onClick={() => setNotificationsOpen(false)}
-                          className="w-full flex items-center justify-between gap-2 p-2.5 rounded-[12px] bg-surface-neutral-50 hover:bg-surface-neutral-100 text-left"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-                              {alert.title}
-                            </p>
-                            <p className="text-[11.5px] text-content-neutral-600">
-                              {alert.detail}
-                            </p>
+                    <div className="py-2.5 space-y-2 max-h-[320px] overflow-y-auto">
+                      {activeAlerts.map((alert) => {
+                        const isRead = readNotificationSet.has(alert.id);
+                        return (
+                          <div
+                            key={alert.id}
+                            className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-[12px] transition-colors ${
+                              isRead
+                                ? "bg-surface-neutral-50/50 opacity-65"
+                                : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
+                            }`}
+                          >
+                            <Link
+                              href={alert.href}
+                              onClick={() => setNotificationsOpen(false)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                {!isRead && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                                  />
+                                )}
+                                <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
+                                  {alert.title}
+                                </p>
+                              </div>
+                              <p className="text-[11.5px] text-content-neutral-600 truncate">
+                                {alert.detail}
+                              </p>
+                            </Link>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {alert.amount && (
+                                <span className="text-xs tabular-nums text-content-neutral-900">
+                                  {alert.amount}
+                                </span>
+                              )}
+                              {!isRead && (
+                                <button
+                                  type="button"
+                                  title="Mark as read"
+                                  aria-label={`Mark ${alert.title} as read`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    const next = markNotificationRead(
+                                      alert.id,
+                                      activeProfile?.id,
+                                    );
+                                    setReadNotificationIds(next);
+                                  }}
+                                  className="px-2 py-1 rounded-[8px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  <span>Mark as read</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          {alert.amount && (
-                            <span className="text-xs tabular-nums text-content-neutral-900 shrink-0">
-                              {alert.amount}
-                            </span>
-                          )}
-                        </Link>
-                      ))}
+                        );
+                      })}
 
                       {activeAlerts.length === 0 && (
                         <div className="py-6 text-center text-[12.5px] text-content-neutral-500">

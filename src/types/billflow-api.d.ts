@@ -456,6 +456,11 @@ export interface BillFlowAPI extends WorkflowAPI {
       reason?: string;
       summary: FinancialDigestSummary;
     }>;
+    notify?: (input: {
+      title: string;
+      body: string;
+      route?: string;
+    }) => Promise<{ sent: boolean; reason?: string }>;
   };
   ai?: {
     status: () => Promise<AiStatus>;

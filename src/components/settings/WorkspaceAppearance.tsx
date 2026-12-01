@@ -10,6 +10,13 @@ import type {
   FinancialDigestSummary,
   UpdateSettingsInput,
 } from "@/types/settings";
+import {
+  NOTIFICATION_CATEGORY_META,
+  getNotificationPreferences,
+  setNotificationPreferences,
+  type NotificationCategory,
+  type NotificationPreferences,
+} from "@/lib/notifications";
 
 export function WorkspaceAppearance() {
   const { settings } = useSettings();
@@ -125,14 +132,31 @@ export function AppearanceFields({
 }
 
 export function FinancialDigestSettings() {
-  const { desktopSetup, refreshProfiles } = useProfiles();
+  const { activeProfile, desktopSetup, refreshProfiles } = useProfiles();
   const { settings, updateSettings } = useSettings();
   const { isElectron } = useData();
   const { showToast } = useToast();
   const [digestSummary, setDigestSummary] =
     useState<FinancialDigestSummary | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [notificationPrefs, setNotificationPrefsState] =
+    useState<NotificationPreferences>(() =>
+      getNotificationPreferences(activeProfile?.id),
+    );
   const notificationsDisabled = desktopSetup?.notificationsEnabled === false;
+
+  useEffect(() => {
+    setNotificationPrefsState(getNotificationPreferences(activeProfile?.id));
+  }, [activeProfile?.id]);
+
+  const handleToggleNotificationType = (
+    category: NotificationCategory,
+    enabled: boolean,
+  ) => {
+    const next = { ...notificationPrefs, [category]: enabled };
+    setNotificationPrefsState(next);
+    setNotificationPreferences(next, activeProfile?.id);
+  };
 
   useEffect(() => {
     let active = true;
@@ -242,6 +266,41 @@ export function FinancialDigestSettings() {
           <p className="text-content-neutral-600">{digestSummary.body}</p>
         </div>
       )}
+
+      <div className="border-t border-line-neutral-200 pt-4 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold">Notification preferences</h3>
+          <p className="text-xs text-content-neutral-600">
+            Select which notification types appear in BillFlow&apos;s notification
+            bell and your device&apos;s notification center.
+          </p>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {NOTIFICATION_CATEGORY_META.map((item) => (
+            <label
+              key={item.id}
+              className="flex items-start gap-2.5 rounded-xl border border-line-neutral-200 p-3 cursor-pointer hover:bg-surface-neutral-50 !mb-0"
+            >
+              <input
+                type="checkbox"
+                checked={notificationPrefs[item.id]}
+                onChange={(event) =>
+                  handleToggleNotificationType(item.id, event.target.checked)
+                }
+                className="mt-0.5 size-4 accent-accent shrink-0"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-xs font-medium text-content-neutral-950">
+                  {item.label}
+                </span>
+                <span className="block text-[11px] text-content-neutral-600">
+                  {item.description}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
     </section>
   );
 }
