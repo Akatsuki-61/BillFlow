@@ -210,6 +210,8 @@ export default function AnalyticsView() {
           {/* Customize Analytics Button */}
           <Button
             variant="secondary"
+            glass="clear"
+            pull={false}
             onClick={() => setIsCustomizeModalOpen(true)}
             title="Configure widgets visible in Analytics"
           >

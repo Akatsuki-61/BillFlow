@@ -31,17 +31,45 @@ import {
   SegmentedControl,
   EmptyState,
 } from "@/components/ui/Workspace";
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassCard,
+} from "@/components/liquid-glass";
+import {
+  GlassAccordion,
+  GlassAccordionContent,
+  GlassAccordionItem,
+  GlassAccordionTrigger,
+} from "@/components/liquid-glass/glass-accordion";
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuTrigger,
+} from "@/components/liquid-glass/glass-dropdown-menu";
+import {
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuGroup,
+  GlassMenuItem,
+  GlassMenuLabel,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  GlassMenuSeparator,
+  GlassMenuSub,
+  GlassMenuSubContent,
+  GlassMenuSubTrigger,
+  GlassMenuTrigger,
+} from "@/components/liquid-glass/glass-menu";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
-import { AnimatePresence, m } from "motion/react";
-import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-  listRowTransition,
-} from "@/lib/motion";
-import React, { useState, useEffect, useRef, useId, useCallback } from "react";
+import { m } from "motion/react";
+import { listRowTransition } from "@/lib/motion";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Plus,
@@ -150,24 +178,8 @@ interface LineItemDraft {
   unitPrice: string;
 }
 
-interface FloatingActionMenuState {
-  invoice: InvoiceWithClient;
-  top?: number;
-  bottom?: number;
-  right: number;
-}
-
-interface FloatingStatusMenuState {
-  invoice: InvoiceWithClient;
-  top?: number;
-  bottom?: number;
-  left: number;
-}
-
 export default function InvoicesView() {
   const reporting = useReportingData();
-  const invoiceToolsId = useId();
-  const invoiceTools = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
@@ -215,13 +227,6 @@ export default function InvoicesView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkStatusIds, setBulkStatusIds] = useState<string[]>([]);
-  const [actionMenu, setActionMenu] = useState<FloatingActionMenuState | null>(
-    null,
-  );
-  const invoiceMenuTrigger = useRef<HTMLButtonElement | null>(null);
-  const [statusMenu, setStatusMenu] = useState<FloatingStatusMenuState | null>(
-    null,
-  );
   const [expiredInvoiceHighlight, setExpiredInvoiceHighlight] = useState<
     string | null
   >(null);
@@ -1170,99 +1175,6 @@ export default function InvoicesView() {
     filteredInvoices.length > 0 &&
     filteredInvoices.every((inv) => selectedIds.includes(inv.id));
 
-  // Dismiss floating menus on scroll, resize, or Escape
-  useEffect(() => {
-    const handleCloseMenus = () => {
-      setActionMenu(null);
-      setStatusMenu(null);
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setActionMenu(null);
-        setStatusMenu(null);
-      }
-    };
-    window.addEventListener("scroll", handleCloseMenus, true);
-    window.addEventListener("resize", handleCloseMenus);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("scroll", handleCloseMenus, true);
-      window.removeEventListener("resize", handleCloseMenus);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
-
-  const handleToggleActionMenu = (
-    e: React.MouseEvent<HTMLButtonElement>,
-    inv: InvoiceWithClient,
-  ) => {
-    e.stopPropagation();
-    invoiceMenuTrigger.current = e.currentTarget;
-    if (actionMenu?.invoice.id === inv.id) {
-      setActionMenu(null);
-      return;
-    }
-    setStatusMenu(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const estimatedHeight =
-      415 +
-      (isElectron ? 44 : 0) +
-      (inv.payments && inv.payments.length > 0 ? 32 : 0) +
-      (!inv.clientId ? 32 : 0);
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    const spaceAbove = rect.top - 8;
-    const openUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
-
-    if (openUpward) {
-      setActionMenu({
-        invoice: inv,
-        bottom: Math.max(8, window.innerHeight - rect.top + 6),
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
-    } else {
-      const maxTop = Math.max(
-        8,
-        window.innerHeight - Math.min(estimatedHeight, window.innerHeight * 0.85) - 8,
-      );
-      setActionMenu({
-        invoice: inv,
-        top: Math.max(8, Math.min(rect.bottom + 6, maxTop)),
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
-    }
-  };
-
-  const handleToggleStatusMenu = (
-    e: React.MouseEvent<HTMLButtonElement>,
-    inv: InvoiceWithClient,
-  ) => {
-    e.stopPropagation();
-    if (statusMenu?.invoice.id === inv.id) {
-      setStatusMenu(null);
-      return;
-    }
-    setActionMenu(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const estimatedHeight = 240;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpward =
-      spaceBelow < estimatedHeight && rect.top > estimatedHeight;
-
-    if (openUpward) {
-      setStatusMenu({
-        invoice: inv,
-        bottom: Math.max(8, window.innerHeight - rect.top + 6),
-        left: Math.max(8, rect.left),
-      });
-    } else {
-      setStatusMenu({
-        invoice: inv,
-        top: Math.max(8, rect.bottom + 6),
-        left: Math.max(8, rect.left),
-      });
-    }
-  };
-
   // Quick Change Status
   const handleChangeStatus = async (id: string, nextStatus: InvoiceStatus) => {
     try {
@@ -1270,8 +1182,6 @@ export default function InvoicesView() {
       if (!inv) return;
 
       if (nextStatus === "PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
         const needed = inv.amountCents - (inv.paidCents || 0);
         if (needed <= 0) {
           showToast("Invoice is already fully paid.");
@@ -1282,8 +1192,6 @@ export default function InvoicesView() {
       }
 
       if (nextStatus === "ADVANCE_PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
         const existingAdvance = inv.advanceCents ?? 0;
         const targetAdvance =
           existingAdvance > 0
@@ -1302,8 +1210,6 @@ export default function InvoicesView() {
       }
 
       await setInvoiceStatus(id, nextStatus);
-      setStatusMenu(null);
-      setActionMenu(null);
       showToast(`Invoice status updated to ${nextStatus}.`);
     } catch (err: unknown) {
       const msg =
@@ -1317,7 +1223,6 @@ export default function InvoicesView() {
   const handlePromoteClient = async (inv: InvoiceWithClient) => {
     try {
       await promoteClient(inv.id);
-      setActionMenu(null);
       showToast(`Saved "${inv.clientName}" to permanent clients directory.`);
     } catch (err: unknown) {
       const msg =
@@ -1330,8 +1235,6 @@ export default function InvoicesView() {
 
   // Open Edit Modal
   const handleOpenEdit = (inv: InvoiceWithClient) => {
-    setActionMenu(null);
-    setStatusMenu(null);
     setEditingInvoice(inv);
     setEditCode(inv.code);
     setEditClientId(inv.clientId || "");
@@ -1385,8 +1288,6 @@ export default function InvoicesView() {
       setEditRequireAdvance(false);
       setEditAdvancePercent(50);
     }
-
-    setActionMenu(null);
   };
 
   const handleAddEditLineItem = () => {
@@ -1574,7 +1475,6 @@ export default function InvoicesView() {
   };
 
   const prepareShare = async (id: string) => {
-    setActionMenu(null);
     try {
       const result = await window.billflow!.invoices.prepareShare(id);
       if (result.success) showToast("PDF saved and share message copied.");
@@ -2032,8 +1932,6 @@ export default function InvoicesView() {
     setSlipScanError(null);
     setIsScanningSlip(false);
     setShowPaymentModal(true);
-    setActionMenu(null);
-    setStatusMenu(null);
   };
 
   const runSlipOcrScan = async (options: {
@@ -2303,7 +2201,6 @@ export default function InvoicesView() {
   // Open Payment Inspector
   const handleOpenInspector = (inv: InvoiceWithClient) => {
     setInspectingInvoice(inv);
-    setActionMenu(null);
   };
 
   // Attach receipt to an existing payment
@@ -2343,7 +2240,12 @@ export default function InvoicesView() {
             <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
             <span>Smart Capture</span>
           </button>
-          <Button variant="primary" type="button" onClick={handleOpenAddModal}>
+          <Button
+            variant="primary"
+            glass="tinted"
+            type="button"
+            onClick={handleOpenAddModal}
+          >
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
           </Button>
@@ -2448,36 +2350,43 @@ export default function InvoicesView() {
             )}
           </div>
 
-          <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
-            Invoice Tools
-          </button>
-          <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
-            className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setIsExportDialogOpen(true);
-            }}>Export invoices</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setShowOverdueSummary(true);
-            }}>Overdue summary and CSV</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              void openPreview(allInvoices[0] ?? getSampleInvoice());
-            }}>Preview invoice template</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setActiveTab("Advance Paid");
-            }}>Advance queue</button>
-          </div>
+          <GlassDropdownMenu>
+            <GlassDropdownMenuTrigger className="!h-10 !px-4 !text-[13px] !rounded-[12px]">
+              Invoice Tools
+            </GlassDropdownMenuTrigger>
+            <GlassDropdownMenuContent align="end" className="w-60">
+              <GlassDropdownMenuItem onSelect={() => setIsExportDialogOpen(true)}>
+                Export invoices
+              </GlassDropdownMenuItem>
+              <GlassDropdownMenuItem onSelect={() => setShowOverdueSummary(true)}>
+                Overdue summary and CSV
+              </GlassDropdownMenuItem>
+              <GlassDropdownMenuItem
+                onSelect={() => {
+                  void openPreview(allInvoices[0] ?? getSampleInvoice());
+                }}
+              >
+                Preview invoice template
+              </GlassDropdownMenuItem>
+              <GlassDropdownMenuItem
+                onSelect={() => setActiveTab("Advance Paid")}
+              >
+                Advance queue
+              </GlassDropdownMenuItem>
+            </GlassDropdownMenuContent>
+          </GlassDropdownMenu>
         </div>
       </div>
 
       {/* Invoice register */}
-      <details className="ui-card px-4 py-2">
-        <summary className="cursor-pointer text-sm font-medium">Billing summary and export status</summary>
-        <div className="mt-3 space-y-3">
-          <WorkspaceActivityPanel exportsOnly />
+      <GlassAccordion variant="tiles" className="my-1">
+        <GlassAccordionItem value="billing-summary">
+          <GlassAccordionTrigger className="text-sm font-medium">
+            Billing summary and export status
+          </GlassAccordionTrigger>
+          <GlassAccordionContent>
+            <div className="pt-2 space-y-3">
+              <WorkspaceActivityPanel exportsOnly />
       <ReportingGuard>
         {(() => {
           const issued = reporting.invoices.filter(
@@ -2633,8 +2542,10 @@ export default function InvoicesView() {
           );
         })()}
       </ReportingGuard>
-        </div>
-      </details>
+            </div>
+          </GlassAccordionContent>
+        </GlassAccordionItem>
+      </GlassAccordion>
 
       <div className="ui-card record-list-card">
         <div className="record-list-heading">
@@ -2659,57 +2570,57 @@ export default function InvoicesView() {
               </Button>
             )}
             {selectedIds.length > 0 && (
-              <div className="flex items-center gap-2">
+              <GlassCard
+                tint={0.78}
+                blur={8}
+                optics={GLASS_PANE_OPTICS}
+                className="rounded-2xl px-3 py-1.5 flex flex-wrap items-center gap-2"
+              >
                 <span className="text-[12px] font-medium text-accent">
                   {selectedIds.length} selected
                 </span>
-                {isElectron && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={exportingBatch}
-                      onClick={() => void exportSelectedPdfs()}
-                    >
-                      {exportingBatch ? "Exporting PDFs…" : "Export PDFs"}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={() => setBulkStatusIds(selectedIds)}
-                    >
-                      Change status
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={() => setTrashTargets(selectedIds)}
-                    >
-                      Move to Trash
-                    </Button>
-                  </>
-                )}
-                <Button
-                  variant="secondary"
-                  size="small"
-                  type="button"
-                  onClick={() => handleExportInvoicesCsv("selected", "csv")}
-                  title="Export selected invoices to CSV (.csv)"
+                <GlassButtonGroup
+                  aria-label="Selected invoice actions"
+                  size="sm"
+                  material="clear"
                 >
-                  <Download className="w-3.5 h-3.5 text-accent" />
-                  <span>Export CSV</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  type="button"
-                  onClick={() => handleExportInvoicesCsv("selected", "excel")}
-                  title="Convert & export selected invoices to Excel (.xls)"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-accent" />
-                  <span>Export Excel</span>
-                </Button>
-              </div>
+                  {isElectron && (
+                    <>
+                      <GlassButtonGroupItem
+                        disabled={exportingBatch}
+                        onClick={() => void exportSelectedPdfs()}
+                      >
+                        {exportingBatch ? "Exporting PDFs…" : "Export PDFs"}
+                      </GlassButtonGroupItem>
+                      <GlassButtonGroupItem
+                        onClick={() => setBulkStatusIds(selectedIds)}
+                      >
+                        Change status
+                      </GlassButtonGroupItem>
+                      <GlassButtonGroupItem
+                        onClick={() => setTrashTargets(selectedIds)}
+                      >
+                        Move to Trash
+                      </GlassButtonGroupItem>
+                      <GlassButtonGroupSeparator />
+                    </>
+                  )}
+                  <GlassButtonGroupItem
+                    onClick={() => handleExportInvoicesCsv("selected", "csv")}
+                    title="Export selected invoices to CSV (.csv)"
+                  >
+                    <Download className="w-3.5 h-3.5 text-accent" />
+                    <span>Export CSV</span>
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupItem
+                    onClick={() => handleExportInvoicesCsv("selected", "excel")}
+                    title="Convert & export selected invoices to Excel (.xls)"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-accent" />
+                    <span>Export Excel</span>
+                  </GlassButtonGroupItem>
+                </GlassButtonGroup>
+              </GlassCard>
             )}
           </div>
         </div>
@@ -2971,27 +2882,84 @@ export default function InvoicesView() {
                         {formatDateDisplay(inv.dueDate)}
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="record-status"
-                          data-status={inv.status.toLowerCase()}
-                          onClick={(e) => handleToggleStatusMenu(e, inv)}
-                          aria-haspopup="true"
-                          aria-expanded={statusMenu?.invoice.id === inv.id}
-                          title="Change invoice status"
-                        >
-                          <span
-                            className="record-status-dot"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {inv.status === "ADVANCE_PAID"
-                              ? "Advance paid"
-                              : inv.status.charAt(0) +
-                                inv.status.slice(1).toLowerCase()}
-                          </span>
-                          <ChevronDown className="w-3 h-3 opacity-50" />
-                        </button>
+                        <GlassMenu>
+                          <GlassMenuTrigger
+                            className="record-status !h-7 !px-2.5 !text-[12px]"
+                            data-status={inv.status.toLowerCase()}
+                            aria-label={`Change status for ${inv.code}`}
+                            title="Change invoice status"
+                          >
+                            <span
+                              className="record-status-dot"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {inv.status === "ADVANCE_PAID"
+                                ? "Advance paid"
+                                : inv.status.charAt(0) +
+                                  inv.status.slice(1).toLowerCase()}
+                            </span>
+                            <ChevronDown className="w-3 h-3 opacity-50" />
+                          </GlassMenuTrigger>
+                          <GlassMenuContent
+                            side="bottom"
+                            align="start"
+                            className="w-60 text-xs"
+                          >
+                            <GlassMenuLabel>
+                              Change Status · {inv.code}
+                            </GlassMenuLabel>
+                            <GlassMenuRadioGroup
+                              value={inv.status}
+                              onValueChange={(next: string) =>
+                                void handleChangeStatus(
+                                  inv.id,
+                                  next as InvoiceStatus,
+                                )
+                              }
+                            >
+                              {(
+                                [
+                                  {
+                                    value: "UNPAID",
+                                    label: "Unpaid",
+                                    dot: "bg-accent",
+                                  },
+                                  {
+                                    value: "ADVANCE_PAID",
+                                    label: "Advance Paid",
+                                    dot: "bg-amber-500",
+                                  },
+                                  {
+                                    value: "PAID",
+                                    label: "Paid",
+                                    dot: "bg-emerald-500",
+                                  },
+                                  {
+                                    value: "OVERDUE",
+                                    label: "Overdue",
+                                    dot: "bg-rose-500",
+                                  },
+                                  {
+                                    value: "DRAFT",
+                                    label: "Draft",
+                                    dot: "bg-neutral-400",
+                                  },
+                                ] as const
+                              ).map((opt) => (
+                                <GlassMenuRadioItem
+                                  key={opt.value}
+                                  value={opt.value}
+                                >
+                                  <span
+                                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                                  />
+                                  <span>{opt.label}</span>
+                                </GlassMenuRadioItem>
+                              ))}
+                            </GlassMenuRadioGroup>
+                          </GlassMenuContent>
+                        </GlassMenu>
                       </td>
                       <td>
                         <div className="record-actions">
@@ -3008,11 +2976,7 @@ export default function InvoicesView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => {
-                              setActionMenu(null);
-                              setStatusMenu(null);
-                              setPreviewInvoice(inv);
-                            }}
+                            onClick={() => setPreviewInvoice(inv)}
                             title={`View invoice design ${inv.code}`}
                           >
                             <Eye className={`w-4 h-4 ${ACCENT_ICON_CLASS}`} />
@@ -3020,25 +2984,181 @@ export default function InvoicesView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => {
-                              setActionMenu(null);
-                              setStatusMenu(null);
-                              handleOpenPdf(inv);
-                            }}
+                            onClick={() => handleOpenPdf(inv)}
                             title={`Open PDF for ${inv.code}`}
                           >
                             <FileText className="w-4 h-4" />
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={(e) => handleToggleActionMenu(e, inv)}
-                            aria-haspopup="true"
-                            aria-expanded={actionMenu?.invoice.id === inv.id}
-                            title={`Actions for ${inv.code}`}
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </Button>
+                          <GlassMenu>
+                            <GlassMenuTrigger
+                              aria-label={`Actions for ${inv.code}`}
+                              title={`Actions for ${inv.code}`}
+                              className="!h-8 w-8 !px-0 rounded-full"
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </GlassMenuTrigger>
+                            <GlassMenuContent
+                              side="bottom"
+                              align="end"
+                              className="w-60 text-xs"
+                            >
+                              <GlassMenuGroup>
+                                <GlassMenuItem
+                                  onSelect={() => setPreviewInvoice(inv)}
+                                  className="font-semibold"
+                                >
+                                  <Eye
+                                    className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`}
+                                  />
+                                  <span>View Invoice Design</span>
+                                </GlassMenuItem>
+                                <GlassMenuItem
+                                  onSelect={() => {
+                                    setMarginReturnFocus(
+                                      document.activeElement instanceof
+                                        HTMLElement
+                                        ? document.activeElement
+                                        : null,
+                                    );
+                                    setMarginDrawerInvoice(inv);
+                                  }}
+                                  className="font-semibold"
+                                >
+                                  <TrendingUp
+                                    className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`}
+                                  />
+                                  <span>Project Margin (P&amp;L)</span>
+                                </GlassMenuItem>
+                                <GlassMenuItem
+                                  onSelect={() => void handleOpenPdf(inv)}
+                                >
+                                  <FileText className="w-3.5 h-3.5 opacity-70" />
+                                  <span>Open PDF</span>
+                                </GlassMenuItem>
+                                <GlassMenuItem
+                                  onSelect={() => void handleRevealPdf(inv)}
+                                >
+                                  <FolderOpen className="w-3.5 h-3.5 opacity-70" />
+                                  <span>Reveal PDF in folder</span>
+                                </GlassMenuItem>
+                                {isElectron && (
+                                  <GlassMenuItem
+                                    onSelect={() => void prepareShare(inv.id)}
+                                  >
+                                    <FileText className="w-3.5 h-3.5 opacity-70" />
+                                    <span>
+                                      Prepare PDF and copy share message
+                                    </span>
+                                  </GlassMenuItem>
+                                )}
+                                {inv.payments && inv.payments.length > 0 && (
+                                  <GlassMenuItem
+                                    onSelect={() => handleOpenInspector(inv)}
+                                  >
+                                    <Paperclip className="w-3.5 h-3.5 opacity-70" />
+                                    <span>
+                                      Payments &amp; Receipts (
+                                      {inv.payments.length})
+                                    </span>
+                                  </GlassMenuItem>
+                                )}
+                              </GlassMenuGroup>
+
+                              <GlassMenuSeparator />
+
+                              <GlassMenuGroup>
+                                {!inv.clientId && (
+                                  <GlassMenuItem
+                                    onSelect={() =>
+                                      void handlePromoteClient(inv)
+                                    }
+                                    className="font-semibold text-accent"
+                                  >
+                                    <UserPlus className="w-3.5 h-3.5 text-accent" />
+                                    <span>Save as Permanent Client</span>
+                                  </GlassMenuItem>
+                                )}
+                                <GlassMenuItem
+                                  onSelect={() =>
+                                    void handleCopyInvoiceSummary(inv)
+                                  }
+                                >
+                                  <Copy className="w-3.5 h-3.5 opacity-70" />
+                                  <span>Copy Payment Summary</span>
+                                </GlassMenuItem>
+                                <GlassMenuItem
+                                  onSelect={() =>
+                                    void handleDuplicateInvoice(inv)
+                                  }
+                                >
+                                  <Receipt className="w-3.5 h-3.5 opacity-70" />
+                                  <span>Duplicate as Draft</span>
+                                </GlassMenuItem>
+                                <GlassMenuItem
+                                  onSelect={() => handleOpenEdit(inv)}
+                                >
+                                  <Pencil className="w-3.5 h-3.5 opacity-70" />
+                                  <span>Edit Details</span>
+                                </GlassMenuItem>
+                              </GlassMenuGroup>
+
+                              <GlassMenuSeparator />
+
+                              <GlassMenuSub>
+                                <GlassMenuSubTrigger>
+                                  <span>Change Status</span>
+                                </GlassMenuSubTrigger>
+                                <GlassMenuSubContent className="w-48 text-xs">
+                                  <GlassMenuRadioGroup
+                                    value={inv.status}
+                                    onValueChange={(next: string) =>
+                                      void handleChangeStatus(
+                                        inv.id,
+                                        next as InvoiceStatus,
+                                      )
+                                    }
+                                  >
+                                    {(
+                                      [
+                                        { value: "UNPAID", label: "UNPAID" },
+                                        {
+                                          value: "ADVANCE_PAID",
+                                          label: "ADVANCE PAID",
+                                        },
+                                        { value: "PAID", label: "PAID" },
+                                        { value: "OVERDUE", label: "OVERDUE" },
+                                        { value: "DRAFT", label: "DRAFT" },
+                                      ] as {
+                                        value: InvoiceStatus;
+                                        label: string;
+                                      }[]
+                                    ).map((s) => (
+                                      <GlassMenuRadioItem
+                                        key={s.value}
+                                        value={s.value}
+                                      >
+                                        {s.label}
+                                      </GlassMenuRadioItem>
+                                    ))}
+                                  </GlassMenuRadioGroup>
+                                </GlassMenuSubContent>
+                              </GlassMenuSub>
+
+                              <GlassMenuSeparator />
+
+                              <GlassMenuItem
+                                destructive
+                                onSelect={() => setTrashTargets([inv.id])}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>
+                                  {isElectron
+                                    ? "Move to Trash"
+                                    : "Delete Invoice"}
+                                </span>
+                              </GlassMenuItem>
+                            </GlassMenuContent>
+                          </GlassMenu>
                         </div>
                       </td>
                     </m.tr>
@@ -4623,7 +4743,7 @@ export default function InvoicesView() {
           />
         )}
         {trashTargets.length > 0 && (
-          <Dialog onClose={() => setTrashTargets([])} width={460} compact>
+          <Dialog onClose={() => setTrashTargets([])} width={460} compact alert>
             <div className="app-dialog-body app-dialog-confirmation">
               <h3 className="text-base font-semibold text-content-neutral-900">
                 {isElectron ? "Move invoices to Trash?" : "Delete invoice?"}
@@ -4674,371 +4794,7 @@ export default function InvoicesView() {
         />
       )}
 
-      {/* Floating Backdrop for outside clicks */}
-      {(actionMenu || statusMenu) && (
-        <div
-          className="fixed inset-0 z-40 bg-transparent cursor-default"
-          onClick={() => {
-            setActionMenu(null);
-            setStatusMenu(null);
-          }}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Floating Status Menu */}
-      <AnimatePresence initial={false}>
-        {statusMenu && (
-          <m.div
-            key={`status-menu-${statusMenu.invoice.id}`}
-            initial={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: statusMenu.bottom !== undefined ? 6 : -6,
-            }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              y: 0,
-              transition: SPRING_MENU_POPOVER,
-            }}
-            exit={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: statusMenu.bottom !== undefined ? 6 : -6,
-              transition: EXIT_MENU_POPOVER,
-            }}
-            style={{
-              position: "fixed",
-              top:
-                statusMenu.top !== undefined
-                  ? `${statusMenu.top}px`
-                  : undefined,
-              bottom:
-                statusMenu.bottom !== undefined
-                  ? `${statusMenu.bottom}px`
-                  : undefined,
-              left: `${statusMenu.left}px`,
-              transformOrigin:
-                statusMenu.bottom !== undefined ? "bottom left" : "top left",
-            }}
-            className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-60 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)]"
-            role="menu"
-          >
-            <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
-              Change Status · {statusMenu.invoice.code}
-            </div>
-            {[
-              {
-                value: "UNPAID",
-                label: "Unpaid",
-                desc: "No payments recorded yet",
-                dot: "bg-accent",
-              },
-              {
-                value: "ADVANCE_PAID",
-                label: "Advance Paid",
-                desc: "Deposit received, ready to track",
-                dot: "bg-amber-500",
-              },
-              {
-                value: "PAID",
-                label: "Paid",
-                desc: "Fully settled invoice",
-                dot: "bg-emerald-500",
-              },
-              {
-                value: "OVERDUE",
-                label: "Overdue",
-                desc: "Past agreed payment date",
-                dot: "bg-rose-500",
-              },
-              {
-                value: "DRAFT",
-                label: "Draft",
-                desc: "Estimate or unfinalized invoice",
-                dot: "bg-neutral-400",
-              },
-            ].map((opt, idx) => {
-              const isCurrent = statusMenu.invoice.status === opt.value;
-              return (
-                <m.button
-                  key={opt.value}
-                  type="button"
-                  role="menuitem"
-                  initial={{ opacity: 0, y: -3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={listRowTransition(idx)}
-                  onClick={() =>
-                    void handleChangeStatus(
-                      statusMenu.invoice.id,
-                      opt.value as InvoiceStatus,
-                    )
-                  }
-                  className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    isCurrent
-                      ? "bg-surface-neutral-50/80 font-semibold text-accent"
-                      : ""
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
-                    />
-                    <div>
-                      <div className="text-xs leading-none">{opt.label}</div>
-                      <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
-                        {opt.desc}
-                      </div>
-                    </div>
-                  </div>
-                  {isCurrent && (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
-                  )}
-                </m.button>
-              );
-            })}
-          </m.div>
-        )}
-      </AnimatePresence>
-
-      {/* Floating Actions Menu */}
-      <AnimatePresence initial={false}>
-        {actionMenu && (
-          <m.div
-            key={`action-menu-${actionMenu.invoice.id}`}
-            initial={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: actionMenu.bottom !== undefined ? 6 : -6,
-            }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              y: 0,
-              transition: SPRING_MENU_POPOVER,
-            }}
-            exit={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: actionMenu.bottom !== undefined ? 6 : -6,
-              transition: EXIT_MENU_POPOVER,
-            }}
-            style={{
-              position: "fixed",
-              top:
-                actionMenu.top !== undefined
-                  ? `${actionMenu.top}px`
-                  : undefined,
-              bottom:
-                actionMenu.bottom !== undefined
-                  ? `${actionMenu.bottom}px`
-                  : undefined,
-              right: `${actionMenu.right}px`,
-              transformOrigin:
-                actionMenu.bottom !== undefined ? "bottom right" : "top right",
-            }}
-            className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-52 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)] max-h-[85vh] overflow-y-auto"
-            role="menu"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                setPreviewInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
-            >
-              <Eye className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-              <span>View Invoice Design</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                setMarginReturnFocus(invoiceMenuTrigger.current);
-                setMarginDrawerInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
-            >
-              <TrendingUp className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-              <span>Project Margin (P&amp;L)</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleOpenPdf(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5 text-content-neutral-500" />
-              <span>Open PDF</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleRevealPdf(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-content-neutral-500" />
-              <span>Reveal PDF in folder</span>
-            </button>
-
-            {isElectron && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void prepareShare(actionMenu.invoice.id)}
-                className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-content-neutral-500" />
-                <span>Prepare PDF and copy share message</span>
-              </button>
-            )}
-
-            {actionMenu.invoice.payments &&
-              actionMenu.invoice.payments.length > 0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    const inv = actionMenu.invoice;
-                    setActionMenu(null);
-                    handleOpenInspector(inv);
-                  }}
-                  className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Paperclip className="w-3.5 h-3.5 text-content-neutral-500" />
-                  <span>
-                    Payments & Receipts ({actionMenu.invoice.payments.length})
-                  </span>
-                </button>
-              )}
-
-            <div className="my-1 border-t border-line-neutral-100" />
-
-            {!actionMenu.invoice.clientId && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  const inv = actionMenu.invoice;
-                  setActionMenu(null);
-                  void handlePromoteClient(inv);
-                }}
-                className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer text-accent font-semibold transition-colors"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-accent" />
-                <span>Save as Permanent Client</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleCopyInvoiceSummary(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Copy className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Copy Payment Summary</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleDuplicateInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Receipt className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Duplicate as Draft</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                handleOpenEdit(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Edit Details</span>
-            </button>
-
-            <div className="my-1 border-t border-line-neutral-100" />
-            <div className="px-3 py-1 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider">
-              Change Status
-            </div>
-            {(
-              [
-                { value: "UNPAID", label: "UNPAID" },
-                { value: "ADVANCE_PAID", label: "ADVANCE PAID" },
-                { value: "PAID", label: "PAID" },
-                { value: "OVERDUE", label: "OVERDUE" },
-                { value: "DRAFT", label: "DRAFT" },
-              ] as { value: InvoiceStatus; label: string }[]
-            ).map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="menuitem"
-                onClick={() =>
-                  void handleChangeStatus(actionMenu.invoice.id, s.value)
-                }
-                className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
-                  actionMenu.invoice.status === s.value
-                    ? "font-bold text-accent"
-                    : ""
-                }`}
-              >
-                <span>{s.label}</span>
-                {actionMenu.invoice.status === s.value && (
-                  <CheckCircle2 className="w-3 h-3 text-accent" />
-                )}
-              </button>
-            ))}
-
-            <div className="my-1 border-t border-line-neutral-100" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                setTrashTargets([inv.id]);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-rose-50 text-content-rose-600 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-content-rose-500" />
-              <span>{isElectron ? "Move to Trash" : "Delete Invoice"}</span>
-            </button>
-          </m.div>
-        )}
-      </AnimatePresence>
+      {/* Visual Invoice Document Sheet Modal (from EPS template) */}
 
       {/* Visual Invoice Document Sheet Modal (from EPS template) */}
       <MotionPresence>

@@ -27,12 +27,40 @@ export function Dialog({
 }) {
   const [open, setOpen] = useState(true);
   const reducedMotion = useReducedMotion();
+  const shellRef = useRef<HTMLDivElement>(null);
   const closedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!open || !shell) return;
+    const isolated: HTMLElement[] = [];
+    let branch: HTMLElement | null = shell;
+    while (branch?.parentElement) {
+      for (const sibling of Array.from(branch.parentElement.children)) {
+        if (
+          sibling !== branch &&
+          sibling instanceof HTMLElement &&
+          sibling.tagName !== "CANVAS" &&
+          !sibling.inert
+        ) {
+          sibling.inert = true;
+          isolated.push(sibling);
+        }
+      }
+      branch = branch.parentElement;
+      if (branch === document.body) break;
+    }
+    return () => {
+      for (const el of isolated) {
+        el.inert = false;
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     return () => {
@@ -76,7 +104,10 @@ export function Dialog({
         }}
       >
         <GlassDialogTitle className="sr-only">{ariaLabel}</GlassDialogTitle>
-        <div className="app-dialog-shell relative flex flex-col min-h-0 max-h-[calc(100dvh-3rem)] w-full overflow-hidden rounded-[inherit]">
+        <div
+          ref={shellRef}
+          className="app-dialog-shell relative flex flex-col min-h-0 max-h-[calc(100dvh-3rem)] w-full overflow-hidden rounded-[inherit]"
+        >
           {children}
           <button
             type="button"

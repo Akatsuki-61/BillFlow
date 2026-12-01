@@ -15,15 +15,16 @@ import { Dialog } from "@/components/ui/Dialog";
 import { DataBreakdown } from "@/components/ui/DataGraphic";
 
 import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuSeparator,
+  GlassDropdownMenuTrigger,
+} from "@/components/liquid-glass/glass-dropdown-menu";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
-import { AnimatePresence, m } from "motion/react";
-import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-} from "@/lib/motion";
 import React, { useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -125,33 +126,8 @@ function ClientsContent() {
     useState<ClientWithStats | null>(null);
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-
-  // Close active client dropdown menu on click outside or Escape
-  React.useEffect(() => {
-    if (!activeMenuId) return;
-
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest("[data-client-menu]")) return;
-      setActiveMenuId(null);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setActiveMenuId(null);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [activeMenuId]);
 
   const { showToast: pushToast } = useToast();
 
@@ -443,7 +419,6 @@ function ClientsContent() {
   const handleDeleteClient = async (id: string, name: string) => {
     try {
       await deleteClient(id);
-      setActiveMenuId(null);
       if (selectedClientForHistory?.id === id) {
         setSelectedClientForHistory(null);
       }
@@ -526,6 +501,7 @@ function ClientsContent() {
           </button>
           <Button
             variant="primary"
+            glass="tinted"
             onClick={() => {
               setFormErrors({});
               openAddClientModal();
@@ -794,112 +770,70 @@ function ClientsContent() {
                       </div>
                     </div>
 
-                    {/* Circular 3-dots Context Menu Button */}
+                    {/* Circular 3-dots Liquid Glass Dropdown Menu */}
                     <div className="relative shrink-0" data-client-menu="true">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveMenuId(
-                            activeMenuId === client.id ? null : client.id,
-                          )
-                        }
-                        id={`client-options-${client.id}`}
-                        aria-label="Options"
-                        aria-expanded={activeMenuId === client.id}
-                        className="zentra-circle-btn zentra-circle-btn--sm"
-                      >
-                        <MoreVertical className="w-3.5 h-3.5" />
-                      </button>
-
-                      {/* Dropdown Menu */}
-                      <AnimatePresence initial={false}>
-                        {activeMenuId === client.id && (
-                          <m.div
-                            key={`client-menu-${client.id}`}
-                            initial={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                              y: -6,
-                            }}
-                            animate={{
-                              opacity: 1,
-                              scale: 1,
-                              y: 0,
-                              transition: SPRING_MENU_POPOVER,
-                            }}
-                            exit={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                              y: -6,
-                              transition: EXIT_MENU_POPOVER,
-                            }}
-                            style={{ transformOrigin: "top right" }}
-                            className="absolute right-0 top-10 mt-1 z-30 bg-surface/95 dark:bg-[#19191f]/95 backdrop-blur-md rounded-[16px] shadow-[0_12px_32px_rgba(0,0,0,0.18)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-line-neutral-200/80 dark:border-[#2c2c37] p-1.5 w-48 text-xs font-medium text-content-neutral-700"
+                      <GlassDropdownMenu>
+                        <GlassDropdownMenuTrigger
+                          id={`client-options-${client.id}`}
+                          aria-label="Options"
+                          className="!h-[34px] w-[34px] !px-0 rounded-full"
+                        >
+                          <MoreVertical className="w-3.5 h-3.5" />
+                        </GlassDropdownMenuTrigger>
+                        <GlassDropdownMenuContent
+                          align="end"
+                          className="w-48 text-xs"
+                        >
+                          <GlassDropdownMenuItem
+                            onSelect={() => handleOpenEditModal(client)}
+                            className="!h-9 !text-xs"
                           >
-                            <Button
-                              variant="menu"
-                              onClick={() => {
-                                handleOpenEditModal(client);
-                                setActiveMenuId(null);
-                              }}
-                              className="w-full"
+                            <Edit3 className="w-3.5 h-3.5 opacity-60" />
+                            <span>Edit Profile</span>
+                          </GlassDropdownMenuItem>
+                          <GlassDropdownMenuItem
+                            onSelect={() => setSelectedClientForHistory(client)}
+                            className="!h-9 !text-xs"
+                          >
+                            <Receipt className="w-3.5 h-3.5 opacity-60" />
+                            <span>View Ledger</span>
+                          </GlassDropdownMenuItem>
+                          <GlassDropdownMenuItem
+                            onSelect={() => {
+                              setMarginDrawerInvoice(null);
+                              setMarginReturnFocus(
+                                document.getElementById(
+                                  `client-options-${client.id}`,
+                                ),
+                              );
+                              setMarginDrawerClient(client);
+                            }}
+                            className="!h-9 !text-xs"
+                          >
+                            <TrendingUp className="w-3.5 h-3.5 text-accent" />
+                            <span>Project Margin (P&amp;L)</span>
+                          </GlassDropdownMenuItem>
+                          <GlassDropdownMenuItem
+                            onSelect={() =>
+                              router.push(`/invoices?new=1&client=${client.id}`)
+                            }
+                            className="!h-9 !text-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5 opacity-60" />
+                            <span>New Invoice</span>
+                          </GlassDropdownMenuItem>
+                          {client.driveUrl && (
+                            <GlassDropdownMenuItem
+                              onSelect={() => openExternalLink(client.driveUrl)}
+                              className="!h-9 !text-xs"
                             >
-                              <Edit3 className="w-3.5 h-3.5 text-content-neutral-400" />
-                              <span>Edit Profile</span>
-                            </Button>
-                            <Button
-                              variant="menu"
-                              onClick={() => {
-                                setSelectedClientForHistory(client);
-                                setActiveMenuId(null);
-                              }}
-                              className="w-full"
-                            >
-                              <Receipt className="w-3.5 h-3.5 text-content-neutral-400" />
-                              <span>View Ledger</span>
-                            </Button>
-                            <Button
-                              variant="menu"
-                              onClick={() => {
-                                setMarginDrawerInvoice(null);
-                                setMarginReturnFocus(document.getElementById(`client-options-${client.id}`));
-                                setMarginDrawerClient(client);
-                                setActiveMenuId(null);
-                              }}
-                              className="w-full"
-                            >
-                              <TrendingUp className="w-3.5 h-3.5 text-accent" />
-                              <span>Project Margin (P&amp;L)</span>
-                            </Button>
-                            <Button
-                              variant="menu"
-                              onClick={() => {
-                                router.push(
-                                  `/invoices?new=1&client=${client.id}`,
-                                );
-                                setActiveMenuId(null);
-                              }}
-                              className="w-full"
-                            >
-                              <Plus className="w-3.5 h-3.5 text-content-neutral-400" />
-                              <span>New Invoice</span>
-                            </Button>
-                            {client.driveUrl && (
-                              <Button
-                                variant="menu"
-                                onClick={(e) => {
-                                  openExternalLink(client.driveUrl, e);
-                                  setActiveMenuId(null);
-                                }}
-                                className="w-full text-left"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5 text-content-neutral-400" />
-                                <span>Open Delivery Link</span>
-                              </Button>
-                            )}
-                            <Button
-                              variant="menu"
-                              onClick={async () => {
+                              <ExternalLink className="w-3.5 h-3.5 opacity-60" />
+                              <span>Open Delivery Link</span>
+                            </GlassDropdownMenuItem>
+                          )}
+                          <GlassDropdownMenuItem
+                            onSelect={() => {
+                              void (async () => {
                                 try {
                                   await window.billflow?.workspace?.archive?.(
                                     "clients",
@@ -907,7 +841,6 @@ function ClientsContent() {
                                     !client.archivedAt,
                                   );
                                   await refresh();
-                                  setActiveMenuId(null);
                                 } catch (failure) {
                                   showToast(
                                     failure instanceof Error
@@ -916,26 +849,27 @@ function ClientsContent() {
                                     "error",
                                   );
                                 }
-                              }}
-                            >
-                              {client.archivedAt
-                                ? "Restore client"
-                                : "Archive client"}
-                            </Button>
-                            <div className="my-1 border-t border-line-neutral-100" />
-                            <Button
-                              variant="danger"
-                              onClick={() =>
-                                handleDeleteClient(client.id, client.name)
-                              }
-                              className="w-full"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-content-red-400" />
-                              <span>Delete Client</span>
-                            </Button>
-                          </m.div>
-                        )}
-                      </AnimatePresence>
+                              })();
+                            }}
+                            className="!h-9 !text-xs"
+                          >
+                            {client.archivedAt
+                              ? "Restore client"
+                              : "Archive client"}
+                          </GlassDropdownMenuItem>
+                          <GlassDropdownMenuSeparator />
+                          <GlassDropdownMenuItem
+                            destructive
+                            onSelect={() =>
+                              handleDeleteClient(client.id, client.name)
+                            }
+                            className="!h-9 !text-xs"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete Client</span>
+                          </GlassDropdownMenuItem>
+                        </GlassDropdownMenuContent>
+                      </GlassDropdownMenu>
                     </div>
                   </div>
 

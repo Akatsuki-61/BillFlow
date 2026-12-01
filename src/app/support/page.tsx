@@ -1,18 +1,13 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { AnimatePresence, m } from "motion/react";
-import {
-  SPRING_NAV_GLIDE,
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-} from "@/lib/motion";
+import { m } from "motion/react";
+import { SPRING_NAV_GLIDE } from "@/lib/motion";
 import Link from "next/link";
 import {
   HelpCircle,
   Search,
   X,
-  ChevronDown,
   ExternalLink,
   Folder,
   Database,
@@ -29,7 +24,15 @@ import {
 } from "@/components/icons";
 import { PageHeader, Button } from "@/components/ui/Workspace";
 import { IconCrossfade } from "@/components/ui/MotionSurface";
-import { detailSettleTransition } from "@/lib/motion";
+import {
+  GlassAccordion,
+  GlassAccordionContent,
+  GlassAccordionItem,
+  GlassAccordionList,
+  GlassAccordionNext,
+  GlassAccordionPrevious,
+  GlassAccordionTrigger,
+} from "@/components/liquid-glass/glass-accordion";
 import { useData } from "@/lib/data/DataProvider";
 
 interface FAQItem {
@@ -306,10 +309,6 @@ export default function SupportPage() {
     } catch {
       // Reveal failed
     }
-  };
-
-  const toggleAccordion = (id: string) => {
-    setExpandedId((prev) => (prev === id ? null : id));
   };
 
   return (
@@ -678,9 +677,66 @@ export default function SupportPage() {
         </div>
       </section>
 
-      {/* Main Knowledge Base Section */}
-      <section className="space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Quick-Start Workflows + Knowledge Base Section */}
+      <section className="glass-ambient-stage rounded-[28px] p-5 border border-line-neutral-200/70 space-y-6">
+        <div className="space-y-3">
+          <div>
+            <h3 className="text-base font-semibold text-content-neutral-900">
+              Quick-Start Workflows
+            </h3>
+            <p className="text-xs text-content-neutral-500 mt-0.5">
+              Step-by-step loops connecting invoicing, tasks, contractors, and local backups.
+            </p>
+          </div>
+          <GlassAccordion variant="pills" defaultValue={["invoicing-loop"]}>
+            <GlassAccordionList>
+              <GlassAccordionItem value="invoicing-loop">
+                <GlassAccordionTrigger>Primary Invoice Loop</GlassAccordionTrigger>
+                <GlassAccordionContent>
+                  <p className="text-xs leading-relaxed">
+                    Create an itemized invoice with an optional upfront deposit, export a local vector PDF, record the advance transfer slip, and convert deliverables into Kanban tasks automatically.
+                  </p>
+                  <GlassAccordionNext />
+                </GlassAccordionContent>
+              </GlassAccordionItem>
+              <GlassAccordionItem value="batch-invoicing">
+                <GlassAccordionTrigger>Task-to-Invoice</GlassAccordionTrigger>
+                <GlassAccordionContent>
+                  <p className="text-xs leading-relaxed">
+                    Track work directly on the Kanban board, move finished cards to Done, then click Import Completed Tasks in Invoices to populate billable line items and link them permanently.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <GlassAccordionPrevious />
+                    <GlassAccordionNext />
+                  </div>
+                </GlassAccordionContent>
+              </GlassAccordionItem>
+              <GlassAccordionItem value="outsourcing-ledger">
+                <GlassAccordionTrigger>Outsourcing Ledger</GlassAccordionTrigger>
+                <GlassAccordionContent>
+                  <p className="text-xs leading-relaxed">
+                    Outsource any Kanban deliverable to generate a payable voucher (VND-INV), brief the contractor via WhatsApp, and post net-profit deductions automatically when settling payouts.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <GlassAccordionPrevious />
+                    <GlassAccordionNext />
+                  </div>
+                </GlassAccordionContent>
+              </GlassAccordionItem>
+              <GlassAccordionItem value="local-privacy">
+                <GlassAccordionTrigger>Local Privacy</GlassAccordionTrigger>
+                <GlassAccordionContent>
+                  <p className="text-xs leading-relaxed">
+                    All SQLite data, OCR models, and encrypted backups stay strictly on disk with zero external telemetry. Use Encrypted Backup in Settings to export or restore anytime.
+                  </p>
+                  <GlassAccordionPrevious />
+                </GlassAccordionContent>
+              </GlassAccordionItem>
+            </GlassAccordionList>
+          </GlassAccordion>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-line-neutral-200/60">
           <div>
             <h3 className="text-lg font-semibold text-content-neutral-900">
               Frequently Asked Questions & Workflow Reference
@@ -720,7 +776,7 @@ export default function SupportPage() {
         </div>
 
         {/* FAQ List */}
-        <div className="space-y-3">
+        <div>
           {filteredFAQs.length === 0 ? (
             <div className="ui-card p-12 text-center rounded-2xl border border-dashed border-line-neutral-300 space-y-3">
               <HelpCircle className="w-8 h-8 text-content-neutral-400 mx-auto" />
@@ -743,81 +799,40 @@ export default function SupportPage() {
               </Button>
             </div>
           ) : (
-            filteredFAQs.map((faq) => {
-              const isOpen = effectiveExpandedId === faq.id;
-              return (
-                <div
+            <GlassAccordion
+              variant="tiles"
+              hiddenUntilFound
+              value={effectiveExpandedId ? [effectiveExpandedId] : []}
+              onValueChange={(vals: string[]) => setExpandedId(vals[0] ?? null)}
+            >
+              {filteredFAQs.map((faq) => (
+                <GlassAccordionItem
                   key={faq.id}
+                  value={faq.id}
                   id={`faq-${faq.id}`}
-                  className={`ui-card rounded-xl border transition-all ${
-                    isOpen
-                      ? "border-line-purple-300 shadow-[0px_2px_3px_-1px_rgba(0,0,0,0.1),0px_1px_0px_0px_rgba(25,28,33,0.02),0px_0px_0px_1px_rgba(25,28,33,0.08)] bg-surface"
-                      : "border-line-neutral-200/80 bg-surface hover:border-line-neutral-300"
-                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleAccordion(faq.id)}
-                    aria-expanded={isOpen}
-                    className="w-full p-4.5 text-left flex items-center justify-between gap-4 cursor-pointer focus:outline-none"
-                  >
-                    <span className="text-sm font-semibold text-content-neutral-900">
-                      {faq.question}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-content-neutral-500 shrink-0 transition-transform duration-200 ${
-                        isOpen ? "rotate-180 text-accent" : ""
-                      }`}
-                    />
-                  </button>
-
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <m.div
-                        key={`faq-body-${faq.id}`}
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{
-                          height: "auto",
-                          opacity: 1,
-                          transition: SPRING_MENU_POPOVER,
-                        }}
-                        exit={{
-                          height: 0,
-                          opacity: 0,
-                          transition: EXIT_MENU_POPOVER,
-                        }}
-                        className="overflow-hidden"
-                      >
-                        <m.div
-                          initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={detailSettleTransition(0)}
-                          className="px-4.5 pb-4.5 pt-1 border-t border-line-neutral-100/70 text-xs text-content-neutral-600 leading-relaxed space-y-3"
-                        >
-                          <p>{faq.answer}</p>
-                          {faq.actionHref && (
-                            <m.div
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={detailSettleTransition(1)}
-                              className="pt-2"
-                            >
-                              <Link
-                                href={faq.actionHref}
-                                className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline"
-                              >
-                                <span>{faq.actionText || "Learn more"}</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </Link>
-                            </m.div>
-                          )}
-                        </m.div>
-                      </m.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              );
-            })
+                  <GlassAccordionTrigger className="text-sm font-semibold">
+                    {faq.question}
+                  </GlassAccordionTrigger>
+                  <GlassAccordionContent>
+                    <div className="text-xs text-content-neutral-600 dark:text-neutral-300 leading-relaxed space-y-3">
+                      <p>{faq.answer}</p>
+                      {faq.actionHref && (
+                        <div className="pt-1">
+                          <Link
+                            href={faq.actionHref}
+                            className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline"
+                          >
+                            <span>{faq.actionText || "Learn more"}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  </GlassAccordionContent>
+                </GlassAccordionItem>
+              ))}
+            </GlassAccordion>
           )}
         </div>
       </section>

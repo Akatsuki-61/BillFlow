@@ -545,6 +545,7 @@ export default function CatalogView() {
 
           <Button
             variant="primary"
+            glass="tinted"
             onClick={() => {
               createRequest.current = null;
               openNewItemModal();

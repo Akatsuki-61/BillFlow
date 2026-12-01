@@ -17,6 +17,12 @@ import {
   SlidersHorizontal,
 } from "@/components/icons";
 import { Button, PageHeader } from "@/components/ui/Workspace";
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+} from "@/components/liquid-glass";
 import { m, useReducedMotion } from "motion/react";
 import { EASE_ENTER, EASE_EXIT, SPRING_NAV_GLIDE } from "@/lib/motion";
 import { IconCrossfade, MotionPresence } from "@/components/ui/MotionSurface";
@@ -298,13 +304,13 @@ export default function DashboardPage() {
               menuClassName="w-40"
             />
 
-            <button
+            <GlassButton
               type="button"
+              material={isDashboardEditing ? "tinted" : "clear"}
+              pull={false}
               onClick={() => setIsDashboardEditing(!isDashboardEditing)}
               className={
-                isDashboardEditing
-                  ? "ui-button ui-button--primary !min-h-[40px] !h-[40px] !px-4 !rounded-[12px] !text-[13px]"
-                  : "zentra-control-pill"
+                isDashboardEditing ? "bg-accent-solid text-white" : ""
               }
             >
               <span>{isDashboardEditing ? "Done" : "Add widget"}</span>
@@ -318,7 +324,7 @@ export default function DashboardPage() {
                   <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                 )}
               </IconCrossfade>
-            </button>
+            </GlassButton>
           </div>
         </PageHeader>
 
@@ -389,38 +395,36 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      <Button
-                        variant="secondary"
-                        size="small"
+                    <GlassButtonGroup
+                      aria-label="Dashboard layout actions"
+                      size="sm"
+                      material="clear"
+                      className="shrink-0"
+                    >
+                      <GlassButtonGroupItem
                         onClick={undoDashboard}
                         disabled={!canUndo}
                         title={`Undo last change (${formatShortcut("Cmd+Z", isMac)})`}
-                        className="gap-1.5"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Undo</span>
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="small"
+                      </GlassButtonGroupItem>
+                      <GlassButtonGroupSeparator />
+                      <GlassButtonGroupItem
                         onClick={resetToDefaults}
                         title="Reset to default arrangement"
-                        className="gap-1.5"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Reset</span>
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="small"
+                      </GlassButtonGroupItem>
+                      <GlassButtonGroupSeparator />
+                      <GlassButtonGroupItem
                         onClick={() => router.push("/analytics")}
-                        className="gap-1.5"
                       >
                         <ArrowUpRight className="w-3 h-3" />
                         <span>Full Analytics Catalog</span>
-                      </Button>
-                    </div>
+                      </GlassButtonGroupItem>
+                    </GlassButtonGroup>
                   </div>
 
                   {/* Quick Pill Selector for all BillFlow Widgets */}
@@ -471,6 +475,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
             <Button
               variant="primary"
+              glass="tinted"
               onClick={resetToDefaults}
               className="gap-1.5"
             >

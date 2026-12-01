@@ -840,7 +840,12 @@ export default function OutsourcingView() {
             <Plus className="w-3.5 h-3.5" /> New Payable
           </Button>
           {/* New Work Order button (Primary) */}
-          <Button variant="primary" type="button" onClick={openNewWorkOrder}>
+          <Button
+            variant="primary"
+            glass="tinted"
+            type="button"
+            onClick={openNewWorkOrder}
+          >
             <Plus className="text-[12px]" />
             <span>New Work Order</span>
           </Button>

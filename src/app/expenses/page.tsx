@@ -981,7 +981,7 @@ function ExpensesContent() {
             <span>Scan Receipt</span>
           </Button>
 
-          <Button variant="primary" onClick={openLogExpenseModal}>
+          <Button variant="primary" glass="tinted" onClick={openLogExpenseModal}>
             <Plus />
             Log Expense
           </Button>
@@ -1960,7 +1960,12 @@ function ExpensesContent() {
       {/* Delete Expense Confirmation Modal */}
       <MotionPresence>
         {deletingExpense && (
-          <Dialog onClose={() => setDeletingExpense(null)} width={460} compact>
+          <Dialog
+            onClose={() => setDeletingExpense(null)}
+            width={460}
+            compact
+            alert
+          >
             <div className="app-dialog-body app-dialog-confirmation">
               <div className="w-12 h-12 rounded-xl bg-surface-rose-50 text-content-rose-600 flex items-center justify-center mx-auto mb-3.5">
                 <Trash2 className="w-6 h-6" />

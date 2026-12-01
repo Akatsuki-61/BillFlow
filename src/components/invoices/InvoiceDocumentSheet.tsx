@@ -8,11 +8,10 @@ import {
 } from "@/lib/message-drafts";
 import { profileStorageKey } from "@/lib/profile-scope";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   Printer,
   CreditCard,
-  Download,
   Share2,
   Mail,
   MessageSquare,
@@ -23,15 +22,14 @@ import {
 } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
-import { AnimatePresence, m } from "motion/react";
+import { GlassActionButton, GlassButton } from "@/components/liquid-glass";
 import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-  ENTER_DETAILS,
-  EXIT_DETAILS,
-  listRowTransition,
-} from "@/lib/motion";
+  GlassPopover,
+  GlassPopoverContent,
+  GlassPopoverTrigger,
+} from "@/components/liquid-glass/glass-popover";
+import { AnimatePresence, m } from "motion/react";
+import { ENTER_DETAILS, EXIT_DETAILS } from "@/lib/motion";
 import { formatCents, formatDateDisplay } from "@/lib/format";
 import type {
   InvoiceWithClient,
@@ -163,10 +161,7 @@ export default function InvoiceDocumentSheet({
 
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isTemplateDropdownOpen, setIsTemplateDropdownOpen] = useState(false);
-  const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const shareDropdownRef = useRef<HTMLDivElement>(null);
-  const templateDropdownRef = useRef<HTMLDivElement>(null);
 
   const handleSelectTemplate = (templateId: InvoiceTemplateId) => {
     setSelectedTemplate(templateId);
@@ -195,26 +190,6 @@ export default function InvoiceDocumentSheet({
   const delivery = resolveDeliveryUrl(invoice, { clients });
   const client = clients.find((c) => c.id === invoice.clientId);
 
-  // Close dropdowns when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        shareDropdownRef.current &&
-        !shareDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsShareOpen(false);
-      }
-      if (
-        templateDropdownRef.current &&
-        !templateDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsTemplateDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -240,8 +215,7 @@ export default function InvoiceDocumentSheet({
     window.print();
   };
 
-  const handleSavePdfAs = async () => {
-    setIsSavingPdf(true);
+  const handleSavePdfAs = async (): Promise<boolean> => {
     setSavedNotice(null);
     try {
       if (onSavePdfAs) {
@@ -251,10 +225,11 @@ export default function InvoiceDocumentSheet({
             result.filePath.split(/[\\/]/).pop() || "document.pdf";
           setSavedNotice(`Saved: ${fileName}`);
           setTimeout(() => setSavedNotice(null), 4500);
+          return true;
         }
-        return;
+        return false;
       }
-      if (documentKind === "quote") return;
+      if (documentKind === "quote") return false;
       const draft: NewInvoiceInput | undefined =
         invoice.id === "draft-preview"
           ? {
@@ -293,9 +268,9 @@ export default function InvoiceDocumentSheet({
             result.filePath.split(/[\\/]/).pop() || "invoice.pdf";
           setSavedNotice(`Saved: ${fileName}`);
           setTimeout(() => setSavedNotice(null), 4500);
-          return;
+          return true;
         }
-        return;
+        return false;
       } else if (saveInvoicePdfAs) {
         const result = await saveInvoicePdfAs(
           invoice.id,
@@ -307,19 +282,25 @@ export default function InvoiceDocumentSheet({
             result.filePath.split(/[\\/]/).pop() || "invoice.pdf";
           setSavedNotice(`Saved: ${fileName}`);
           setTimeout(() => setSavedNotice(null), 4500);
-          return;
+          return true;
         }
       }
 
-      return;
+      return false;
     } catch (err) {
       setSavedNotice(
         err instanceof Error
           ? `Could not save PDF: ${err.message}`
           : "Could not save PDF. Try again.",
       );
-    } finally {
-      setIsSavingPdf(false);
+      throw err;
+    }
+  };
+
+  const handleSavePdfAction = async () => {
+    const saved = await handleSavePdfAs();
+    if (!saved) {
+      throw new Error("__CANCELED__");
     }
   };
 
@@ -498,118 +479,102 @@ export default function InvoiceDocumentSheet({
         </div>
 
         {/* Template Dropdown Picker */}
-        <div className="relative mr-10" ref={templateDropdownRef}>
-          <button
-            type="button"
-            onClick={() => setIsTemplateDropdownOpen(!isTemplateDropdownOpen)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-neutral-100 hover:bg-surface-neutral-200 dark:bg-white/5 dark:hover:bg-white/10 border border-line-neutral-200 dark:border-white/10 text-xs font-semibold text-content-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer shadow-sm select-none"
-            aria-expanded={isTemplateDropdownOpen}
-            aria-haspopup="listbox"
-            title="Choose invoice design template"
+        <div className="mr-10">
+          <GlassPopover
+            open={isTemplateDropdownOpen}
+            onOpenChange={setIsTemplateDropdownOpen}
+            from="top"
+            modal={false}
           >
-            <LayoutTemplate className="w-3.5 h-3.5 text-accent opacity-90" />
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
-              style={{
-                backgroundColor:
-                  selectedTemplate === "noir-crimson"
-                    ? "#D9383A"
-                    : selectedTemplate === "apex-orange"
-                      ? "#F25C05"
-                      : selectedTemplate === "scarlet-modern"
-                        ? "#E5252A"
-                        : selectedTemplate === "executive-wave"
-                          ? "#EAA828"
-                          : "#00A887",
-              }}
-            />
-            <span className="font-bold">
-              {selectedTemplate === "noir-crimson"
-                ? "Noir Crimson"
-                : selectedTemplate === "apex-orange"
-                  ? "Apex Orange"
-                  : selectedTemplate === "scarlet-modern"
-                    ? "Scarlet Modern"
-                    : selectedTemplate === "executive-wave"
-                      ? "Executive Wave"
-                      : "Geometric Teal"}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-content-neutral-400 transition-transform duration-200 ${
-                isTemplateDropdownOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-
-          {/* Dropdown Popover */}
-          <AnimatePresence initial={false}>
-            {isTemplateDropdownOpen && (
-              <m.div
-                key="invoice-template-dropdown"
-                initial={{ opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  y: 0,
-                  transition: SPRING_MENU_POPOVER,
+            <GlassPopoverTrigger
+              className="!h-8 !px-3 !rounded-xl !text-xs font-semibold gap-2"
+              title="Choose invoice design template"
+            >
+              <LayoutTemplate className="w-3.5 h-3.5 text-accent opacity-90" />
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
+                style={{
+                  backgroundColor:
+                    selectedTemplate === "noir-crimson"
+                      ? "#D9383A"
+                      : selectedTemplate === "apex-orange"
+                        ? "#F25C05"
+                        : selectedTemplate === "scarlet-modern"
+                          ? "#E5252A"
+                          : selectedTemplate === "executive-wave"
+                            ? "#EAA828"
+                            : "#00A887",
                 }}
-                exit={{
-                  opacity: 0,
-                  scale: POPOVER_INITIAL_SCALE,
-                  y: -6,
-                  transition: EXIT_MENU_POPOVER,
-                }}
-                style={{ transformOrigin: "top right" }}
-                className="absolute right-0 top-full mt-1.5 w-64 rounded-xl bg-surface border border-line-neutral-200 dark:border-white/10 shadow-2xl p-1.5 z-[150] text-content-neutral-900 dark:text-white"
-              >
-                <div className="px-2.5 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
-                  Invoice Template
-                </div>
-                {TEMPLATES.map((tmpl, idx) => {
-                  const isSelected = selectedTemplate === tmpl.id;
-                  return (
-                    <m.button
-                      key={tmpl.id}
-                      type="button"
-                      initial={{ opacity: 0, y: -3 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={listRowTransition(idx)}
-                      onClick={() => {
-                        handleSelectTemplate(tmpl.id);
-                        setIsTemplateDropdownOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
-                        isSelected
-                          ? "bg-accent/10 text-accent font-bold"
-                          : "hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-content-neutral-800 dark:text-neutral-200 font-medium"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0 shadow-sm"
-                          style={{ backgroundColor: tmpl.color }}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate flex items-center gap-1.5">
-                            <span>{tmpl.name}</span>
-                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-content-neutral-500 dark:text-neutral-400">
-                              {tmpl.surface}
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-content-neutral-400 font-normal truncate mt-0.5">
-                            {tmpl.description}
-                          </div>
+              />
+              <span className="font-bold">
+                {selectedTemplate === "noir-crimson"
+                  ? "Noir Crimson"
+                  : selectedTemplate === "apex-orange"
+                    ? "Apex Orange"
+                    : selectedTemplate === "scarlet-modern"
+                      ? "Scarlet Modern"
+                      : selectedTemplate === "executive-wave"
+                        ? "Executive Wave"
+                        : "Geometric Teal"}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 opacity-60 transition-transform duration-200 ${
+                  isTemplateDropdownOpen ? "rotate-180" : ""
+                }`}
+              />
+            </GlassPopoverTrigger>
+            <GlassPopoverContent
+              over="edge"
+              side="bottom"
+              align="end"
+              className="w-64 p-1.5 text-content-neutral-900 dark:text-white"
+            >
+              <div className="px-2.5 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
+                Invoice Template
+              </div>
+              {TEMPLATES.map((tmpl) => {
+                const isSelected = selectedTemplate === tmpl.id;
+                return (
+                  <button
+                    key={tmpl.id}
+                    type="button"
+                    data-glass-pick=""
+                    onClick={() => {
+                      handleSelectTemplate(tmpl.id);
+                      setIsTemplateDropdownOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-accent/10 text-accent font-bold"
+                        : "hover:bg-black/5 dark:hover:bg-white/10 text-content-neutral-800 dark:text-neutral-200 font-medium"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0 shadow-sm"
+                        style={{ backgroundColor: tmpl.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate flex items-center gap-1.5">
+                          <span>{tmpl.name}</span>
+                          <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-content-neutral-500 dark:text-neutral-400">
+                            {tmpl.surface}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-content-neutral-400 font-normal truncate mt-0.5">
+                          {tmpl.description}
                         </div>
                       </div>
-                      {isSelected && (
-                        <Check className="w-3.5 h-3.5 text-accent shrink-0 ml-1" />
-                      )}
-                    </m.button>
-                  );
-                })}
-              </m.div>
-            )}
-          </AnimatePresence>
+                    </div>
+                    {isSelected && (
+                      <Check className="w-3.5 h-3.5 text-accent shrink-0 ml-1" />
+                    )}
+                  </button>
+                );
+              })}
+            </GlassPopoverContent>
+          </GlassPopover>
         </div>
       </div>
 
@@ -722,106 +687,96 @@ export default function InvoiceDocumentSheet({
           </AnimatePresence>
         </div>
 
-        <Button
-          variant="secondary"
-          type="button"
+        <GlassButton
+          size="sm"
+          pull={false}
           onClick={handlePrint}
           title="Print this invoice document"
+          className="gap-1.5"
         >
           <Printer className="w-4 h-4" />
           <span>Print</span>
-        </Button>
+        </GlassButton>
 
         {/* Share Button & Dropdown */}
         {documentKind !== "quote" && (
-          <div className="relative" ref={shareDropdownRef}>
-          <Button
-            variant="secondary"
-            type="button"
-            aria-expanded={isShareOpen}
-            onClick={() => setIsShareOpen(!isShareOpen)}
-            title="Share invoice PDF via WhatsApp or Email"
+          <GlassPopover
+            open={isShareOpen}
+            onOpenChange={setIsShareOpen}
+            from="bottom"
+            modal={false}
           >
-            <Share2 className="w-4 h-4 text-sky-500" />
-            <span>Share</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${
-                isShareOpen ? "rotate-180" : ""
-              }`}
-            />
-          </Button>
-
-          <AnimatePresence initial={false}>
-            {isShareOpen && (
-              <m.div
-                key="invoice-share-dropdown"
-                initial={{ opacity: 0, scale: POPOVER_INITIAL_SCALE, y: 6 }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  y: 0,
-                  transition: SPRING_MENU_POPOVER,
-                }}
-                exit={{
-                  opacity: 0,
-                  scale: POPOVER_INITIAL_SCALE,
-                  y: 6,
-                  transition: EXIT_MENU_POPOVER,
-                }}
-                style={{ transformOrigin: "bottom right" }}
-                className="absolute right-0 bottom-full mb-2 w-56 rounded-xl bg-surface border border-line-neutral-200 dark:border-white/10 shadow-2xl p-1.5 z-[150] text-content-neutral-900 dark:text-white"
+            <GlassPopoverTrigger
+              className="!h-8 !px-3 !text-[13px] font-medium gap-1.5"
+              title="Share invoice PDF via WhatsApp or Email"
+            >
+              <Share2 className="w-4 h-4 text-sky-500" />
+              <span>Share</span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${
+                  isShareOpen ? "rotate-180" : ""
+                }`}
+              />
+            </GlassPopoverTrigger>
+            <GlassPopoverContent
+              side="top"
+              align="end"
+              className="w-60 p-1.5 text-content-neutral-900 dark:text-white"
+            >
+              <button
+                type="button"
+                data-glass-pick=""
+                onClick={() => void handleShareWhatsApp("desktop")}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
               >
-                <button
-                  type="button"
-                  onClick={() => void handleShareWhatsApp("desktop")}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
-                >
-                  <div className="w-6 h-6 rounded-md bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-3.5 h-3.5" />
+                <div className="w-6 h-6 rounded-md bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="font-bold">WhatsApp Desktop</div>
+                  <div className="text-[10px] text-content-neutral-400 font-normal">
+                    Share invoice PDF &amp; brief
                   </div>
-                  <div>
-                    <div className="font-bold">WhatsApp Desktop</div>
-                    <div className="text-[10px] text-content-neutral-400 font-normal">
-                      Share invoice PDF &amp; brief
-                    </div>
-                  </div>
-                </button>
+                </div>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => void handleShareWhatsApp("web")}
-                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100"
-                >
-                  WhatsApp Web
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleShareSms()}
-                  disabled={!(client?.phone || invoice.clientPhone)}
-                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100 disabled:opacity-50"
-                >
-                  SMS draft
-                </button>
+              <button
+                type="button"
+                data-glass-pick=""
+                onClick={() => void handleShareWhatsApp("web")}
+                className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                WhatsApp Web
+              </button>
+              <button
+                type="button"
+                data-glass-pick=""
+                onClick={() => void handleShareSms()}
+                disabled={!(client?.phone || invoice.clientPhone)}
+                className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50"
+              >
+                SMS draft
+              </button>
 
-                <button
-                  type="button"
-                  onClick={handleShareEmail}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
-                >
-                  <div className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-                    <Mail className="w-3.5 h-3.5" />
+              <button
+                type="button"
+                data-glass-pick=""
+                onClick={handleShareEmail}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
+              >
+                <div className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                  <Mail className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <div className="font-bold">Email</div>
+                  <div className="text-[10px] text-content-neutral-400 font-normal">
+                    Draft email with PDF attached
                   </div>
-                  <div>
-                    <div className="font-bold">Email</div>
-                    <div className="text-[10px] text-content-neutral-400 font-normal">
-                      Draft email with PDF attached
-                    </div>
-                  </div>
-                </button>
-              </m.div>
-            )}
-          </AnimatePresence>
-          </div>
+                </div>
+              </button>
+            </GlassPopoverContent>
+          </GlassPopover>
         )}
 
         {documentKind !== "quote" &&
@@ -833,16 +788,19 @@ export default function InvoiceDocumentSheet({
           </Button>
         )}
 
-        <Button
-          variant="primary"
-          type="button"
-          onClick={handleSavePdfAs}
-          disabled={isSavingPdf}
+        <GlassActionButton
+          material="tinted"
+          size="sm"
+          className="bg-accent-solid text-white"
+          pendingLabel="Saving PDF…"
+          successLabel="Saved"
+          resetAfter={2500}
+          onAction={handleSavePdfAction}
+          onActionError={() => {}}
           title="Choose folder location and save invoice as PDF"
         >
-          <Download className="w-4 h-4" />
-          <span>{isSavingPdf ? "Saving PDF..." : "Save as PDF"}</span>
-        </Button>
+          Save as PDF
+        </GlassActionButton>
       </div>
     </Dialog>
   );

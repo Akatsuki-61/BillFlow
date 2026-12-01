@@ -1,9 +1,15 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, MoreHorizontal } from "@/components/icons";
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuTrigger,
+} from "@/components/liquid-glass/glass-dropdown-menu";
 import { formatCents, getCurrencySymbol } from "@/lib/format";
 import { sharePercent } from "@/lib/visual-metrics";
 import type { Currency } from "@/types/billing";
@@ -46,70 +52,29 @@ export function CardMenuButton({
   label?: string;
   actions: CardMenuAction[];
 }) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   return (
-    <div ref={wrapRef} className="relative shrink-0">
-      <button
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((prev) => !prev);
-        }}
-        className="zentra-circle-btn zentra-circle-btn--sm"
-      >
-        <MoreHorizontal className="w-4 h-4" strokeWidth={1.7} />
-      </button>
-
-      {open && (
-        <div
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute right-0 mt-1.5 w-44 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.18)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.65)] p-1.5 z-40"
+    <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+      <GlassDropdownMenu>
+        <GlassDropdownMenuTrigger
+          aria-label={label}
+          className="!h-[34px] w-[34px] !px-0 rounded-full"
         >
+          <MoreHorizontal className="w-4 h-4" strokeWidth={1.7} />
+        </GlassDropdownMenuTrigger>
+        <GlassDropdownMenuContent align="end" className="min-w-44">
           {actions.map((action) => (
-            <button
+            <GlassDropdownMenuItem
               key={action.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                action.onClick();
-              }}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left transition-colors cursor-pointer ${
-                action.tone === "danger"
-                  ? "text-content-rose-600 hover:bg-surface-rose-50"
-                  : "text-content-neutral-800 hover:bg-surface-neutral-100"
-              }`}
+              destructive={action.tone === "danger"}
+              onSelect={action.onClick}
+              className="justify-between text-[12.5px]"
             >
               <span>{action.label}</span>
               <ArrowUpRight className="w-3.5 h-3.5 opacity-55" />
-            </button>
+            </GlassDropdownMenuItem>
           ))}
-        </div>
-      )}
+        </GlassDropdownMenuContent>
+      </GlassDropdownMenu>
     </div>
   );
 }

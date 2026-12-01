@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Workspace";
+import {
+  GlassAccordion,
+  GlassAccordionContent,
+  GlassAccordionItem,
+  GlassAccordionTrigger,
+} from "@/components/liquid-glass/glass-accordion";
 import { remainingPayout } from "@/lib/cashflow-forecast";
 import { useData, useWorkOrders } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";
@@ -204,25 +210,6 @@ export function PayoutLedger({
                 )}
               </div>
               <div className="flex gap-2">
-                {workflow && (
-                  <Button
-                    size="small"
-                    variant="secondary"
-                    disabled={busy}
-                    aria-expanded={selectedPayoutId === payout.id}
-                    onClick={() => {
-                      if (selectedPayoutId === payout.id) {
-                        setSelectedPayoutId(null);
-                      } else {
-                        setReceipts([]);
-                        setLoadingReceipts(true);
-                        setSelectedPayoutId(payout.id);
-                      }
-                    }}
-                  >
-                    Receipts
-                  </Button>
-                )}
                 {!payout.voidedAt && (
                   <Button
                     size="small"
@@ -266,63 +253,87 @@ export function PayoutLedger({
                 </Button>
               </div>
             )}
-            {workflow && selectedPayoutId === payout.id && (
-              <div className="space-y-2 pt-2 border-t border-line-neutral-200">
-                {loadingReceipts ? (
-                  <p className="text-xs">Loading receipts…</p>
-                ) : (
-                  !receipts.length && (
-                    <p className="text-xs">No receipts attached.</p>
-                  )
-                )}
-                {receipts.map((receipt) => (
-                  <div
-                    key={receipt.id}
-                    className="flex justify-between gap-2 items-center"
-                  >
-                    <span className="truncate text-xs">
-                      {receipt.originalName}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      onClick={() =>
-                        void run(async () => {
-                          await workflow.attachments.open(receipt.id);
-                        })
-                      }
-                    >
-                      View
-                    </Button>
-                  </div>
-                ))}
-                {!payout.voidedAt && (
-                  <Button
-                    size="small"
-                    variant="secondary"
-                    disabled={busy || loadingReceipts}
-                    onClick={() =>
-                      void run(async () => {
-                        const owner = {
-                          type: "payout" as const,
-                          id: payout.id,
-                        };
-                        if (
-                          await workflow.attachments.select(
-                            owner,
-                            crypto.randomUUID(),
-                          )
-                        ) {
-                          setReceipts(await workflow.attachments.list(owner));
-                          setMessage("Receipt attached.");
-                        }
-                      })
-                    }
-                  >
-                    Attach receipt
-                  </Button>
-                )}
-              </div>
+            {workflow && (
+              <GlassAccordion
+                variant="tiles"
+                value={selectedPayoutId === payout.id ? ["receipts"] : []}
+                onValueChange={(vals: string[]) => {
+                  if (vals.includes("receipts")) {
+                    setReceipts([]);
+                    setLoadingReceipts(true);
+                    setSelectedPayoutId(payout.id);
+                  } else if (selectedPayoutId === payout.id) {
+                    setSelectedPayoutId(null);
+                  }
+                }}
+              >
+                <GlassAccordionItem value="receipts">
+                  <GlassAccordionTrigger className="text-xs font-medium py-1.5">
+                    Receipts
+                  </GlassAccordionTrigger>
+                  <GlassAccordionContent>
+                    <div className="space-y-2 pt-2 border-t border-line-neutral-200">
+                      {loadingReceipts && selectedPayoutId === payout.id ? (
+                        <p className="text-xs">Loading receipts…</p>
+                      ) : (
+                        !receipts.length && (
+                          <p className="text-xs">No receipts attached.</p>
+                        )
+                      )}
+                      {selectedPayoutId === payout.id &&
+                        receipts.map((receipt) => (
+                          <div
+                            key={receipt.id}
+                            className="flex justify-between gap-2 items-center"
+                          >
+                            <span className="truncate text-xs">
+                              {receipt.originalName}
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="small"
+                              onClick={() =>
+                                void run(async () => {
+                                  await workflow.attachments.open(receipt.id);
+                                })
+                              }
+                            >
+                              View
+                            </Button>
+                          </div>
+                        ))}
+                      {!payout.voidedAt && (
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          disabled={busy || loadingReceipts}
+                          onClick={() =>
+                            void run(async () => {
+                              const owner = {
+                                type: "payout" as const,
+                                id: payout.id,
+                              };
+                              if (
+                                await workflow.attachments.select(
+                                  owner,
+                                  crypto.randomUUID(),
+                                )
+                              ) {
+                                setReceipts(
+                                  await workflow.attachments.list(owner),
+                                );
+                                setMessage("Receipt attached.");
+                              }
+                            })
+                          }
+                        >
+                          Attach receipt
+                        </Button>
+                      )}
+                    </div>
+                  </GlassAccordionContent>
+                </GlassAccordionItem>
+              </GlassAccordion>
             )}
           </div>
         ))}

@@ -1,6 +1,12 @@
 "use client";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useData } from "@/lib/data/DataProvider";
+import {
+  GlassAccordion,
+  GlassAccordionContent,
+  GlassAccordionItem,
+  GlassAccordionTrigger,
+} from "@/components/liquid-glass/glass-accordion";
 import type { TaskItem } from "@/types/tasks";
 import type { TaskHistoryEntry } from "@/types/workflow";
 
@@ -26,6 +32,21 @@ export default function TaskTiming({ task }: { task: TaskItem }) {
     <p>Elapsed: {duration(elapsed)} · In progress: {duration(active)}</p>
     <p>Started: {task.startedAt ? new Date(task.startedAt).toLocaleString() : "Not started"}</p>
     <p>Completed: {task.completedAt ? new Date(task.completedAt).toLocaleString() : "Not completed"}</p>
-    <details><summary>Status history</summary>{error && <p role="alert">{error}</p>}<ul>{history.map(entry => <li key={entry.id}>{entry.fromStatus || "Created"} → {entry.toStatus} · {new Date(entry.occurredAt).toLocaleString()}</li>)}</ul></details>
+    <GlassAccordion variant="tiles" className="pt-1">
+      <GlassAccordionItem value="status-history">
+        <GlassAccordionTrigger>Status history</GlassAccordionTrigger>
+        <GlassAccordionContent>
+          {error && <p role="alert">{error}</p>}
+          <ul className="space-y-1 text-xs">
+            {history.map((entry) => (
+              <li key={entry.id}>
+                {entry.fromStatus || "Created"} → {entry.toStatus} ·{" "}
+                {new Date(entry.occurredAt).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+        </GlassAccordionContent>
+      </GlassAccordionItem>
+    </GlassAccordion>
   </div>;
 }

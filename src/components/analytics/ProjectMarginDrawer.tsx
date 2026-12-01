@@ -25,6 +25,8 @@ import {
   type ProjectMarginSummary,
 } from "@/lib/project-margin";
 import { MotionSurface } from "@/components/ui/MotionSurface";
+import { GlassCard } from "@/components/liquid-glass";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
 import { EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import type { ClientWithStats, InvoiceWithClient } from "@/types/billing";
 
@@ -152,8 +154,14 @@ export function ProjectMarginDrawer({
       />
 
       <MotionSurface kind="panel" onDismiss={onClose} aria-label={titleText} returnFocusTo={returnFocusTo}
-        className="relative z-10 h-full w-full max-w-[600px] bg-surface border-l border-line-neutral-200 shadow-[0_2.8px_2.2px_rgba(0,0,0,0.034),0_6.7px_5.3px_rgba(0,0,0,0.048),0_12.5px_10px_rgba(0,0,0,0.06),0_22.3px_17.9px_rgba(0,0,0,0.072),0_41.8px_33.4px_rgba(0,0,0,0.086),0_100px_80px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden"
+        className="relative z-10 h-full w-full max-w-[600px] shadow-[0_2.8px_2.2px_rgba(0,0,0,0.034),0_6.7px_5.3px_rgba(0,0,0,0.048),0_12.5px_10px_rgba(0,0,0,0.06),0_22.3px_17.9px_rgba(0,0,0,0.072),0_41.8px_33.4px_rgba(0,0,0,0.086),0_100px_80px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden"
       >
+        <GlassCard
+          tint={0.78}
+          blur={10.25}
+          optics={GLASS_PANE_OPTICS}
+          className="h-full w-full rounded-none border-l border-line-neutral-200 flex flex-col overflow-hidden"
+        >
         {/* Drawer Header */}
         <div className="px-6 py-5 border-b border-line-neutral-200/80 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -534,6 +542,7 @@ export function ProjectMarginDrawer({
             )}
           </section>
         </div>
+        </GlassCard>
       </MotionSurface>
     </div>,
     document.body,

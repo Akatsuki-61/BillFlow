@@ -17,6 +17,12 @@ import {
   SegmentedControl,
   EmptyState,
 } from "@/components/ui/Workspace";
+import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassCard,
+} from "@/components/liquid-glass";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
@@ -1009,6 +1015,8 @@ export default function TasksView({
           {/* Create Event Button */}
           <Button
             variant="secondary"
+            glass="clear"
+            pull={false}
             onClick={() => {
               setCalendarTargetDate(localDateKey(new Date()));
               setCalendarTargetTaskId("");
@@ -1024,6 +1032,7 @@ export default function TasksView({
           {/* Create Task Button */}
           <Button
             variant="primary"
+            glass="tinted"
             onClick={() => openAddTaskModal("todo")}
             className="flex items-center gap-1.5"
           >
@@ -1033,41 +1042,47 @@ export default function TasksView({
         </div>
       </PageHeader>
       {isElectron && viewMode !== "calendar" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="small"
-            aria-pressed={selectingTasks}
-            onClick={() => {
-              setIsBatchInvoicingMode(false);
-              setSelectedBatchTaskIds([]);
-              setSelectingTasks((active) => !active);
-              setSelectedForDeletion([]);
-            }}
+        <GlassCard
+          tint={0.78}
+          blur={8}
+          optics={GLASS_PANE_OPTICS}
+          className="inline-flex items-center rounded-2xl px-2 py-1"
+        >
+          <GlassButtonGroup
+            aria-label="Task selection actions"
+            size="sm"
+            material="clear"
           >
-            {selectingTasks ? "Cancel selection" : "Select tasks"}
-          </Button>
-          {selectingTasks && (
-            <Button
-              variant="danger"
-              size="small"
-              disabled={!selectedForDeletion.length || saving}
-              onClick={() => void deleteSelectedTasks()}
+            <GlassButtonGroupItem
+              aria-pressed={selectingTasks}
+              onClick={() => {
+                setIsBatchInvoicingMode(false);
+                setSelectedBatchTaskIds([]);
+                setSelectingTasks((active) => !active);
+                setSelectedForDeletion([]);
+              }}
             >
-              Delete selected ({selectedForDeletion.length})
-            </Button>
-          )}
-          {taskUndoToken && (
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={saving}
-              onClick={() => void undoSelectedDeletion()}
-            >
-              Undo task deletion
-            </Button>
-          )}
-        </div>
+              {selectingTasks ? "Cancel selection" : "Select tasks"}
+            </GlassButtonGroupItem>
+            {selectingTasks && (
+              <GlassButtonGroupItem
+                className="text-content-rose-600"
+                disabled={!selectedForDeletion.length || saving}
+                onClick={() => void deleteSelectedTasks()}
+              >
+                Delete selected ({selectedForDeletion.length})
+              </GlassButtonGroupItem>
+            )}
+            {taskUndoToken && (
+              <GlassButtonGroupItem
+                disabled={saving}
+                onClick={() => void undoSelectedDeletion()}
+              >
+                Undo task deletion
+              </GlassButtonGroupItem>
+            )}
+          </GlassButtonGroup>
+        </GlassCard>
       )}
 
       {/* ==============================================================          ZENTRA 3-CARD SPRINT BENTO HEADER ROW

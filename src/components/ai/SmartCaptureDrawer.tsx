@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -9,7 +8,6 @@ import {
   Calendar,
   Check,
   ChevronDown,
-  ChevronUp,
   ClipboardList,
   Cpu,
   Download,
@@ -31,6 +29,23 @@ import {
   X,
   Zap,
 } from "@/components/icons";
+import { GlassActionButton, GlassBadge } from "@/components/liquid-glass";
+import {
+  GlassAccordion,
+  GlassAccordionContent,
+  GlassAccordionItem,
+  GlassAccordionTrigger,
+} from "@/components/liquid-glass/glass-accordion";
+import {
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuItem,
+  GlassMenuLabel,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  GlassMenuSeparator,
+  GlassMenuTrigger,
+} from "@/components/liquid-glass/glass-menu";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { useProfiles } from "@/context/ProfileContext";
 import { useToast } from "@/context/ToastContext";
@@ -58,7 +73,6 @@ export function SmartCaptureDrawer() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const engineMenuRef = useRef<HTMLDivElement>(null);
   const clientPickerRef = useRef<HTMLDivElement>(null);
   const catalogPickerRef = useRef<HTMLDivElement>(null);
 
@@ -84,7 +98,6 @@ export function SmartCaptureDrawer() {
   const { showToast } = useToast();
   const isMac = useIsMac();
 
-  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
   const [isSwitchingEngine, setIsSwitchingEngine] = useState(false);
 
   const [rawText, setRawText] = useState("");
@@ -271,20 +284,13 @@ export function SmartCaptureDrawer() {
     setWasDarkInverted(false);
   };
 
-  // Close inline popovers (engine switcher, client picker, catalog picker) on outside click
+  // Close inline popovers (client picker, catalog picker) on outside click
   useEffect(() => {
-    if (!isOpen || (!engineMenuOpen && !clientMenuOpen && !catalogPickerItemId)) {
+    if (!isOpen || (!clientMenuOpen && !catalogPickerItemId)) {
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (
-        engineMenuOpen &&
-        engineMenuRef.current &&
-        !engineMenuRef.current.contains(target)
-      ) {
-        setEngineMenuOpen(false);
-      }
       if (
         clientMenuOpen &&
         clientPickerRef.current &&
@@ -302,12 +308,11 @@ export function SmartCaptureDrawer() {
     };
     window.addEventListener("pointerdown", onPointerDown);
     return () => window.removeEventListener("pointerdown", onPointerDown);
-  }, [isOpen, engineMenuOpen, clientMenuOpen, catalogPickerItemId]);
+  }, [isOpen, clientMenuOpen, catalogPickerItemId]);
 
   const handleSelectEngine = async (tier: AiModelTier) => {
     if (!isElectron) {
       setError("Local AI engine selection requires the BillFlow desktop app.");
-      setEngineMenuOpen(false);
       return;
     }
 
@@ -324,7 +329,6 @@ export function SmartCaptureDrawer() {
         const updated = await downloadEnhancedModel();
         if (updated?.enhancedModelDownloaded) {
           showToast("Enhanced Offline AI pack downloaded and enabled.");
-          setEngineMenuOpen(false);
         }
       } catch (err) {
         setError(
@@ -339,14 +343,12 @@ export function SmartCaptureDrawer() {
     }
 
     if (tier === "ollama" && !aiStatus?.ollamaModel) {
-      setEngineMenuOpen(false);
       closeDrawer();
       router.push("/settings?tab=ai");
       return;
     }
 
     if (tier === (aiStatus?.activeTier ?? "standard")) {
-      setEngineMenuOpen(false);
       return;
     }
 
@@ -354,7 +356,6 @@ export function SmartCaptureDrawer() {
     setError(null);
     try {
       await setTier(tier);
-      setEngineMenuOpen(false);
       const label =
         tier === "enhanced"
           ? "Enhanced Offline AI"
@@ -521,8 +522,9 @@ export function SmartCaptureDrawer() {
     }
 
     if (chosenItems.length === 0) {
-      setError("Add at least one deliverable to send to the Kanban board.");
-      return;
+      const msg = "Add at least one deliverable to send to the Kanban board.";
+      setError(msg);
+      throw new Error(msg);
     }
     setIsCreatingTasks(true);
     setError(null);
@@ -584,6 +586,7 @@ export function SmartCaptureDrawer() {
           ? err.message
           : "Could not create tasks on the board.",
       );
+      throw err;
     } finally {
       setIsCreatingTasks(false);
     }
@@ -687,15 +690,13 @@ export function SmartCaptureDrawer() {
       onDropCapture={noteCaptureInteraction}
       onPasteCapture={noteCaptureInteraction}
       onCancel={(e) => {
-        if (engineMenuOpen || clientMenuOpen || catalogPickerItemId) {
+        if (clientMenuOpen || catalogPickerItemId) {
           e.preventDefault();
-          setEngineMenuOpen(false);
           setClientMenuOpen(false);
           setCatalogPickerItemId(null);
         }
       }}
       onClose={() => {
-        setEngineMenuOpen(false);
         setClientMenuOpen(false);
         setCatalogPickerItemId(null);
         if (dialogRef.current) dialogRef.current.returnValue = "";
@@ -706,9 +707,12 @@ export function SmartCaptureDrawer() {
       {/* Clean Editorial Header */}
       <header className="smart-capture-header">
           <div className="min-w-0">
-            <h1 id={titleId} className="smart-capture-title">
-              Smart Capture
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 id={titleId} className="smart-capture-title">
+                Smart Capture
+              </h1>
+              <GlassBadge>Local</GlassBadge>
+            </div>
             <p className="smart-capture-subtitle">
               Drop a screenshot or paste a client message.
             </p>
@@ -1309,17 +1313,23 @@ export function SmartCaptureDrawer() {
                 )}
               </section>
 
-              {/* Native <details> Raw OCR Viewer */}
+              {/* Liquid Glass Raw OCR Viewer */}
               {result.ocrText && (
-                <details className="group border-t border-line-neutral-200 pt-3">
-                  <summary className="flex items-center justify-between text-[12.5px] font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer list-none select-none [&::-webkit-details-marker]:hidden">
-                    <span>Raw OCR text</span>
-                    <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
-                  </summary>
-                  <pre className="mt-2.5 p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-xs text-content-neutral-600 whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {result.ocrText}
-                  </pre>
-                </details>
+                <GlassAccordion
+                  variant="tiles"
+                  className="border-t border-line-neutral-200 pt-3"
+                >
+                  <GlassAccordionItem value="ocr-raw">
+                    <GlassAccordionTrigger className="text-[12.5px] font-medium">
+                      Raw OCR text
+                    </GlassAccordionTrigger>
+                    <GlassAccordionContent>
+                      <pre className="mt-1 p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-xs text-content-neutral-600 whitespace-pre-wrap max-h-40 overflow-y-auto">
+                        {result.ocrText}
+                      </pre>
+                    </GlassAccordionContent>
+                  </GlassAccordionItem>
+                </GlassAccordion>
               )}
             </div>
           )}
@@ -1327,179 +1337,120 @@ export function SmartCaptureDrawer() {
 
         {/* Minimal Footer with In-Place AI Engine Switcher */}
         <footer className="smart-capture-footer">
-          <div ref={engineMenuRef} className="smart-capture-engine-switcher">
-            <button
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={engineMenuOpen}
-              aria-label="Switch Smart Capture AI engine"
-              disabled={isSwitchingEngine && !isDownloadingEnhanced}
-              onClick={() => setEngineMenuOpen((prev) => !prev)}
-              className="smart-capture-engine-trigger"
-            >
-              {isDownloadingEnhanced || isSwitchingEngine ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
-              ) : activeTier === "ollama" ? (
-                <Server className="w-3.5 h-3.5 text-accent shrink-0" />
-              ) : activeTier === "enhanced" ? (
-                <Cpu className="w-3.5 h-3.5 text-accent shrink-0" />
-              ) : (
-                <Zap className="w-3.5 h-3.5 text-accent shrink-0" />
-              )}
-              <span className="truncate max-w-[180px]">
-                {isDownloadingEnhanced
-                  ? `Downloading Enhanced (${downloadProgress}%)…`
-                  : activeEngineLabel}
-              </span>
-              <ChevronUp
-                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                  engineMenuOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            {engineMenuOpen && (
-              <div
-                role="listbox"
-                aria-label="Select AI engine"
-                className="smart-capture-engine-popover"
+          <div className="smart-capture-engine-switcher">
+            <GlassMenu>
+              <GlassMenuTrigger
+                aria-label="Switch Smart Capture AI engine"
+                disabled={isSwitchingEngine && !isDownloadingEnhanced}
+                className="smart-capture-engine-trigger !h-9 !px-3 !text-xs"
               >
-                <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-400">
-                  Local AI Engine
-                </div>
-
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={activeTier === "standard"}
-                  onClick={() => void handleSelectEngine("standard")}
-                  className="smart-capture-engine-option"
+                {isDownloadingEnhanced || isSwitchingEngine ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
+                ) : activeTier === "ollama" ? (
+                  <Server className="w-3.5 h-3.5 text-accent shrink-0" />
+                ) : activeTier === "enhanced" ? (
+                  <Cpu className="w-3.5 h-3.5 text-accent shrink-0" />
+                ) : (
+                  <Zap className="w-3.5 h-3.5 text-accent shrink-0" />
+                )}
+                <span className="truncate max-w-[180px]">
+                  {isDownloadingEnhanced
+                    ? `Downloading Enhanced (${downloadProgress}%)…`
+                    : activeEngineLabel}
+                </span>
+              </GlassMenuTrigger>
+              <GlassMenuContent
+                side="top"
+                align="start"
+                className="w-72 text-xs"
+              >
+                <GlassMenuLabel>Local AI Engine</GlassMenuLabel>
+                <GlassMenuRadioGroup
+                  value={activeTier}
+                  onValueChange={(tier: string) =>
+                    void handleSelectEngine(tier as AiModelTier)
+                  }
                 >
-                  <Zap className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1 text-left">
-                    <div className="text-[12.5px] font-medium text-content-neutral-900">
-                      Standard Offline AI
-                    </div>
-                    <div className="text-[11px] text-content-neutral-500">
-                      Built-in MiniLM · Instant
-                    </div>
-                  </div>
-                  {activeTier === "standard" && (
-                    <Check className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={activeTier === "enhanced"}
-                  onClick={() => void handleSelectEngine("enhanced")}
-                  className="smart-capture-engine-option"
-                >
-                  {isDownloadingEnhanced ? (
-                    <Loader2 className="w-4 h-4 text-accent animate-spin shrink-0 mt-0.5" />
-                  ) : aiStatus?.enhancedModelDownloaded ? (
-                    <Cpu className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  ) : (
-                    <Download className="w-4 h-4 text-content-neutral-500 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0 flex-1 text-left">
-                    <div className="text-[12.5px] font-medium text-content-neutral-900">
-                      Enhanced Offline AI
-                    </div>
-                    <div className="text-[11px] text-content-neutral-500">
-                      {isDownloadingEnhanced
-                        ? `Downloading pack (${downloadProgress}%)…`
-                        : aiStatus?.enhancedModelDownloaded
-                          ? "BGE-Base + DeBERTa NLI · High precision"
-                          : `Click to download (~${expectedEnhancedMb} MB) & enable`}
-                    </div>
-                    {isDownloadingEnhanced && (
-                      <div className="mt-1.5 h-1.5 w-full rounded-full bg-surface-neutral-200 overflow-hidden">
-                        <div
-                          className="h-full bg-accent rounded-full transition-[width] duration-200"
-                          style={{ width: `${Math.max(4, downloadProgress)}%` }}
-                        />
+                  <GlassMenuRadioItem value="standard">
+                    <Zap className="w-4 h-4 text-accent shrink-0" />
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-[12.5px] font-medium">
+                        Standard Offline AI
                       </div>
+                      <div className="text-[11px] opacity-60">
+                        Built-in MiniLM · Instant
+                      </div>
+                    </div>
+                  </GlassMenuRadioItem>
+                  <GlassMenuRadioItem value="enhanced">
+                    {isDownloadingEnhanced ? (
+                      <Loader2 className="w-4 h-4 text-accent animate-spin shrink-0" />
+                    ) : aiStatus?.enhancedModelDownloaded ? (
+                      <Cpu className="w-4 h-4 text-accent shrink-0" />
+                    ) : (
+                      <Download className="w-4 h-4 opacity-60 shrink-0" />
                     )}
-                  </div>
-                  {activeTier === "enhanced" && (
-                    <Check className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={activeTier === "ollama"}
-                  onClick={() => void handleSelectEngine("ollama")}
-                  className="smart-capture-engine-option"
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-[12.5px] font-medium">
+                        Enhanced Offline AI
+                      </div>
+                      <div className="text-[11px] opacity-60">
+                        {isDownloadingEnhanced
+                          ? `Downloading pack (${downloadProgress}%)…`
+                          : aiStatus?.enhancedModelDownloaded
+                            ? "BGE-Base + DeBERTa NLI · High precision"
+                            : `Click to download (~${expectedEnhancedMb} MB) & enable`}
+                      </div>
+                    </div>
+                  </GlassMenuRadioItem>
+                  <GlassMenuRadioItem value="ollama">
+                    <Server className="w-4 h-4 opacity-60 shrink-0" />
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-[12.5px] font-medium">
+                        Local Ollama
+                      </div>
+                      <div className="text-[11px] opacity-60 truncate">
+                        {aiStatus?.ollamaModel
+                          ? `${aiStatus.ollamaModel} · 127.0.0.1`
+                          : "Set up local Ollama in Settings"}
+                      </div>
+                    </div>
+                  </GlassMenuRadioItem>
+                </GlassMenuRadioGroup>
+                <GlassMenuSeparator />
+                <GlassMenuItem
+                  onSelect={() => {
+                    closeDrawer();
+                    router.push("/settings?tab=ai");
+                  }}
                 >
-                  <Server className="w-4 h-4 text-content-neutral-500 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1 text-left">
-                    <div className="text-[12.5px] font-medium text-content-neutral-900">
-                      Local Ollama
-                    </div>
-                    <div className="text-[11px] text-content-neutral-500 truncate">
-                      {aiStatus?.ollamaModel
-                        ? `${aiStatus.ollamaModel} · 127.0.0.1`
-                        : "Set up local Ollama in Settings"}
-                    </div>
-                  </div>
-                  {activeTier === "ollama" && (
-                    <Check className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  )}
-                </button>
-
-                <div className="mt-1 pt-1 border-t border-line-neutral-200">
-                  <Link
-                    href="/settings?tab=ai"
-                    onClick={() => {
-                      setEngineMenuOpen(false);
-                      closeDrawer();
-                    }}
-                    className="smart-capture-engine-settings"
-                  >
-                    <Settings className="w-3.5 h-3.5 shrink-0" />
-                    <span>Manage AI models in Settings…</span>
-                  </Link>
-                </div>
-              </div>
-            )}
+                  <Settings className="w-3.5 h-3.5 shrink-0" />
+                  <span>Manage AI models in Settings…</span>
+                </GlassMenuItem>
+              </GlassMenuContent>
+            </GlassMenu>
           </div>
 
           {result && (
-            <button
-              type="button"
+            <GlassActionButton
+              material="tinted"
+              size="sm"
+              className="bg-accent-solid text-white"
+              pendingLabel={
+                targetDestination === "tasks" ? "Adding tasks…" : "Opening…"
+              }
+              successLabel="Done"
+              resetAfter={1800}
               disabled={isCreatingTasks}
-              onClick={() => void handleDispatchAction()}
-              className="smart-capture-cta"
+              onAction={handleDispatchAction}
+              onActionError={() => {}}
             >
-              {isCreatingTasks ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Adding tasks…</span>
-                </>
-              ) : targetDestination === "quote" ? (
-                <>
-                  <span>Create proposal</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              ) : targetDestination === "tasks" ? (
-                <>
-                  <span>
-                    Add {selectedCount || 1} task
-                    {selectedCount === 1 ? "" : "s"}
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              ) : (
-                <>
-                  <span>Create invoice</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
+              {targetDestination === "quote"
+                ? "Create proposal"
+                : targetDestination === "tasks"
+                  ? `Add ${selectedCount || 1} task${selectedCount === 1 ? "" : "s"}`
+                  : "Create invoice"}
+            </GlassActionButton>
           )}
         </footer>
     </dialog>
