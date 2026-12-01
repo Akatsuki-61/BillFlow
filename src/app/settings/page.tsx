@@ -26,6 +26,7 @@ import {
 } from "@/components/liquid-glass";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { useGlassAccent } from "@/lib/liquid-glass-theme";
+import { formatDisplayVersion } from "@/lib/version";
 
 import React, {
   useState,
@@ -877,7 +878,9 @@ function SettingsContent() {
             title="Check for BillFlow updates"
           >
             <span className="settings-version-meta">
-              <strong>BillFlow v{updateStatus.currentVersion}</strong>
+              <strong>
+                BillFlow v{formatDisplayVersion(updateStatus.currentVersion)}
+              </strong>
               <small
                 className={
                   updateStatus.state === "update-available" ||

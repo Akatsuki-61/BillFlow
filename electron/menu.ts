@@ -8,6 +8,10 @@ import {
 import path from "path";
 import fs from "fs";
 import { version as packageVersion } from "../package.json";
+import {
+  formatDisplayVersion,
+  parseDevVersionParts,
+} from "../src/lib/version";
 import { isWorkspaceUnlocked } from "./workspace-session";
 
 export function getAboutIconPath(): string | undefined {
@@ -43,9 +47,11 @@ export function setupAboutPanel(): void {
   if (process.platform !== "darwin") return;
   const iconPath = getAboutIconPath();
   const currentVersion = app?.getVersion?.() ?? packageVersion;
+  const parts = parseDevVersionParts(currentVersion);
   app.setAboutPanelOptions({
     applicationName: "BillFlow",
-    applicationVersion: currentVersion,
+    applicationVersion: parts.baseVersion,
+    ...(parts.devLabel ? { version: parts.devLabel } : {}),
     copyright: "Copyright © 2026 Akatsuki-61",
     authors: ["Akatsuki-61"],
     website: "https://github.com/Akatsuki-61/BillFlow",
@@ -63,7 +69,9 @@ export function buildMenuTemplate(
   onCheckForUpdates?: () => void,
 ): MenuItemConstructorOptions[] {
   const openAbout = () => {
-    const currentVersion = app?.getVersion?.() ?? packageVersion;
+    const currentVersion = formatDisplayVersion(
+      app?.getVersion?.() ?? packageVersion,
+    );
     if (isMac) {
       setupAboutPanel();
       app?.showAboutPanel?.();
@@ -91,7 +99,9 @@ export function buildMenuTemplate(
       return;
     }
     const win = getMainWindow ? getMainWindow() : null;
-    const currentVersion = app?.getVersion?.() ?? packageVersion;
+    const currentVersion = formatDisplayVersion(
+      app?.getVersion?.() ?? packageVersion,
+    );
     const options = {
       type: "info" as const,
       title: "Check for Updates",

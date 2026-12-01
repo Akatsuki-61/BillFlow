@@ -61,6 +61,10 @@ describe("GitHub Releases App Updater", () => {
     expect(compareSemver("0.3.0", "0.3.1")).toBeLessThan(0);
     expect(compareSemver("0.4.0", "0.4.0-beta.1")).toBeGreaterThan(0);
     expect(compareSemver("0.4.0-beta.2", "0.4.0-beta.1")).toBeGreaterThan(0);
+    expect(compareSemver("0.3.1", "0.3.1 (dev 1)")).toBeGreaterThan(0);
+    expect(compareSemver("0.3.1 (dev 2)", "0.3.1 (dev 1)")).toBeGreaterThan(0);
+    expect(compareSemver("0.3.1 (dev 1)", "0.3.1-dev.1")).toBe(0);
+    expect(compareSemver("0.3.0", "0.3.1 (dev 1)")).toBeLessThan(0);
   });
 
   it("selects the right GitHub release installer asset per platform and CPU arch", () => {

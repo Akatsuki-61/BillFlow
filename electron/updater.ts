@@ -60,7 +60,7 @@ function parseSemver(raw: string): {
   patch: number;
   prerelease: string[];
 } | null {
-  const cleaned = normalizeVersion(raw);
+  const cleaned = normalizeVersion(raw).replace(/\s*\(dev\s+(\d+)\)$/i, "-dev.$1");
   const match = cleaned.match(
     /^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/,
   );

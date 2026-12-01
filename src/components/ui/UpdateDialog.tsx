@@ -17,6 +17,7 @@ import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";
 import { GlassActionButton, GlassBadge } from "@/components/liquid-glass";
 import { useAppUpdates } from "@/context/UpdateContext";
+import { formatDisplayVersion } from "@/lib/version";
 import { useIsMac } from "@/lib/platform-shortcuts";
 
 function formatSize(bytes: number): string {
@@ -61,14 +62,19 @@ export function UpdateDialog() {
                 ? "Update Check Failed"
                 : "Software Update";
 
+  const displayCurrent = formatDisplayVersion(status.currentVersion);
+  const displayLatest = status.latestVersion
+    ? formatDisplayVersion(status.latestVersion)
+    : "";
+
   const subtitle =
     isAvailable && status.latestVersion
-      ? `BillFlow v${status.latestVersion} is ready to download (currently v${status.currentVersion}).`
+      ? `BillFlow v${displayLatest} is ready to download (currently v${displayCurrent}).`
       : isDownloading && status.latestVersion
-        ? `Downloading BillFlow v${status.latestVersion} from GitHub Releases.`
+        ? `Downloading BillFlow v${displayLatest} from GitHub Releases.`
         : isDownloaded && status.latestVersion
-          ? `BillFlow v${status.latestVersion} has been verified and is ready to install.`
-          : `Installed version: BillFlow v${status.currentVersion}`;
+          ? `BillFlow v${displayLatest} has been verified and is ready to install.`
+          : `Installed version: BillFlow v${displayCurrent}`;
 
   const iconToneClass =
     isUpToDate || isDownloaded
@@ -130,7 +136,7 @@ export function UpdateDialog() {
                 <div className="pt-2.5 border-t border-line-neutral-200/70 flex items-center justify-between gap-3 text-xs text-content-neutral-500">
                   <span>Current version</span>
                   <span className="font-mono font-medium text-content-neutral-800 tabular-nums">
-                    v{status.currentVersion}
+                    v{displayCurrent}
                   </span>
                 </div>
               </div>
@@ -141,7 +147,7 @@ export function UpdateDialog() {
               <div className="space-y-3.5">
                 <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-content-neutral-900 tabular-nums">
-                    v{status.currentVersion} → v{status.latestVersion}
+                    v{displayCurrent} → v{displayLatest}
                   </span>
                   {status.asset && status.asset.sizeBytes > 0 && (
                     <span className="text-content-neutral-500 tabular-nums">
@@ -201,7 +207,7 @@ export function UpdateDialog() {
               <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-4 space-y-1.5 text-[13px] text-content-neutral-800 leading-relaxed">
                 <p className="font-medium text-content-neutral-950">
                   {status.message ||
-                    `BillFlow v${status.latestVersion} is ready to install.`}
+                    `BillFlow v${displayLatest} is ready to install.`}
                 </p>
                 <p className="text-xs text-content-neutral-600">
                   {isMac
