@@ -198,16 +198,17 @@ describe("Close confirmation controller", () => {
     expect(preventDefaultCalls).toBe(1);
   });
 
-  it("resets pending state on navigation, crash, and closed", () => {
+  it("resets pending state on full-document navigation, crash, and closed", () => {
     const controller = makeController();
     controller.handleCloseConfirmReady(true);
 
-    // 1. Navigation
+    // 1. Full-document navigation (e.g. reload)
     controller.handleWindowClose(mockEvent);
     expect(controller.getState().closeConfirmPending).toBe(true);
-    controller.resetOnNavigation({ isMainFrame: true });
+    controller.resetOnNavigation({ isMainFrame: true, isSameDocument: false });
     expect(controller.getState().closeConfirmPending).toBe(false);
     expect(controller.getState().closeConfirmReady).toBe(false);
+    expect(controller.getState().hasFallbackTimer).toBe(false);
 
     // 2. Renderer gone (crash)
     controller.handleCloseConfirmReady(true);
@@ -226,7 +227,56 @@ describe("Close confirmation controller", () => {
     expect(controller.getState().closeConfirmReady).toBe(false);
   });
 
-  it("quits automatically if the renderer fails to respond before fallback timeout", async () => {
+  it("preserves closeConfirmReady and dialog prompt across same-document SPA navigations", () => {
+    const controller = makeController();
+    controller.handleCloseConfirmReady(true);
+
+    // Next.js App Router client-side route transition (history.pushState)
+    controller.resetOnNavigation({ isMainFrame: true, isSameDocument: true });
+    expect(controller.getState().closeConfirmReady).toBe(true);
+
+    // Closing after switching tabs must still prompt instead of bypassing
+    controller.handleWindowClose(mockEvent);
+    expect(preventDefaultCalls).toBe(1);
+    expect(controller.getState().closeConfirmPending).toBe(true);
+
+    // Same-document navigation while dialog is open must not drop pending state
+    controller.resetOnNavigation({ isMainFrame: true, isSameDocument: true });
+    expect(controller.getState().closeConfirmPending).toBe(true);
+    expect(controller.getState().closeConfirmReady).toBe(true);
+  });
+
+  it("cancels fallback timeout once renderer acknowledges opening the dialog", () => {
+    vi.useFakeTimers();
+    try {
+      const controller = makeController({ fallbackTimeoutMs: 200 });
+      controller.handleCloseConfirmReady(true);
+
+      controller.handleWindowClose(mockEvent);
+      expect(controller.getState().closeConfirmPending).toBe(true);
+      expect(controller.getState().hasFallbackTimer).toBe(true);
+
+      // Renderer received window:confirm-close and opened the modal
+      controller.handleCloseConfirmAck();
+      expect(controller.getState().hasFallbackTimer).toBe(false);
+      expect(controller.getState().closeConfirmPending).toBe(true);
+
+      // User takes 10 seconds to read the dialog — app must NOT auto-quit
+      vi.advanceTimersByTime(10_000);
+      expect(quitAppCalls).toBe(0);
+      expect(controller.getState().allowQuitWithoutPrompt).toBe(false);
+      expect(controller.getState().closeConfirmPending).toBe(true);
+
+      // User then clicks Stay
+      controller.handleCloseResponse(false);
+      expect(quitAppCalls).toBe(0);
+      expect(controller.getState().closeConfirmPending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("quits automatically if the renderer fails to acknowledge before fallback timeout", async () => {
     vi.useFakeTimers();
     try {
       const controller = makeController({ fallbackTimeoutMs: 200 });

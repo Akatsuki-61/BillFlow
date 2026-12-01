@@ -645,7 +645,10 @@ if (process.isMainFrame && trustedDocument)
     },
     window: {
       onConfirmClose: (callback: () => void) => {
-        const listener = () => callback();
+        const listener = () => {
+          callback();
+          ipcRenderer.send("window:close-confirm-ack");
+        };
         ipcRenderer.on("window:confirm-close", listener);
         ipcRenderer.send("window:close-confirm-ready", true);
         return () => {

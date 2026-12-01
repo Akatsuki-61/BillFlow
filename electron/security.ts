@@ -19,6 +19,7 @@ const bootstrapChannels = new Set([
   "theme:set",
   "window:close-response",
   "window:close-confirm-ready",
+  "window:close-confirm-ack",
 ]);
 
 const allowedMailtoParams = new Set(["subject", "body", "cc", "bcc"]);
