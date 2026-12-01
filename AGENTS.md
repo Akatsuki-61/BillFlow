@@ -148,7 +148,11 @@ BillFlow is built around interconnected workflows rather than isolated screens. 
    - Always run `npm test` before pushing changes. All test suites must pass 100%.
    - Run `npx tsc --noEmit` and resolve all TypeScript compiler diagnostics.
    - Use conventional commit messages (`feat:`, `fix:`, `docs:`, `test:`, `merge:`).
-6. **Preserve the UI Rework Branch:**
-   - `UI-Rework` is frozen. Do not push commits to `refs/heads/UI-Rework`, merge changes into it, rebase it, reset it, delete it, or move its local or remote branch reference unless the user explicitly requests a change to that branch.
-   - Requests to synchronize all branches with `main` always exclude `UI-Rework`. Use explicit branch names and destination refspecs; never use `git push --all`, `git push --mirror`, or wildcard pushes for synchronization.
-   - Record the local and remote `UI-Rework` commit IDs before branch synchronization and verify that both remain unchanged afterward.
+6. **UI-Rework Branch Workflow & Main Synchronization:**
+   - `UI-Rework` is the active development branch for UI rework (visual design, glass surfaces, interactive controls, and motion/animation upgrades).
+   - **Strict one-way isolation (`UI-Rework` → `main` blocked):** Never merge, cherry-pick, rebase, or push commits from `UI-Rework` into `main` (or into member branches such as `Binuka`, `Lahiru`, `Nipun`, or `Sandika`) unless the user explicitly instructs to integrate `UI-Rework` into `main`.
+   - **Member branch synchronization:** General requests to synchronize member branches with `main` still exclude `UI-Rework`. Always use explicit branch names and destination refspecs; never use `git push --all`, `git push --mirror`, or wildcard pushes.
+   - **Pulling `main` into `UI-Rework` (preserve UI changes):** Because `main` continues receiving separate feature, workflow, IPC, database, and bug-fix updates while UI rework progresses on `UI-Rework`, whenever the user asks to pull or sync from `main` into `UI-Rework`:
+     1. Check out `UI-Rework` and integrate `main` via `git merge main` (or `git merge --ff-only main` if `UI-Rework` has no divergent commits). Never run `git reset --hard main` or discard `UI-Rework` commits.
+     2. Preserve all UI rework changes made on `UI-Rework` (styling, layout, glass components, animations, and motion behavior). If merge conflicts arise in files modified on both branches, keep `UI-Rework`'s UI/motion structure while carefully porting `main`'s functional, state, IPC, data-loop, and accessibility updates into it.
+     3. Verify the synced `UI-Rework` branch with `npx tsc --noEmit` and `npm test` before committing or pushing.
