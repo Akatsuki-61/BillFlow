@@ -23,11 +23,12 @@ import {
 } from "./entity-parser";
 import { detectCaptureIntentHeuristically } from "./document-parsers";
 import { resolveCatalogPrice } from "./semantic-standard";
-import { loadTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers-loader";
+import { withLocalTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers-loader";
+
+import { createEnhancedLifetime } from "./enhanced-lifetime";
 
 export { extractJsonObjectFromReply } from "./ollama";
 
-const IDLE_DISPOSE_MS = 5 * 60 * 1000;
 const BGE_QUERY_PREFIX =
   "Represent this sentence for searching relevant passages: ";
 const ENHANCED_BGE_THRESHOLD = 0.56;
@@ -70,22 +71,31 @@ let nliPipelinePromise: Promise<ZeroShotClassificationPipeline> | null = null;
 let bgeExpensePrototypesPromise: Promise<
   Array<{ category: AiExpenseCategory; vector: Float32Array }>
 > | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+const lifetime = createEnhancedLifetime(disposePipelines);
 
-function scheduleIdleDispose() {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    void disposeEnhancedEngine();
-  }, IDLE_DISPOSE_MS);
-  idleTimer.unref?.();
+export const runWithEnhancedEngine = lifetime.run;
+export const disposeEnhancedEngine = lifetime.disposeWhenFree;
+
+export function hasEnhancedSessions() {
+  return Boolean(bgePipelinePromise && nliPipelinePromise);
 }
 
-export async function disposeEnhancedEngine(): Promise<void> {
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
+export function updateEnhancedCaptureActivity(
+  event: "open" | "interact" | "close-empty" | "close-draft",
+) {
+  if (event === "open") {
+    return lifetime.run(async () => {
+      // Wait for both loads to settle before releasing the lease, even when one fails.
+      const results = await Promise.allSettled([getBgePipeline(), getNliPipeline()]);
+      const error = results.find((result) => result.status === "rejected");
+      if (error) throw error.reason;
+    });
   }
+  if (event === "interact") lifetime.touch();
+  else lifetime.close(event === "close-draft");
+}
+
+async function disposePipelines(): Promise<void> {
   const pendingBge = bgePipelinePromise;
   const pendingNli = nliPipelinePromise;
   bgePipelinePromise = null;
@@ -110,27 +120,22 @@ export async function disposeEnhancedEngine(): Promise<void> {
   ]);
 }
 
-/** Backwards-compatible alias for disposal calls. */
-export const disposeEnhancedLlm = disposeEnhancedEngine;
-
 async function getBgePipeline(): Promise<FeatureExtractionPipeline> {
   if (!isEnhancedModelDownloaded()) {
     throw new Error("Enhanced Offline AI pack is not downloaded.");
   }
   if (!bgePipelinePromise) {
-    bgePipelinePromise = (async () => {
-      const { pipeline } = await loadTransformers(getUserModelsDir());
-      return pipeline("feature-extraction", ENHANCED_EMBEDDING_MODEL_ID, {
+    bgePipelinePromise = withLocalTransformers(getUserModelsDir(), ({ pipeline }) =>
+      pipeline("feature-extraction", ENHANCED_EMBEDDING_MODEL_ID, {
         local_files_only: true,
         dtype: "int8",
         session_options: SAFE_ONNX_SESSION_OPTIONS,
-      });
-    })().catch((err) => {
+      }),
+    ).catch((err) => {
       bgePipelinePromise = null;
       throw err;
     });
   }
-  scheduleIdleDispose();
   return bgePipelinePromise;
 }
 
@@ -139,19 +144,17 @@ async function getNliPipeline(): Promise<ZeroShotClassificationPipeline> {
     throw new Error("Enhanced Offline AI pack is not downloaded.");
   }
   if (!nliPipelinePromise) {
-    nliPipelinePromise = (async () => {
-      const { pipeline } = await loadTransformers(getUserModelsDir());
-      return pipeline("zero-shot-classification", ENHANCED_NLI_MODEL_ID, {
+    nliPipelinePromise = withLocalTransformers(getUserModelsDir(), ({ pipeline }) =>
+      pipeline("zero-shot-classification", ENHANCED_NLI_MODEL_ID, {
         local_files_only: true,
         dtype: "int8",
         session_options: SAFE_ONNX_SESSION_OPTIONS,
-      });
-    })().catch((err) => {
+      }),
+    ).catch((err) => {
       nliPipelinePromise = null;
       throw err;
     });
   }
-  scheduleIdleDispose();
   return nliPipelinePromise;
 }
 
@@ -370,7 +373,6 @@ export async function enrichDeliverablesWithEnhancedModel(
     }
   }
 
-  scheduleIdleDispose();
   const deduped = deduplicateDeliverables(results.length > 0 ? results : items);
   return { items: deduped, usedEnhancedModel: true };
 }
@@ -402,7 +404,6 @@ export async function classifyCaptureIntentWithEnhancedModel(
     hypothesis_template: "In this message, the client is {}.",
   });
 
-  scheduleIdleDispose();
   const topLabel = nli.labels[0];
   const topScore = nli.scores[0] ?? 0;
   const secondScore = nli.scores[1] ?? 0;
@@ -506,7 +507,6 @@ export async function classifyExpenseCategoryWithEnhancedModel(input: {
     }
   }
 
-  scheduleIdleDispose();
   if (bestCombined >= 0.36) {
     return {
       category: bestCategory,

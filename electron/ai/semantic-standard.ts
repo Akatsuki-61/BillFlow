@@ -12,7 +12,7 @@ import {
   isStandardModelReady,
   STANDARD_MODEL_ID,
 } from "./config";
-import { loadTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers-loader";
+import { withLocalTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers-loader";
 import {
   applyMatchedCatalogToDeliverable,
   deduplicateDeliverables,
@@ -100,15 +100,13 @@ export async function disposeStandardModel(): Promise<void> {
 
 async function getEmbeddingPipeline(): Promise<FeatureExtractionPipeline> {
   if (!extractorPromise) {
-    extractorPromise = (async () => {
-      const { pipeline } = await loadTransformers(getBundledModelsDir());
-      const extractor = await pipeline("feature-extraction", STANDARD_MODEL_ID, {
+    extractorPromise = withLocalTransformers(getBundledModelsDir(), ({ pipeline }) =>
+      pipeline("feature-extraction", STANDARD_MODEL_ID, {
         local_files_only: true,
         dtype: "q8",
         session_options: SAFE_ONNX_SESSION_OPTIONS,
-      });
-      return extractor;
-    })().catch((err) => {
+      }),
+    ).catch((err) => {
       extractorPromise = null;
       throw err;
     });

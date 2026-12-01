@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -39,6 +39,7 @@ import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { localDateKey } from "@/lib/visual-metrics";
 import type {
+  AiCaptureActivity,
   AiCaptureIntent,
   AiExtractedDeliverable,
   AiExtractedInvoiceDraft,
@@ -46,6 +47,10 @@ import type {
 } from "@/types/ai";
 import type { CatalogItem, ClientWithStats } from "@/types/billing";
 import "./smart-capture.css";
+
+function sendCaptureActivity(event: AiCaptureActivity) {
+    void window.billflow?.ai?.captureActivity?.(event).catch(() => {});
+}
 
 export function SmartCaptureDrawer() {
   const router = useRouter();
@@ -108,6 +113,32 @@ export function SmartCaptureDrawer() {
   const [isCreatingTasks, setIsCreatingTasks] = useState(false);
 
   const activeClients = clients.filter((c) => !c.archivedAt);
+
+  const captureWasOpen = useRef(false);
+  const lastInteraction = useRef(0);
+  const hasDraft = Boolean(rawText.trim() || imageFile || imageOcrDataUrl || result || isAnalyzing || isCreatingTasks);
+  const sendCaptureClose = useEffectEvent(() => {
+    sendCaptureActivity(hasDraft ? "close-draft" : "close-empty");
+  });
+  useEffect(() => {
+    if (captureWasOpen.current && !isOpen) sendCaptureClose();
+    captureWasOpen.current = isOpen;
+  }, [isOpen]);
+  useEffect(() => {
+    if (isOpen && aiStatus?.activeTier === "enhanced") {
+      lastInteraction.current = Date.now();
+      sendCaptureActivity("open");
+    }
+  }, [isOpen, aiStatus?.activeTier]);
+
+  const noteCaptureInteraction = () => {
+    if (!isOpen || aiStatus?.activeTier !== "enhanced") return;
+    const now = Date.now();
+    if (now - lastInteraction.current < 1000) return;
+    lastInteraction.current = now;
+    sendCaptureActivity("interact");
+  };
+
 
   // Sync native <dialog> showModal() / close() with React state
   useEffect(() => {
@@ -478,11 +509,13 @@ export function SmartCaptureDrawer() {
     };
 
     if (targetDestination === "invoice") {
+      handleClear();
       handoffToInvoice(curatedDraft);
       return;
     }
 
     if (targetDestination === "quote") {
+      handleClear();
       handoffToQuote(curatedDraft);
       return;
     }
@@ -542,6 +575,7 @@ export function SmartCaptureDrawer() {
       showToast(
         `Added ${chosenItems.length} task${chosenItems.length === 1 ? "" : "s"} to your Kanban board.`,
       );
+      handleClear();
       closeDrawer();
       router.push("/tasks");
     } catch (err) {
@@ -646,6 +680,12 @@ export function SmartCaptureDrawer() {
       ref={dialogRef}
       aria-labelledby={titleId}
       className="smart-capture-sheet app-no-drag"
+      onKeyDownCapture={noteCaptureInteraction}
+      onPointerDownCapture={noteCaptureInteraction}
+      onInputCapture={noteCaptureInteraction}
+      onScrollCapture={noteCaptureInteraction}
+      onDropCapture={noteCaptureInteraction}
+      onPasteCapture={noteCaptureInteraction}
       onCancel={(e) => {
         if (engineMenuOpen || clientMenuOpen || catalogPickerItemId) {
           e.preventDefault();

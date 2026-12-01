@@ -21,7 +21,7 @@ let cachedModule: Promise<TransformersModule> | null = null;
  * and ESM (Vitest), configuring strictly local-only execution so inference never makes
  * unexpected network requests.
  */
-export async function loadTransformers(
+async function loadTransformers(
   localModelRoot: string,
 ): Promise<TransformersModule> {
   if (!cachedModule) {
@@ -37,4 +37,18 @@ export async function loadTransformers(
     ? normalizedRoot
     : `${normalizedRoot}${path.sep}`;
   return mod;
+}
+
+
+// Transformers.js keeps its model root in shared module state. A receipt scan
+// and a Smart Capture warm-up must not change it during each other's load.
+let nextLoad: Promise<unknown> = Promise.resolve();
+
+export function withLocalTransformers<T>(
+  root: string,
+  work: (module: TransformersModule) => Promise<T>,
+): Promise<T> {
+  const loading = nextLoad.catch(() => {}).then(async () => work(await loadTransformers(root)));
+  nextLoad = loading;
+  return loading;
 }

@@ -21,7 +21,8 @@ import {
 import { captureWorkspace, isWorkspaceUnlocked, lockProfileSession } from "./workspace-session";
 import {
   createCloseConfirmController,
-  CLOSE_CONFIRM_CHANNELS,
+  readQuitPreferences,
+  saveQuitPreference,
 } from "./close-confirm";
 import {
   cachedDocumentCsp,
@@ -143,16 +144,34 @@ let maintenanceInFlight = false;
 let startupRecoveryActive = false;
 let applicationResetQueued = false;
 const rendererCrashTimestamps: number[] = [];
-let closeConfirmController: ReturnType<
-  typeof createCloseConfirmController
-> | null = null;
+const quitPreferencesPath = () => path.join(app.getPath("userData"), "quit-preferences.json");
+const closeConfirmController = createCloseConfirmController({
+  platform: process.platform,
+  isAutomated: () => Boolean(testProfile) && process.env.BILLFLOW_VERIFY_HIDDEN === "1",
+  isSuppressed: (source) => readQuitPreferences(quitPreferencesPath())[source] === true,
+  remember: (source) => saveQuitPreference(quitPreferencesPath(), source),
+  quitApp: () => app.quit(),
+  confirm: async () => {
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      title: "Quit BillFlow?",
+      message: "Are you sure you want to quit BillFlow?",
+      buttons: ["Yes", "No"],
+      defaultId: 1,
+      cancelId: 1,
+      checkboxLabel: "Don’t ask again for this way of quitting",
+      noLink: true,
+    };
+    const window = mainWindow;
+    const answer = window && !window.isDestroyed() && window.isVisible()
+      ? await dialog.showMessageBox(window, options)
+      : await dialog.showMessageBox(options);
+    return { confirmed: answer.response === 0, remember: answer.checkboxChecked };
+  },
+});
 
 function quitWithoutPrompt() {
-  if (closeConfirmController) {
-    closeConfirmController.quitWithoutPrompt();
-  } else {
-    app.quit();
-  }
+  closeConfirmController.quitWithoutPrompt();
 }
 
 function appIconPath() {
@@ -406,18 +425,10 @@ function createWindow() {
   mainWindow.on("maximize", scheduleSaveWindowState);
   mainWindow.on("unmaximize", scheduleSaveWindowState);
 
-  closeConfirmController = createCloseConfirmController({
-    getMainWindow: () => mainWindow,
-    isWorkspaceUnlocked,
-    saveWindowState: saveCurrentWindowState,
-    quitApp: () => app.quit(),
-  });
-
   mainWindow.on("close", (event) => {
-    closeConfirmController?.handleWindowClose(event);
+    saveCurrentWindowState();
+    closeConfirmController.handleWindowClose(event);
   });
-
-
 
   mainWindow.once("ready-to-show", () => {
     if (
@@ -463,15 +474,11 @@ function createWindow() {
     )
       event.preventDefault();
   });
-  mainWindow.webContents.on("did-start-navigation", (event) => {
-    closeConfirmController?.resetOnNavigation(event);
-  });
   const startUrl =
     isDev && !process.env.TEST_PROD_BUILD
       ? devUrl
       : "app://billflow/index.html";
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
-    closeConfirmController?.resetOnRendererGone();
     lockProfileSession();
     if (details.reason === "clean-exit") return;
     const now = Date.now();
@@ -510,7 +517,6 @@ function createWindow() {
   }
 
   mainWindow.on("closed", () => {
-    closeConfirmController?.resetOnWindowClosed();
     lockProfileSession();
     configureIpcSecurity(null, null, () => false);
     mainWindow = null;
@@ -616,22 +622,6 @@ if (gotSingleInstanceLock) {
       registerCalendarHandlers(broadcastDataChanged);
       registerAiHandlers(() => mainWindow);
       registerUpdateHandlers(() => mainWindow, quitWithoutPrompt);
-      ipcMain.on(
-        CLOSE_CONFIRM_CHANNELS.closeResponse,
-        (_event, confirmed: unknown) => {
-          closeConfirmController?.handleCloseResponse(confirmed);
-        },
-      );
-      ipcMain.on(
-        CLOSE_CONFIRM_CHANNELS.closeConfirmReady,
-        (_event, ready: unknown) => {
-          closeConfirmController?.handleCloseConfirmReady(ready);
-        },
-      );
-      ipcMain.on(CLOSE_CONFIRM_CHANNELS.closeConfirmAck, () => {
-        closeConfirmController?.handleCloseConfirmAck();
-      });
-
       // Register production static file protocol
       const outDir = app.isPackaged
         ? path.join(app.getAppPath(), "out")
@@ -706,8 +696,12 @@ if (gotSingleInstanceLock) {
       quitWithoutPrompt();
     });
 
+  app.on("before-quit", (event) => {
+    if (app.isReady() && !startupRecoveryActive) closeConfirmController.handleBeforeQuit(event);
+  });
+
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin" && !startupRecoveryActive) app.quit();
+    if (process.platform !== "darwin" && !startupRecoveryActive) quitWithoutPrompt();
   });
 
   app.on("will-quit", () => {

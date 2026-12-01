@@ -23,7 +23,6 @@ import { AiCaptureProvider } from "@/context/AiCaptureContext";
 import { UpdateProvider } from "@/context/UpdateContext";
 import { SmartCaptureDrawer } from "@/components/ai/SmartCaptureDrawer";
 import { UpdateDialog } from "@/components/ui/UpdateDialog";
-import { ExitConfirmDialog } from "@/components/ui/ExitConfirmDialog";
 
 import { WorkspaceTour } from "@/components/onboarding/WorkspaceTour";
 import { KeyboardShortcutsModal } from "@/components/onboarding/KeyboardShortcutsModal";
@@ -89,7 +88,6 @@ export default function RootLayout({
                     </UpdateProvider>
                   </ProfileWorkspace>
                   <ProfileGateHost />
-                  <ExitConfirmDialog />
                 </ProfileProvider>
               </ReportingProvider>
             </DataProvider>

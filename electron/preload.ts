@@ -557,6 +557,8 @@ if (process.isMainFrame && trustedDocument)
     },
     ai: {
       status: (): Promise<AiStatus> => invoke("ai:status"),
+      captureActivity: (event: import("../src/types/ai").AiCaptureActivity): Promise<void> =>
+        invoke("ai:captureActivity", event),
       setTier: (tier: AiModelTier): Promise<AiStatus> =>
         invoke("ai:setTier", tier),
       checkOllama: (baseUrl?: string): Promise<AiOllamaCheckResult> =>
@@ -647,25 +649,5 @@ if (process.isMainFrame && trustedDocument)
       return () => {
         ipcRenderer.removeListener("navigate-to", handler);
       };
-    },
-    window: {
-      onConfirmClose: (callback: () => void) => {
-        const listener = () => {
-          callback();
-          ipcRenderer.send("window:close-confirm-ack");
-        };
-        ipcRenderer.on("window:confirm-close", listener);
-        ipcRenderer.send("window:close-confirm-ready", true);
-        return () => {
-          ipcRenderer.removeListener("window:confirm-close", listener);
-          ipcRenderer.send("window:close-confirm-ready", false);
-        };
-      },
-      closeResponse: (confirmed: boolean): void => {
-        ipcRenderer.send("window:close-response", confirmed);
-      },
-      setCloseConfirmReady: (ready: boolean): void => {
-        ipcRenderer.send("window:close-confirm-ready", ready);
-      },
     },
   });

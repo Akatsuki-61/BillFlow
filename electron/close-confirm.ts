@@ -1,187 +1,82 @@
-export interface CloseConfirmWebContents {
-  isLoading: () => boolean;
-  isCrashed: () => boolean;
-  send: (channel: string, ...args: unknown[]) => void;
+import fs from "node:fs";
+import { atomicWrite } from "./atomic-write";
+
+export type QuitSource = "window-close" | "quit-command";
+
+type QuitPreferences = Partial<Record<QuitSource, boolean>>;
+
+export function readQuitPreferences(file: string): QuitPreferences {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    return {
+      "window-close": raw?.["window-close"] === true,
+      "quit-command": raw?.["quit-command"] === true,
+    };
+  } catch {
+    return {};
+  }
 }
 
-export interface CloseConfirmWindow {
-  isDestroyed: () => boolean;
-  isMinimized: () => boolean;
-  restore: () => void;
-  show: () => void;
-  focus: () => void;
-  webContents: CloseConfirmWebContents;
+export function saveQuitPreference(file: string, source: QuitSource) {
+  atomicWrite(file, JSON.stringify({ ...readQuitPreferences(file), [source]: true }));
 }
 
-export interface CloseConfirmEvent {
+interface CloseEvent {
   preventDefault: () => void;
 }
 
-export interface CloseConfirmNavigationEvent {
-  isMainFrame: boolean;
-  isSameDocument?: boolean;
-}
-
-export interface CloseConfirmControllerDeps {
-  getMainWindow: () => CloseConfirmWindow | null;
-  isWorkspaceUnlocked: () => boolean;
-  isAutomatedTestMode?: () => boolean;
-  saveWindowState: () => void;
+export function createCloseConfirmController(deps: {
+  platform: NodeJS.Platform;
+  isAutomated: () => boolean;
+  isSuppressed: (source: QuitSource) => boolean;
+  remember: (source: QuitSource) => void;
+  confirm: () => Promise<{ confirmed: boolean; remember: boolean }>;
   quitApp: () => void;
-  fallbackTimeoutMs?: number;
-}
-
-export const CLOSE_CONFIRM_CHANNELS = {
-  confirmClose: "window:confirm-close",
-  closeResponse: "window:close-response",
-  closeConfirmReady: "window:close-confirm-ready",
-  closeConfirmAck: "window:close-confirm-ack",
-} as const;
-
-export function isAutomatedTestEnv(): boolean {
-  return (
-    Boolean(process.env.BILLFLOW_USER_DATA) &&
-    process.env.BILLFLOW_VERIFY_HIDDEN === "1"
-  );
-}
-
-export function createCloseConfirmController(deps: CloseConfirmControllerDeps) {
-  let allowQuitWithoutPrompt = false;
-  let closeConfirmPending = false;
-  let closeConfirmReady = false;
-  let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const isAutomated = deps.isAutomatedTestMode ?? isAutomatedTestEnv;
-  const fallbackMs = deps.fallbackTimeoutMs ?? 2000;
-
-  const clearFallbackTimer = () => {
-    if (fallbackTimer) {
-      clearTimeout(fallbackTimer);
-      fallbackTimer = null;
-    }
-  };
+}) {
+  let quitting = false;
+  let pending = false;
 
   const quitWithoutPrompt = () => {
-    allowQuitWithoutPrompt = true;
-    closeConfirmPending = false;
-    clearFallbackTimer();
+    if (quitting) return;
+    quitting = true;
     deps.quitApp();
   };
 
-  const shouldBypassPrompt = (win: CloseConfirmWindow | null): boolean => {
-    if (allowQuitWithoutPrompt || isAutomated()) return true;
-    if (!win || win.isDestroyed()) return true;
-    if (
-      !deps.isWorkspaceUnlocked() ||
-      win.webContents.isLoading() ||
-      win.webContents.isCrashed() ||
-      !closeConfirmReady
-    ) {
-      return true;
-    }
-    return false;
-  };
-
-  const handleWindowClose = (event: CloseConfirmEvent) => {
-    const win = deps.getMainWindow();
-    if (shouldBypassPrompt(win)) {
-      deps.saveWindowState();
+  async function request(source: QuitSource) {
+    if (pending || quitting) return;
+    if (deps.isAutomated() || deps.isSuppressed(source)) {
+      quitWithoutPrompt();
       return;
     }
 
-    event.preventDefault();
-
-    if (win!.isMinimized()) {
-      win!.restore();
-    }
-    win!.show();
-    win!.focus();
-
-    if (closeConfirmPending) return;
-    closeConfirmPending = true;
-
-    clearFallbackTimer();
-    fallbackTimer = setTimeout(() => {
-      fallbackTimer = null;
-      if (!closeConfirmPending) return;
-      closeConfirmPending = false;
-      closeConfirmReady = false;
-      deps.saveWindowState();
+    pending = true;
+    try {
+      const result = await deps.confirm();
+      if (!result.confirmed || quitting) return;
+      if (result.remember) {
+        try { deps.remember(source); } catch (error) {
+          console.warn("Could not save quit confirmation preference:", error);
+        }
+      }
       quitWithoutPrompt();
-    }, fallbackMs);
-
-    win!.webContents.send(CLOSE_CONFIRM_CHANNELS.confirmClose);
-  };
-
-  const handleCloseConfirmReady = (ready: unknown) => {
-    if (typeof ready === "boolean") {
-      closeConfirmReady = ready;
+    } catch (error) {
+      console.warn("Could not show quit confirmation:", error);
+    } finally {
+      pending = false;
     }
-  };
-
-  const handleCloseConfirmAck = () => {
-    if (!closeConfirmPending) return;
-    clearFallbackTimer();
-  };
-
-  const handleCloseResponse = (confirmed: unknown) => {
-    if (typeof confirmed !== "boolean") return;
-    if (!closeConfirmPending) return;
-    closeConfirmPending = false;
-    clearFallbackTimer();
-    if (confirmed) {
-      deps.saveWindowState();
-      quitWithoutPrompt();
-    }
-  };
-
-  const resetOnNavigation = (event: CloseConfirmNavigationEvent) => {
-    if (event.isMainFrame && !event.isSameDocument) {
-      closeConfirmPending = false;
-      closeConfirmReady = false;
-      clearFallbackTimer();
-    }
-  };
-
-  const resetOnRendererGone = () => {
-    closeConfirmPending = false;
-    closeConfirmReady = false;
-    clearFallbackTimer();
-  };
-
-  const resetOnWindowClosed = () => {
-    closeConfirmPending = false;
-    closeConfirmReady = false;
-    clearFallbackTimer();
-  };
-
-  const resetOnWindowCreated = () => {
-    allowQuitWithoutPrompt = false;
-    closeConfirmPending = false;
-    closeConfirmReady = false;
-    clearFallbackTimer();
-  };
+  }
 
   return {
-    handleWindowClose,
-    handleCloseConfirmReady,
-    handleCloseConfirmAck,
-    handleCloseResponse,
-    resetOnNavigation,
-    resetOnRendererGone,
-    resetOnWindowClosed,
-    resetOnWindowCreated,
     quitWithoutPrompt,
-    shouldBypassPrompt,
-    getState: () => ({
-      allowQuitWithoutPrompt,
-      closeConfirmPending,
-      closeConfirmReady,
-      hasFallbackTimer: fallbackTimer !== null,
-    }),
+    handleWindowClose(event: CloseEvent) {
+      if (quitting || deps.platform !== "win32" || deps.isAutomated()) return;
+      event.preventDefault();
+      void request("window-close");
+    },
+    handleBeforeQuit(event: CloseEvent) {
+      if (quitting || deps.isAutomated()) return;
+      event.preventDefault();
+      void request("quit-command");
+    },
   };
 }
-
-export type CloseConfirmController = ReturnType<
-  typeof createCloseConfirmController
->;

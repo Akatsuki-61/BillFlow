@@ -150,7 +150,9 @@ export function buildMenuTemplate(
           ]
         : []),
       { type: "separator" },
-      isMac ? { role: "close" } : { role: "quit" },
+      isMac
+        ? { role: "close" }
+        : { label: "Quit BillFlow", accelerator: "Ctrl+Q", click: () => app.quit() },
     ],
   };
 

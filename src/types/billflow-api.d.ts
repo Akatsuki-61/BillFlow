@@ -467,6 +467,7 @@ export interface BillFlowAPI extends WorkflowAPI {
   };
   ai?: {
     status: () => Promise<AiStatus>;
+    captureActivity: (event: import("./ai").AiCaptureActivity) => Promise<void>;
     setTier: (tier: AiModelTier) => Promise<AiStatus>;
     checkOllama?: (baseUrl?: string) => Promise<AiOllamaCheckResult>;
     configureOllama?: (input: AiOllamaConfigInput) => Promise<AiStatus>;
@@ -502,11 +503,6 @@ export interface BillFlowAPI extends WorkflowAPI {
   onWorkspaceLocked?: (callback: () => void) => () => void;
   onDataChanged: (callback: (change?: WorkspaceChange) => void) => () => void;
   onNavigate?: (callback: (route: string) => void) => () => void;
-  window?: {
-    onConfirmClose: (callback: () => void) => () => void;
-    closeResponse: (confirmed: boolean) => void;
-    setCloseConfirmReady?: (ready: boolean) => void;
-  };
 }
 
 
