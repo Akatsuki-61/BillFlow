@@ -41,10 +41,12 @@ describe("desktop quit confirmation", () => {
 
       const lastClose = fixture("win32", file);
       lastClose.controller.handleWindowClose(closeEvent());
+      await tick();
       expect(lastClose.confirm).not.toHaveBeenCalled();
       expect(lastClose.quitApp).toHaveBeenCalledOnce();
       const lastQuit = fixture("win32", file);
       lastQuit.controller.handleBeforeQuit(closeEvent());
+      await tick();
       expect(lastQuit.confirm).not.toHaveBeenCalled();
       expect(lastQuit.quitApp).toHaveBeenCalledOnce();
     } finally {
@@ -80,7 +82,7 @@ describe("desktop quit confirmation", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  it("allows an internal restart to skip confirmation", () => {
+  it("allows an internal restart to skip confirmation", async () => {
     const { controller, quitApp, confirm } = fixture("win32");
     controller.quitWithoutPrompt();
     const command = closeEvent();
@@ -90,6 +92,7 @@ describe("desktop quit confirmation", () => {
     expect(command.preventDefault).not.toHaveBeenCalled();
     expect(window.preventDefault).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
+    await tick();
     expect(quitApp).toHaveBeenCalledOnce();
   });
 });

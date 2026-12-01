@@ -39,7 +39,8 @@ export function createCloseConfirmController(deps: {
   const quitWithoutPrompt = () => {
     if (quitting) return;
     quitting = true;
-    deps.quitApp();
+    // Leave Electron’s current close/before-quit event before starting a new quit.
+    queueMicrotask(deps.quitApp);
   };
 
   async function request(source: QuitSource) {
