@@ -24,7 +24,7 @@ import {
   KeyRound,
   Hash,
   Type,
-} from "lucide-react";
+} from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
 import {
   PROFILE_ROLE_LIST,

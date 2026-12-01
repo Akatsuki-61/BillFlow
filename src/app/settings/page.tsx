@@ -57,7 +57,7 @@ import {
   Sparkles,
   RefreshCw,
   ArrowUpCircle,
-} from "lucide-react";
+} from "@/components/icons";
 import { AiSettingsPanel } from "@/components/settings/AiSettingsPanel";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useToast } from "@/context/ToastContext";

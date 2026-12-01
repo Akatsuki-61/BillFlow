@@ -20,7 +20,7 @@ import {
   AlertCircle,
   ChevronDown,
   LayoutTemplate,
-} from "lucide-react";
+} from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
 import { AnimatePresence, m } from "motion/react";

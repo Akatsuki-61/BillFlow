@@ -26,7 +26,7 @@ import {
   HardDrive,
   Bug,
   BookOpen,
-} from "lucide-react";
+} from "@/components/icons";
 import { PageHeader, Button } from "@/components/ui/Workspace";
 import { IconCrossfade } from "@/components/ui/MotionSurface";
 import { detailSettleTransition } from "@/lib/motion";

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Compass, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Compass, X } from "@/components/icons";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useProfiles } from "@/context/ProfileContext";
 import {

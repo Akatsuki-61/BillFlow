@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Paperclip } from "lucide-react";
+import { Paperclip } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
 import { PaymentCorrectionForm } from "./PaymentCorrectionForm";

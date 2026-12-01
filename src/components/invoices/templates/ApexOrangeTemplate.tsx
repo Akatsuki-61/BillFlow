@@ -1,7 +1,7 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink, Phone, Mail, MapPin } from "lucide-react";
+import { ExternalLink, Phone, Mail, MapPin } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function ApexOrangeTemplate({
@@ -329,7 +329,7 @@ export function ApexOrangeTemplate({
           <div className="flex items-center gap-6 text-white">
             {settings?.phone && (
               <div className="flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5 fill-white text-transparent opacity-90" />
+                <Phone variant="solid" className="w-3.5 h-3.5 text-white opacity-90" />
                 <span>{settings.phone}</span>
               </div>
             )}

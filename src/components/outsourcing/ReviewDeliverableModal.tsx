@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ExternalLink, FileCheck } from "lucide-react";
+import { ExternalLink, FileCheck } from "@/components/icons";
 import { m } from "motion/react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";

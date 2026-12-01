@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useId } from "react";
-import { ChevronDown, Check } from "lucide-react";
+import { ChevronDown, Check } from "@/components/icons";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
   SPRING_MENU_POPOVER,

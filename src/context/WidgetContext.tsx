@@ -11,7 +11,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { Plus } from "@/components/icons";
 import {
   WIDGET_CATALOG,
   canPinToDashboard,

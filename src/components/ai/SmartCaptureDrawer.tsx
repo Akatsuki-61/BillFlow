@@ -30,7 +30,7 @@ import {
   Users,
   X,
   Zap,
-} from "lucide-react";
+} from "@/components/icons";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { useProfiles } from "@/context/ProfileContext";
 import { useToast } from "@/context/ToastContext";

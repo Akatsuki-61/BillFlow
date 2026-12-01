@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/icons";
 import { useEffect, useState } from "react";
 import type { WorkspaceActivity } from "@/types/activity";
 export function WorkspaceActivityPanel({

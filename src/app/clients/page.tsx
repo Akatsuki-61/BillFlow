@@ -45,7 +45,7 @@ import {
   Search,
   RotateCcw,
   TrendingUp,
-} from "lucide-react";
+} from "@/components/icons";
 import dynamic from "next/dynamic";
 import { useClients, useInvoices, useData } from "@/lib/data/DataProvider";
 import {
@@ -1060,7 +1060,7 @@ function ClientsContent() {
                         setQuickBillAmount("1500");
                       }}
                     >
-                      <Zap className="w-3.5 h-3.5 fill-current" />
+                      <Zap variant="solid" className="w-3.5 h-3.5" />
                       <span>Quick Bill</span>
                     </Button>
                   </div>
@@ -1856,7 +1856,7 @@ function ClientsContent() {
             <div className="app-dialog-header">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-accent-soft text-accent flex items-center justify-center">
-                  <Zap className="w-4 h-4 fill-accent" />
+                  <Zap variant="solid" className="w-4 h-4 text-accent" />
                 </div>
                 <div>
                   <h3 className="text-base font-semibold text-content-neutral-900">

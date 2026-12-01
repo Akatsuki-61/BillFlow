@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Check, Clock, Waves } from "lucide-react";
+import { ArrowUpRight, Check, Clock, Waves } from "@/components/icons";
 import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, getCurrencySymbol } from "@/lib/format";
 import { isPastDue, recentMonths, sharePercent } from "@/lib/visual-metrics";

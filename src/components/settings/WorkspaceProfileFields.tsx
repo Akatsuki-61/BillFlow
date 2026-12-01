@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, KeyRound, Lock, Plus, UsersRound } from "lucide-react";
+import { Check, KeyRound, Lock, Plus, UsersRound } from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
 import { useTheme } from "@/context/ThemeContext";
 import { ImageUpload } from "@/components/ui/ImageUpload";

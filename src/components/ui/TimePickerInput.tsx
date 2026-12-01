@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Clock } from "lucide-react";
+import { Clock } from "@/components/icons";
 
 interface TimeChangeEvent {
   target: { value: string };

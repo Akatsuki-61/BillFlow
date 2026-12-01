@@ -30,7 +30,7 @@ import {
   Upload,
   ExternalLink,
   ArrowLeftRight,
-} from "lucide-react";
+} from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";

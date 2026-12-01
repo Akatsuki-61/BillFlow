@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "@/components/icons";
 import { useReportingData } from "@/context/ReportingContext";
 import { useToast } from "@/context/ToastContext";
 import { useData } from "@/lib/data/DataProvider";

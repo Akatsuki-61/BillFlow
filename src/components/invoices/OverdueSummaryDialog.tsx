@@ -19,7 +19,7 @@ import {
   Users,
   FileText,
   ArrowRightLeft,
-} from "lucide-react";
+} from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";

@@ -13,7 +13,7 @@ import {
   Minus,
   EyeOff,
   RotateCcw,
-} from "lucide-react";
+} from "@/components/icons";
 import {
   Button,
   PageHeader,

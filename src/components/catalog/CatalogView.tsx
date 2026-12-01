@@ -38,7 +38,7 @@ import {
   Check,
   FileText,
   RotateCcw,
-} from "lucide-react";
+} from "@/components/icons";
 import {
   useCatalog,
   useClients,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell } from "lucide-react";
+import { Bell } from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
 import { useToast } from "@/context/ToastContext";
 import { useProfiles } from "@/context/ProfileContext";

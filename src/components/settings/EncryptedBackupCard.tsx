@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Upload,
-} from "lucide-react";
+} from "@/components/icons";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";

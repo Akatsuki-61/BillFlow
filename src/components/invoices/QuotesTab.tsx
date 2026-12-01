@@ -13,7 +13,7 @@ import {
   Plus,
   Search,
   Trash2,
-} from "lucide-react";
+} from "@/components/icons";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";

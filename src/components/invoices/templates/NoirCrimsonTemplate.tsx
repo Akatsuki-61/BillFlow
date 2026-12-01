@@ -1,7 +1,7 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink, Phone, Mail, Globe, MapPin } from "lucide-react";
+import { ExternalLink, Phone, Mail, Globe, MapPin } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function NoirCrimsonTemplate({
@@ -391,7 +391,7 @@ export function NoirCrimsonTemplate({
       {/* 7. BOTTOM FULL-WIDTH SOLID CRIMSON FOOTER */}
       <div className="w-full bg-[#D9383A] h-[38px] mt-auto flex items-center justify-around px-6 text-white text-[10px] font-medium select-none shrink-0">
         <div className="flex items-center gap-1.5">
-          <Phone className="w-3.5 h-3.5 fill-white text-transparent" />
+          <Phone variant="solid" className="w-3.5 h-3.5 text-white" />
           <span>{settings?.phone || ""}</span>
         </div>
         <div className="flex items-center gap-1.5">

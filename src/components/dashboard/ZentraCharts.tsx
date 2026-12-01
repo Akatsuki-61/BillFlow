@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, MoreHorizontal } from "lucide-react";
+import { ArrowUpRight, MoreHorizontal } from "@/components/icons";
 import { formatCents, getCurrencySymbol } from "@/lib/format";
 import { sharePercent } from "@/lib/visual-metrics";
 import type { Currency } from "@/types/billing";

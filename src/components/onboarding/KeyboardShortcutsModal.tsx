@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Keyboard } from "lucide-react";
+import { Keyboard } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useProfiles } from "@/context/ProfileContext";

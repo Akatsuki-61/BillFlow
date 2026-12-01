@@ -18,7 +18,7 @@ import {
   CheckSquare,
   FileText,
   MessageCircle,
-} from "lucide-react";
+} from "@/components/icons";
 import type { TaskItem } from "@/types/tasks";
 import type { TaskPatchInput } from "@/types/workflow";
 import { useData } from "@/lib/data/DataProvider";

@@ -11,7 +11,7 @@ import {
   RefreshCw,
   RotateCw,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";

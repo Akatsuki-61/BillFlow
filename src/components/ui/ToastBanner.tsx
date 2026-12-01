@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, CheckCircle2, RotateCcw, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, RotateCcw, X } from "@/components/icons";
 import { MotionSurface } from "@/components/ui/MotionSurface";
 
 export interface ToastBannerAction {

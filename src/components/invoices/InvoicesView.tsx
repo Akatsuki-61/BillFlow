@@ -71,7 +71,7 @@ import {
   TrendingUp,
   Sparkles,
   Loader2,
-} from "lucide-react";
+} from "@/components/icons";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiPaymentSlipScanResult } from "@/types/ai";

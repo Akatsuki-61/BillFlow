@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
   Zap,
-} from "lucide-react";
+} from "@/components/icons";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { useData } from "@/lib/data/DataProvider";
 import { Button } from "@/components/ui/Workspace";

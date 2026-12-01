@@ -15,7 +15,7 @@ import {
   Calendar,
   Plus,
   SlidersHorizontal,
-} from "lucide-react";
+} from "@/components/icons";
 import { Button, PageHeader } from "@/components/ui/Workspace";
 import { m, useReducedMotion } from "motion/react";
 import { EASE_ENTER, EASE_EXIT, SPRING_NAV_GLIDE } from "@/lib/motion";

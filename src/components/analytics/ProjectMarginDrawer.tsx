@@ -14,7 +14,7 @@ import {
   TrendingUp,
   Users,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import { useReportingData } from "@/context/ReportingContext";
 import { useData } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";

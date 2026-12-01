@@ -1,7 +1,7 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function GeometricTealTemplate({

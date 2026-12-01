@@ -52,7 +52,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertTriangle,
-} from "lucide-react";
+} from "@/components/icons";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiExpenseReceiptScanResult } from "@/types/ai";
 import { useExpenses, useInvoices, useData } from "@/lib/data/DataProvider";

@@ -40,7 +40,7 @@ import {
   ListChecks,
   ArrowRight,
   Flag,
-} from "lucide-react";
+} from "@/components/icons";
 import { nextTaskStage } from "@/lib/payment-summary";
 import {
   TaskItem,

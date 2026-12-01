@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckSquare, ListChecks } from "lucide-react";
+import { CheckSquare, ListChecks } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
 import { formatCents, formatDateDisplay } from "@/lib/format";

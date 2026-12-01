@@ -19,7 +19,7 @@ import {
   Maximize2,
   Minimize2,
   X,
-} from "lucide-react";
+} from "@/components/icons";
 import {
   useClients,
   useTasks,

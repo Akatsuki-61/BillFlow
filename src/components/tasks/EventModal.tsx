@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Calendar, Clock, MapPin, Link2, CheckSquare, Trash2, Video, RefreshCw } from "lucide-react";
+import { X, Calendar, Clock, MapPin, Link2, CheckSquare, Trash2, Video, RefreshCw } from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
 import { TimePickerInput } from "@/components/ui/TimePickerInput";
 import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";

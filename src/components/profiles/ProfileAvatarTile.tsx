@@ -15,7 +15,7 @@ import {
   Shield,
   Lock,
   Pencil,
-} from "lucide-react";
+} from "@/components/icons";
 import type { ProfileAvatar } from "@/types/profiles";
 import type { AccentPreference } from "@/lib/theme";
 

@@ -15,7 +15,7 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { ArrowLeft, ArrowRight, Bell, CalendarDays, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, CalendarDays, Plus } from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import type { Currency } from "@/types/billing";

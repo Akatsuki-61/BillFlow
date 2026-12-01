@@ -43,7 +43,7 @@ import {
   Sparkles,
   Check,
   CheckCheck,
-} from "lucide-react";
+} from "@/components/icons";
 
 import { useAiCapture } from "@/context/AiCaptureContext";
 

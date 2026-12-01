@@ -43,7 +43,7 @@ import {
   RotateCcw,
   MessageCircle,
   Copy,
-} from "lucide-react";
+} from "@/components/icons";
 import { formatWorkOrderPaymentSummary } from "@/lib/payment-summary";
 
 import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
