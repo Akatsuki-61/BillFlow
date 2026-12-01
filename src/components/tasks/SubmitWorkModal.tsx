@@ -6,6 +6,8 @@ import React, { useState, useMemo } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { IconCrossfade } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import {
   CheckCircle2,
   ExternalLink,
@@ -47,6 +49,7 @@ export default function SubmitWorkModal({
 }: SubmitWorkModalProps) {
   const { clients, invoices } = useData();
   const { showToast } = useToast();
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
 
   // Resolve initial delivery link from task, invoice or client
   const resolved = useMemo(
@@ -383,22 +386,16 @@ export default function SubmitWorkModal({
               </div>
 
               {incompleteSubtasks > 0 ? (
-                <label className="flex items-center gap-2 mt-2 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="mt-2">
+                  <Checkbox
+                    size="sm"
+                    color={glassColor}
+                    theme={glassTheme}
                     checked={completeAllSubtasks}
-                    onChange={(e) => setCompleteAllSubtasks(e.target.checked)}
-                    className="w-4 h-4 rounded text-accent focus:ring-accent border-line-neutral-300 accent-accent cursor-pointer"
+                    onChange={setCompleteAllSubtasks}
+                    label={`Mark remaining ${incompleteSubtasks} unchecked subtask${incompleteSubtasks > 1 ? "s" : ""} as completed`}
                   />
-                  <span className="text-xs text-content-neutral-700 dark:text-content-neutral-300">
-                    Mark remaining{" "}
-                    <strong className="text-accent font-semibold">
-                      {incompleteSubtasks} unchecked subtask
-                      {incompleteSubtasks > 1 ? "s" : ""}
-                    </strong>{" "}
-                    as completed
-                  </span>
-                </label>
+                </div>
               ) : (
                 <p className="text-[11px] text-accent mt-1 flex items-center gap-1 font-medium">
                   <Check className="w-3 h-3 text-accent" />

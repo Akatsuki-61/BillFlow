@@ -36,7 +36,9 @@ import {
   GlassButtonGroupItem,
   GlassButtonGroupSeparator,
   GlassCard,
+  GlassSlideToConfirm,
 } from "@/components/liquid-glass";
+import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import {
   GlassAccordion,
   GlassAccordionContent,
@@ -63,7 +65,7 @@ import {
   GlassMenuSubTrigger,
   GlassMenuTrigger,
 } from "@/components/liquid-glass/glass-menu";
-import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
+import { GLASS_PANE_OPTICS, useGlassAccent } from "@/lib/liquid-glass-theme";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
@@ -180,6 +182,7 @@ interface LineItemDraft {
 
 export default function InvoicesView() {
   const reporting = useReportingData();
+  const { color, theme } = useGlassAccent();
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
@@ -2115,13 +2118,15 @@ export default function InvoicesView() {
   };
 
   // Submit Payment
-  const handlePaymentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!paymentInvoice) return;
+  const submitPayment = async () => {
+    if (!paymentInvoice) throw new Error("No invoice selected");
 
     setIsSubmittingPayment(true);
     try {
       const amountCents = parseAmountToCents(paymentAmount);
+      if (!Number.isFinite(amountCents) || amountCents <= 0) {
+        throw new Error("Enter a payment amount greater than zero.");
+      }
       const reqId = crypto.randomUUID();
       const res = await recordPayment({
         invoiceId: paymentInvoice.id,
@@ -2171,9 +2176,15 @@ export default function InvoicesView() {
           ? String(err.message)
           : "Failed to record payment";
       showToast(msg, "error");
+      throw err;
     } finally {
       setIsSubmittingPayment(false);
     }
+  };
+
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitPayment().catch(() => {});
   };
 
   // Open PDF
@@ -3688,7 +3699,7 @@ export default function InvoicesView() {
                   </div>
 
                   {/* Advance Deposit Section */}
-                  <div className="pt-3 border-t border-line-neutral-200/80 space-y-2">
+                  <div className="pt-3 border-t border-line-neutral-200/80 space-y-2.5">
                     <label className="flex items-center gap-2 cursor-pointer font-semibold text-content-neutral-900">
                       <input
                         type="checkbox"
@@ -3697,33 +3708,46 @@ export default function InvoicesView() {
                         className="w-4 h-4 rounded border-line-neutral-300 text-purple-600 focus:ring-purple-500/20 cursor-pointer accent-purple-600"
                       />
                       <span>
-                        Require 50% advance deposit before starting work
+                        Require {advancePercent}% advance deposit before starting work
                       </span>
                     </label>
 
                     {requireAdvance && (
-                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-surface-amber-50/60 border border-border-amber-200 text-xs">
-                        <div>
-                          <span className="text-[11px] text-content-amber-800 block">
-                            Advance Due (50%):
-                          </span>
-                          <span className="font-bold text-content-amber-900 text-sm">
-                            {formatCents(
-                              Math.round(advanceAmountDue * 100),
-                              newCurrency,
-                            )}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-content-neutral-600 block">
-                            Remaining on Delivery:
-                          </span>
-                          <span className="font-bold text-content-neutral-800 text-sm">
-                            {formatCents(
-                              Math.round(balanceAmountDue * 100),
-                              newCurrency,
-                            )}
-                          </span>
+                      <div className="space-y-2.5">
+                        <RangeSlider
+                          label="Upfront deposit (%)"
+                          min={5}
+                          max={100}
+                          step={5}
+                          size="sm"
+                          color={color}
+                          theme={theme}
+                          value={advancePercent}
+                          onChange={setAdvancePercent}
+                        />
+                        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-surface-amber-50/60 border border-border-amber-200 text-xs">
+                          <div>
+                            <span className="text-[11px] text-content-amber-800 block">
+                              Advance Due ({advancePercent}%):
+                            </span>
+                            <span className="font-bold text-content-amber-900 text-sm">
+                              {formatCents(
+                                Math.round(advanceAmountDue * 100),
+                                newCurrency,
+                              )}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-content-neutral-600 block">
+                              Remaining on Delivery:
+                            </span>
+                            <span className="font-bold text-content-neutral-800 text-sm">
+                              {formatCents(
+                                Math.round(balanceAmountDue * 100),
+                                newCurrency,
+                              )}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -4192,7 +4216,7 @@ export default function InvoicesView() {
 
                 {/* Actions */}
               </div>
-              <div className="app-dialog-footer">
+              <div className="app-dialog-footer items-center justify-between gap-3">
                 <Button
                   variant="secondary"
                   type="button"
@@ -4203,13 +4227,19 @@ export default function InvoicesView() {
                 >
                   Cancel
                 </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingPayment}
-                >
-                  {isSubmittingPayment ? "Recording..." : "Record Payment"}
-                </Button>
+                <div className="flex-1 max-w-[280px]">
+                  <GlassSlideToConfirm
+                    size="md"
+                    fillClassName="bg-emerald-600 text-white"
+                    pendingLabel="Recording…"
+                    successLabel="Recorded"
+                    disabled={isSubmittingPayment}
+                    onConfirm={submitPayment}
+                    onConfirmError={() => {}}
+                  >
+                    {`Slide to record ${paymentInvoice.currency} ${paymentAmount || "0.00"}`}
+                  </GlassSlideToConfirm>
+                </div>
               </div>
             </form>
           </Dialog>
@@ -4656,27 +4686,40 @@ export default function InvoicesView() {
                       </div>
 
                       {editRequireAdvance && (
-                        <div className="grid grid-cols-2 gap-2 text-xs bg-surface p-2.5 rounded-lg border border-line-neutral-200">
-                          <div>
-                            <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
-                              Advance Required Now ({editAdvancePercent}%)
+                        <div className="space-y-2.5">
+                          <RangeSlider
+                            label="Adjust edit deposit (%)"
+                            min={1}
+                            max={100}
+                            step={5}
+                            size="sm"
+                            color={color}
+                            theme={theme}
+                            value={editAdvancePercent}
+                            onChange={setEditAdvancePercent}
+                          />
+                          <div className="grid grid-cols-2 gap-2 text-xs bg-surface p-2.5 rounded-lg border border-line-neutral-200">
+                            <div>
+                              <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
+                                Advance Required Now ({editAdvancePercent}%)
+                              </div>
+                              <div className="font-bold text-accent text-sm">
+                                {formatCents(
+                                  Math.round(editAdvanceAmountDue * 100),
+                                  editCurrency,
+                                )}
+                              </div>
                             </div>
-                            <div className="font-bold text-accent text-sm">
-                              {formatCents(
-                                Math.round(editAdvanceAmountDue * 100),
-                                editCurrency,
-                              )}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
-                              Remaining Balance
-                            </div>
-                            <div className="font-semibold text-content-neutral-800 text-sm">
-                              {formatCents(
-                                Math.round(editBalanceAmountDue * 100),
-                                editCurrency,
-                              )}
+                            <div className="text-right">
+                              <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
+                                Remaining Balance
+                              </div>
+                              <div className="font-semibold text-content-neutral-800 text-sm">
+                                {formatCents(
+                                  Math.round(editBalanceAmountDue * 100),
+                                  editCurrency,
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>

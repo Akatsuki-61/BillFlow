@@ -12,7 +12,7 @@ import {
 } from "@/components/icons";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
-import { Button } from "@/components/ui/Workspace";
+import { Button, Switch } from "@/components/ui/Workspace";
 import { useData, useSettings } from "@/lib/data/DataProvider";
 import { useToast } from "@/context/ToastContext";
 import type { RollingBackupStatus } from "@/types/settings";
@@ -323,9 +323,9 @@ export function EncryptedBackupCard() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-line-neutral-200/60">
-            <label className="flex items-center gap-2 text-xs font-semibold text-content-neutral-800 cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-content-neutral-800">
+              <Switch
+                label="Enable automatic rotation"
                 disabled={
                   !isElectron ||
                   !rollingStatus?.directory ||
@@ -333,13 +333,12 @@ export function EncryptedBackupCard() {
                   isBusy
                 }
                 checked={Boolean(rollingStatus?.enabled)}
-                onChange={(e) =>
-                  void handleConfigureRolling({ enabled: e.target.checked })
+                onChange={(next) =>
+                  void handleConfigureRolling({ enabled: next })
                 }
-                className="rounded border-line-neutral-300 text-accent"
               />
               <span>Enable automatic rotation</span>
-            </label>
+            </div>
 
             <label className="flex items-center justify-between gap-2 text-xs text-content-neutral-700">
               <span>Interval:</span>

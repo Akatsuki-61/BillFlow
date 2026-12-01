@@ -31,7 +31,9 @@ import {
   ExternalLink,
   ArrowLeftRight,
 } from "@/components/icons";
-import { Button } from "@/components/ui/Workspace";
+import { Button, Switch } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import type { AppleCalendarSource, AppleCalendarPreferences } from "@/types/calendar";
@@ -245,6 +247,7 @@ export default function TaskCalendarView({
 }: TaskCalendarViewProps) {
   const { desktopSetup, refreshProfiles, activeProfile } = useProfiles();
   const isMac = useIsMac();
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
   const needsCalendarConnection = isMac && desktopSetup?.calendarConnected === false;
   const [calendarChoices, setCalendarChoices] = useState<AppleCalendarPreferences | null>(null);
   const [appleCalendars, setAppleCalendars] = useState<AppleCalendarSource[]>([]);
@@ -885,32 +888,62 @@ export default function TaskCalendarView({
                 Disconnect Workspace removes the imported copies from BillFlow.</p>
               {isSyncingCalendar && <p role="status">Working with Apple Calendar…</p>}
               {calendarOptionsError && <p role="alert" className="text-content-red-700">{calendarOptionsError}</p>}
-              <fieldset disabled={isSyncingCalendar} className="space-y-2">
+              <fieldset disabled={isSyncingCalendar} className="space-y-2.5">
                 <legend className="mb-2 font-medium">Calendars to copy</legend>
                 {appleCalendars.map((calendar) => (
-                  <label key={calendar.id} className="flex gap-2 items-center">
-                    <input type="checkbox" checked={calendarChoices.calendarIds.includes(calendar.id)}
-                      onChange={(e) => setCalendarChoices({
-                        ...calendarChoices,
-                        calendarIds: e.target.checked
-                          ? [...calendarChoices.calendarIds, calendar.id]
-                          : calendarChoices.calendarIds.filter((id) => id !== calendar.id),
-                      })} />
-                    {calendar.name}
-                  </label>
+                  <div key={calendar.id}>
+                    <Checkbox
+                      size="sm"
+                      color={glassColor}
+                      theme={glassTheme}
+                      disabled={isSyncingCalendar}
+                      checked={calendarChoices.calendarIds.includes(calendar.id)}
+                      onChange={(checked) =>
+                        setCalendarChoices({
+                          ...calendarChoices,
+                          calendarIds: checked
+                            ? [...calendarChoices.calendarIds, calendar.id]
+                            : calendarChoices.calendarIds.filter((id) => id !== calendar.id),
+                        })
+                      }
+                      label={calendar.name}
+                    />
+                  </div>
                 ))}
                 {!appleCalendars.length && !isSyncingCalendar && !calendarOptionsError && <p>No other calendars found.</p>}
               </fieldset>
-              <label className="flex gap-2 items-center">
-                <input type="checkbox" checked={calendarChoices.includeDetails} disabled={isSyncingCalendar}
-                  onChange={(e) => setCalendarChoices({ ...calendarChoices, includeDetails: e.target.checked })} />
-                Also copy event notes and locations
-              </label>
-              <label className="flex gap-2 items-center">
-                <input type="checkbox" checked={calendarChoices.publishBillFlowEvents} disabled={isSyncingCalendar}
-                  onChange={(e) => setCalendarChoices({ ...calendarChoices, publishBillFlowEvents: e.target.checked })} />
-                Send BillFlow tasks and events to the BillFlow calendar in Apple Calendar
-              </label>
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-xs font-medium">
+                  Also copy event notes and locations
+                </span>
+                <Switch
+                  label="Also copy event notes and locations"
+                  disabled={isSyncingCalendar}
+                  checked={calendarChoices.includeDetails}
+                  onChange={(checked) =>
+                    setCalendarChoices({
+                      ...calendarChoices,
+                      includeDetails: checked,
+                    })
+                  }
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium">
+                  Send BillFlow tasks and events to the BillFlow calendar in Apple Calendar
+                </span>
+                <Switch
+                  label="Send BillFlow tasks and events to the BillFlow calendar in Apple Calendar"
+                  disabled={isSyncingCalendar}
+                  checked={calendarChoices.publishBillFlowEvents}
+                  onChange={(checked) =>
+                    setCalendarChoices({
+                      ...calendarChoices,
+                      publishBillFlowEvents: checked,
+                    })
+                  }
+                />
+              </div>
             </div>
             <div className="app-dialog-footer">
               <Button type="button" disabled={isSyncingCalendar}

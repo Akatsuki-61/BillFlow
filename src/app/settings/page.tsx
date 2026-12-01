@@ -19,6 +19,13 @@ import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { Dialog } from "@/components/ui/Dialog";
 
 import { Button, PageHeader } from "@/components/ui/Workspace";
+import {
+  GlassActionButton,
+  GlassLens,
+  GlassSlideToConfirm,
+} from "@/components/liquid-glass";
+import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 
 import React, {
   useState,
@@ -33,8 +40,6 @@ import {
   MotionPresence,
   MotionSurface,
 } from "@/components/ui/MotionSurface";
-import { m } from "motion/react";
-import { SPRING_NAV_GLIDE } from "@/lib/motion";
 import {
   User,
   Receipt,
@@ -198,6 +203,7 @@ function SettingsContent() {
   const { status: updateStatus, openUpdateDialog } = useAppUpdates();
   const isMac = useIsMac();
   const { preference, setPreference, accent, setAccent, ready } = useTheme();
+  const { color: glassAccentColor, theme: glassTheme } = useGlassAccent();
   const { activeProfile, updateProfile, refreshProfiles } = useProfiles();
   const {
     settings,
@@ -386,11 +392,18 @@ function SettingsContent() {
     setSavingBackup(true);
     try {
       const result = await window.billflow?.settings.saveBackup();
-      if (result?.success)
+      if (result?.success) {
         showToast("Backup saved to your computer.", "success");
+        return;
+      }
+      throw new Error("__CANCELED__");
     } catch (err: unknown) {
+      if (err instanceof Error && err.message === "__CANCELED__") {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : "Failed to export data.";
       showToast(msg, "error");
+      throw err;
     } finally {
       setSavingBackup(false);
     }
@@ -627,9 +640,10 @@ function SettingsContent() {
     setResetScope(scope);
   };
 
-  const handleConfirmReset = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!resetScope || isResetting || resetConfirmation !== RESET_CONFIRMATION[resetScope]) return;
+  const executeReset = async () => {
+    if (!resetScope || isResetting || resetConfirmation !== RESET_CONFIRMATION[resetScope]) {
+      throw new Error("Confirmation phrase does not match.");
+    }
 
     setResetError("");
     setIsResetting(true);
@@ -648,8 +662,15 @@ function SettingsContent() {
       setResetError(
         err instanceof Error ? err.message : "Could not clear BillFlow data.",
       );
+      setIsResetting(false);
+      throw err;
     }
     setIsResetting(false);
+  };
+
+  const handleConfirmReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await executeReset().catch(() => {});
   };
 
   // Preview generated invoice code
@@ -759,7 +780,13 @@ function SettingsContent() {
       <div className="settings-layout">
         <aside className="settings-sidebar">
           <p className="settings-nav-label">YOUR WORKSPACE</p>
-          <nav aria-label="Settings section">
+          <nav
+            aria-label="Settings section"
+            role="tablist"
+            data-glass-host=""
+            className="relative isolate"
+          >
+            <GlassLens value={activeTab} />
             {(
               [
                 {
@@ -799,6 +826,8 @@ function SettingsContent() {
                 <button
                   key={id}
                   type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   aria-current={isActive ? "page" : undefined}
                   onClick={() => {
                     setActiveTab(id);
@@ -813,16 +842,15 @@ function SettingsContent() {
                   }}
                 >
                   {isActive && (
-                    <m.span
-                      layoutId="settings-nav-active-pill"
-                      transition={SPRING_NAV_GLIDE}
-                      className="settings-nav-active-pill"
+                    <span
+                      data-glass-highlight=""
+                      className="settings-nav-active-pill [[data-glass-moving]_&]:opacity-0"
                     />
                   )}
-                  <span className="settings-nav-icon relative z-10">
+                  <span className="settings-nav-icon relative z-20">
                     <Icon size={19} />
                   </span>
-                  <span className="relative z-10">
+                  <span className="relative z-20">
                     <strong>{title}</strong>
                     <small>{detail}</small>
                   </span>
@@ -1502,58 +1530,101 @@ function SettingsContent() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label
-                          htmlFor="settings-payment-due-within"
-                          className="block text-xs font-medium text-content-neutral-700 mb-1"
-                        >
-                          Payment Due Within
-                        </label>
-                        <select
-                          id="settings-payment-due-within"
-                          value={String(formState.defaultDueDays ?? 14)}
-                          onChange={(e) =>
-                            setFormState({
-                              ...formState,
-                              defaultDueDays: parseInt(e.target.value, 10),
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors"
-                        >
-                          <option value="0">Due on Receipt (Immediate)</option>
-                          <option value="7">7 Days</option>
-                          <option value="14">14 Days (Recommended)</option>
-                          <option value="30">30 Days</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="settings-default-tax-rate"
-                          className="block text-xs font-medium text-content-neutral-700 mb-1"
-                        >
-                          Default Tax Rate (%)
-                        </label>
-                        <div className="relative">
-                          <input
-                            id="settings-default-tax-rate"
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.5"
-                            value={formState.defaultTaxRate ?? 0}
+                      <div className="space-y-3">
+                        <div>
+                          <label
+                            htmlFor="settings-payment-due-within"
+                            className="block text-xs font-medium text-content-neutral-700 mb-1"
+                          >
+                            Payment Due Within
+                          </label>
+                          <select
+                            id="settings-payment-due-within"
+                            value={String(formState.defaultDueDays ?? 14)}
                             onChange={(e) =>
                               setFormState({
                                 ...formState,
-                                defaultTaxRate: parseFloat(e.target.value) || 0,
+                                defaultDueDays: parseInt(e.target.value, 10),
                               })
                             }
                             className="ui-field w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors"
-                          />
-                          <span className="absolute right-3.5 top-2 text-sm text-content-neutral-400 pointer-events-none">
-                            %
-                          </span>
+                          >
+                            <option value="0">Due on Receipt (Immediate)</option>
+                            <option value="7">7 Days</option>
+                            <option value="14">14 Days (Recommended)</option>
+                            <option value="30">30 Days</option>
+                            {![0, 7, 14, 30].includes(
+                              formState.defaultDueDays ?? 14,
+                            ) && (
+                              <option value={String(formState.defaultDueDays)}>
+                                {formState.defaultDueDays} Days
+                              </option>
+                            )}
+                          </select>
                         </div>
+                        <RangeSlider
+                          label="Custom payment window (days)"
+                          min={0}
+                          max={90}
+                          step={1}
+                          size="sm"
+                          color={glassAccentColor}
+                          theme={glassTheme}
+                          value={formState.defaultDueDays ?? 14}
+                          onChange={(val) =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              defaultDueDays: val,
+                            }))
+                          }
+                        />
+                      </div>
+
+                      <div className="space-y-3">
+                        <div>
+                          <label
+                            htmlFor="settings-default-tax-rate"
+                            className="block text-xs font-medium text-content-neutral-700 mb-1"
+                          >
+                            Default Tax Rate (%)
+                          </label>
+                          <div className="relative">
+                            <input
+                              id="settings-default-tax-rate"
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.5"
+                              value={formState.defaultTaxRate ?? 0}
+                              onChange={(e) =>
+                                setFormState({
+                                  ...formState,
+                                  defaultTaxRate: parseFloat(e.target.value) || 0,
+                                })
+                              }
+                              className="ui-field w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors"
+                            />
+                            <span className="absolute right-3.5 top-2 text-sm text-content-neutral-400 pointer-events-none">
+                              %
+                            </span>
+                          </div>
+                        </div>
+                        <RangeSlider
+                          label="Adjust tax rate (%)"
+                          min={0}
+                          max={30}
+                          step={0.5}
+                          size="sm"
+                          color={glassAccentColor}
+                          theme={glassTheme}
+                          value={Math.min(30, Math.max(0, formState.defaultTaxRate ?? 0))}
+                          onChange={(val) =>
+                            setFormState((prev) => ({
+                              ...prev,
+                              defaultTaxRate: val,
+                            }))
+                          }
+                        />
                       </div>
                     </div>
                   </div>
@@ -1770,16 +1841,19 @@ function SettingsContent() {
                             receipt files into one complete backup.
                           </p>
                         </div>
-                        <Button
-                          variant="secondary"
-                          type="button"
+                        <GlassActionButton
+                          material="tinted"
+                          size="sm"
+                          className="w-full justify-center bg-accent-solid text-white"
+                          pendingLabel="Saving…"
+                          successLabel="Saved"
+                          resetAfter={2500}
                           disabled={!isElectron || savingBackup}
-                          onClick={handleExportJson}
-                          className="w-full"
+                          onAction={handleExportJson}
+                          onActionError={() => {}}
                         >
-                          <Download className="w-3.5 h-3.5" />
                           Save Backup
-                        </Button>
+                        </GlassActionButton>
                       </div>
 
                       <div className="p-4 rounded-xl border border-line-neutral-200 flex flex-col justify-between gap-3 bg-surface-neutral-50/30">
@@ -2082,7 +2156,16 @@ function SettingsContent() {
 
       <MotionPresence>
         {resetScope && (
-          <Dialog onClose={() => { if (!isResetting) setResetScope(null); }} width={480}>
+          <Dialog
+            alert
+            ariaLabel={
+              resetScope === "application"
+                ? "Clear full application"
+                : "Clear profile records"
+            }
+            onClose={() => { if (!isResetting) setResetScope(null); }}
+            width={480}
+          >
             <form onSubmit={handleConfirmReset} aria-labelledby="reset-confirmation-title">
               <div className="app-dialog-header">
                 <div className="p-2 rounded-xl bg-surface-rose-50 text-content-rose-600 shrink-0">
@@ -2117,7 +2200,7 @@ function SettingsContent() {
                 />
                 {resetError && <p role="alert" className="text-sm text-content-rose-700">{resetError}</p>}
               </div>
-              <div className="app-dialog-footer">
+              <div className="app-dialog-footer items-center justify-between gap-3">
                 <Button
                   variant="secondary"
                   type="button"
@@ -2126,15 +2209,28 @@ function SettingsContent() {
                 >
                   Cancel
                 </Button>
-                <Button
-                  variant="danger"
-                  type="submit"
-                  disabled={resetConfirmation !== RESET_CONFIRMATION[resetScope] || isResetting}
-                >
-                  {isResetting
-                    ? resetScope === "application" ? "Restarting…" : "Clearing…"
-                    : resetScope === "application" ? "Clear and restart" : "Clear profile records"}
-                </Button>
+                <div className="flex-1 max-w-[260px]">
+                  <GlassSlideToConfirm
+                    size="sm"
+                    fillClassName="bg-rose-600 text-white"
+                    pendingLabel={
+                      resetScope === "application" ? "Restarting…" : "Clearing…"
+                    }
+                    successLabel={
+                      resetScope === "application" ? "Restarting" : "Cleared"
+                    }
+                    disabled={
+                      resetConfirmation !== RESET_CONFIRMATION[resetScope] ||
+                      isResetting
+                    }
+                    onConfirm={executeReset}
+                    onConfirmError={() => {}}
+                  >
+                    {resetScope === "application"
+                      ? "Slide to clear & restart"
+                      : "Slide to clear records"}
+                  </GlassSlideToConfirm>
+                </div>
               </div>
             </form>
           </Dialog>

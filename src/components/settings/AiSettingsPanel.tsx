@@ -19,6 +19,7 @@ import {
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { useData } from "@/lib/data/DataProvider";
 import { Button } from "@/components/ui/Workspace";
+import { GlassActionButton, GlassBadge } from "@/components/liquid-glass";
 import type { AiModelTier } from "@/types/ai";
 
 function formatMegabytes(bytes: number): string {
@@ -118,6 +119,7 @@ export function AiSettingsPanel({
           : "Enhanced AI pack download failed.",
         "error",
       );
+      throw err;
     } finally {
       setBusyAction(null);
     }
@@ -221,9 +223,12 @@ export function AiSettingsPanel({
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-content-neutral-950">
-              100% On-Device Local AI &amp; Offline OCR
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-content-neutral-950">
+                100% On-Device Local AI &amp; Offline OCR
+              </h3>
+              <GlassBadge>Local</GlassBadge>
+            </div>
             <p className="text-xs text-content-neutral-600 mt-1 leading-relaxed">
               Smart Capture reads pasted WhatsApp, Slack, Signal, or email
               screenshots and text directly on this computer. Client messages
@@ -487,16 +492,19 @@ export function AiSettingsPanel({
                   <span className="text-[11px] text-content-neutral-500">
                     One-time download (~{expectedSizeLabel}) · offline forever after
                   </span>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="small"
+                  <GlassActionButton
+                    material="tinted"
+                    size="sm"
+                    className="bg-accent-solid text-white"
+                    pendingLabel="Starting…"
+                    successLabel="Downloading"
+                    resetAfter={1500}
                     disabled={!isElectron || busyAction !== null}
-                    onClick={() => void handleDownload()}
+                    onAction={handleDownload}
+                    onActionError={() => {}}
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download &amp; Enable</span>
-                  </Button>
+                    Download &amp; Enable
+                  </GlassActionButton>
                 </>
               )}
             </div>

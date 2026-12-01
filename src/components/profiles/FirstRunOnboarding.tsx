@@ -17,6 +17,8 @@ import {
 } from "motion/react";
 import { ArrowLeft, ArrowRight, Bell, CalendarDays, Plus } from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
+import { GlassCard } from "@/components/liquid-glass";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import type { Currency } from "@/types/billing";
 import { PROFILE_ROLE_PRESETS } from "@/types/profiles";
@@ -112,7 +114,14 @@ const StepPanel = forwardRef<
       aria-hidden={!isPresent || undefined}
       inert={!isPresent}
     >
-      {children}
+      <GlassCard
+        tint={0.72}
+        blur={10.25}
+        optics={GLASS_PANE_OPTICS}
+        className="rounded-[28px] p-6 sm:p-8 border border-white/12 bg-slate-900/65 text-white shadow-2xl"
+      >
+        {children}
+      </GlassCard>
     </m.div>
   );
 });
@@ -263,7 +272,7 @@ export function FirstRunOnboarding() {
       aria-label="BillFlow setup"
       aria-hidden={!isPresent || undefined}
       inert={!isPresent}
-      className="fixed inset-0 z-[120] flex flex-col overflow-y-auto bg-[#0c1019] text-white"
+      className="glass-ambient-stage fixed inset-0 z-[120] flex flex-col overflow-y-auto bg-[#0c1019] text-white"
       style={{
         backgroundImage:
           "radial-gradient(ellipse at 50% 12%, #1b2943 0%, #0c1019 62%)",

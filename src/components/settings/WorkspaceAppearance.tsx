@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bell } from "@/components/icons";
-import { Button } from "@/components/ui/Workspace";
+import { Button, Switch } from "@/components/ui/Workspace";
 import { useToast } from "@/context/ToastContext";
 import { useProfiles } from "@/context/ProfileContext";
 import { useData, useSettings } from "@/lib/data/DataProvider";
@@ -250,22 +250,17 @@ export function FinancialDigestSettings() {
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-neutral-200 pt-4">
-        <div className="flex items-center gap-2">
-          <input
-            id="financial-digest-enabled"
+        <div className="flex items-center gap-3">
+          <Switch
+            label="Show daily financial digest"
             name="digestEnabled"
-            type="checkbox"
             disabled={!isElectron || notificationsDisabled}
             checked={settings?.digestEnabled !== false}
-            onChange={(event) => void handleToggleDigest(event.target.checked)}
-            className="size-4 accent-accent"
+            onChange={(next) => void handleToggleDigest(next)}
           />
-          <label
-            htmlFor="financial-digest-enabled"
-            className="!mb-0 font-medium"
-          >
+          <span className="text-sm font-medium text-content-neutral-900">
             Show daily financial digest
-          </label>
+          </span>
         </div>
         <Button
           type="button"
@@ -294,21 +289,10 @@ export function FinancialDigestSettings() {
         </div>
         <div className="grid gap-2.5 sm:grid-cols-2">
           {NOTIFICATION_CATEGORY_META.map((item) => (
-            <label
+            <div
               key={item.id}
-              htmlFor={`notification-pref-${item.id}`}
-              className="flex items-start gap-2.5 rounded-xl border border-line-neutral-200 p-3 cursor-pointer hover:bg-surface-neutral-50 !mb-0"
+              className="flex items-start justify-between gap-3 rounded-xl border border-line-neutral-200 p-3 hover:bg-surface-neutral-50 transition-colors"
             >
-              <input
-                id={`notification-pref-${item.id}`}
-                name={`notification-${item.id}`}
-                type="checkbox"
-                checked={notificationPrefs[item.id]}
-                onChange={(event) =>
-                  handleToggleNotificationType(item.id, event.target.checked)
-                }
-                className="mt-0.5 size-4 accent-accent shrink-0"
-              />
               <span className="space-y-0.5">
                 <span className="block text-xs font-medium text-content-neutral-950">
                   {item.label}
@@ -317,7 +301,13 @@ export function FinancialDigestSettings() {
                   {item.description}
                 </span>
               </span>
-            </label>
+              <Switch
+                label={item.label}
+                name={`notification-${item.id}`}
+                checked={notificationPrefs[item.id]}
+                onChange={(next) => handleToggleNotificationType(item.id, next)}
+              />
+            </div>
           ))}
         </div>
       </div>

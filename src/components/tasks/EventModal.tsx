@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { X, Calendar, Clock, MapPin, Link2, CheckSquare, Trash2, Video, RefreshCw } from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import { TimePickerInput } from "@/components/ui/TimePickerInput";
 import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";
 import { useData } from "@/lib/data/DataProvider";
@@ -52,6 +54,7 @@ function EventForm({
   onSaved,
 }: EventModalProps) {
   const { clients, tasks, createEvent, updateEvent, deleteEvent } = useData();
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
 
   const [title, setTitle] = useState(eventToEdit?.title || "");
   const [description, setDescription] = useState(eventToEdit?.description || "");
@@ -251,15 +254,14 @@ function EventForm({
               <span className="text-xs font-semibold text-content-neutral-800 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-accent" /> Date &amp; Schedule
               </span>
-              <label className="flex items-center gap-2 text-xs text-content-neutral-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={isAllDay}
-                  onChange={(e) => setIsAllDay(e.target.checked)}
-                  className="rounded text-accent focus:ring-accent"
-                />
-                All-day event
-              </label>
+              <Checkbox
+                size="sm"
+                color={glassColor}
+                theme={glassTheme}
+                checked={isAllDay}
+                onChange={setIsAllDay}
+                label="All-day event"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

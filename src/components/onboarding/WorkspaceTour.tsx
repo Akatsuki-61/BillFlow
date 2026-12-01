@@ -6,6 +6,12 @@ import { ArrowLeft, ArrowRight, Check, Compass, X } from "@/components/icons";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useProfiles } from "@/context/ProfileContext";
 import {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassCard,
+} from "@/components/liquid-glass";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
+import {
   getTourStatus,
   saveTourStatus,
   TOUR_STEPS,
@@ -26,11 +32,7 @@ interface HighlightRect {
 }
 
 const cardStyle =
-  "app-no-drag fixed bottom-5 left-5 z-40 w-[360px] max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-2.5rem)] overflow-y-auto rounded-[20px] border border-line-neutral-200 bg-surface p-4 shadow-xl";
-const secondaryButton =
-  "inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-content-neutral-700 hover:bg-surface-neutral-100";
-const primaryButton =
-  "inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#1c1c1f] px-3 text-xs font-semibold text-white hover:opacity-90 dark:bg-white dark:text-[#111115]";
+  "app-no-drag fixed bottom-5 left-5 z-40 w-[360px] max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-2.5rem)] overflow-y-auto rounded-[20px]";
 
 export function WorkspaceTour() {
   const router = useRouter();
@@ -188,36 +190,41 @@ export function WorkspaceTour() {
             className={cardStyle}
             exit={{ opacity: 0 }}
           >
-            <div className="flex gap-2.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
-                <Compass size={16} aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-content-neutral-950">
-                  Get to know BillFlow
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-content-neutral-600">
-                  See how Overview, Invoices, Tasks, and Outsourcing fit together.
-                </p>
+            <GlassCard
+              live
+              tint={0.76}
+              blur={10.25}
+              optics={GLASS_PANE_OPTICS}
+              className="rounded-[20px] p-4 shadow-xl"
+            >
+              <div className="flex gap-2.5">
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
+                  <Compass size={16} aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-semibold text-content-neutral-950">
+                    Get to know BillFlow
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-content-neutral-600">
+                    See how Overview, Invoices, Tasks, and Outsourcing fit together.
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="mt-3 flex justify-end gap-2">
-              <button
-                type="button"
-                className={secondaryButton}
-                onClick={() => closeTour()}
-              >
-                Skip tour
-              </button>
-              <button
-                type="button"
-                className={primaryButton}
-                onClick={() => goToStep(0)}
-              >
-                Take the tour
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
+              <div className="mt-3 flex justify-end">
+                <GlassButtonGroup aria-label="Tour invitation actions" size="sm">
+                  <GlassButtonGroupItem onClick={() => closeTour()}>
+                    Skip tour
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupItem
+                    onClick={() => goToStep(0)}
+                    className="bg-accent-solid text-white"
+                  >
+                    Take the tour
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </GlassButtonGroupItem>
+                </GlassButtonGroup>
+              </div>
+            </GlassCard>
           </m.aside>
         )}
         {visible && step && stepIndex !== null && (
@@ -232,72 +239,81 @@ export function WorkspaceTour() {
             transition={SPRING_NAV_GLIDE}
             className={cardStyle}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-line-neutral-100 pb-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
-                  <Compass size={14} aria-hidden="true" />
-                </span>
-                <span className="text-xs font-semibold tabular-nums text-content-neutral-600">
-                  Quick Tour · {stepIndex + 1} of {TOUR_STEPS.length}
-                </span>
-                {step.shortcutHint && (
-                  <kbd className="rounded border border-line-neutral-200 bg-surface-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-content-neutral-700">
-                    {formatShortcut(step.shortcutHint, isMac)}
-                  </kbd>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => closeTour()}
-                aria-label="Dismiss guided tour"
-                className="grid size-8 shrink-0 place-items-center rounded-full text-content-neutral-600 hover:bg-surface-neutral-100"
-              >
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="py-3">
-              <h2
-                ref={headingRef}
-                tabIndex={-1}
-                aria-describedby="workspace-tour-step-description"
-                className="text-sm font-semibold leading-snug text-content-neutral-950 focus:outline-none"
-              >
-                {step.title}
-              </h2>
-              <p
-                id="workspace-tour-step-description"
-                className="mt-1.5 text-xs leading-relaxed text-content-neutral-600"
-              >
-                {formatShortcutText(step.body, isMac)}
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-1.5 border-t border-line-neutral-100 pt-2.5">
-              {stepIndex > 0 && (
+            <GlassCard
+              live
+              tint={0.76}
+              blur={10.25}
+              optics={GLASS_PANE_OPTICS}
+              className="rounded-[20px] p-4 shadow-xl"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-line-neutral-100 pb-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
+                    <Compass size={14} aria-hidden="true" />
+                  </span>
+                  <span className="text-xs font-semibold tabular-nums text-content-neutral-600">
+                    Quick Tour · {stepIndex + 1} of {TOUR_STEPS.length}
+                  </span>
+                  {step.shortcutHint && (
+                    <kbd className="rounded border border-line-neutral-200 bg-surface-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-content-neutral-700">
+                      {formatShortcut(step.shortcutHint, isMac)}
+                    </kbd>
+                  )}
+                </div>
                 <button
                   type="button"
-                  className={secondaryButton}
-                  onClick={() => goToStep(stepIndex - 1)}
+                  onClick={() => closeTour()}
+                  aria-label="Dismiss guided tour"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-content-neutral-600 hover:bg-surface-neutral-100"
                 >
-                  <ArrowLeft size={14} aria-hidden="true" />
-                  Back
+                  <X size={15} aria-hidden="true" />
                 </button>
-              )}
-              <button type="button" className={primaryButton} onClick={advance}>
-                {isLast ? (
-                  <>
-                    <Check size={14} aria-hidden="true" />
-                    Done
-                  </>
-                ) : (
-                  <>
-                    Next
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </>
-                )}
-              </button>
-            </div>
+              </div>
+
+              <div className="py-3">
+                <h2
+                  ref={headingRef}
+                  tabIndex={-1}
+                  aria-describedby="workspace-tour-step-description"
+                  className="text-sm font-semibold leading-snug text-content-neutral-950 focus:outline-none"
+                >
+                  {step.title}
+                </h2>
+                <p
+                  id="workspace-tour-step-description"
+                  className="mt-1.5 text-xs leading-relaxed text-content-neutral-600"
+                >
+                  {formatShortcutText(step.body, isMac)}
+                </p>
+              </div>
+
+              <div className="flex justify-end border-t border-line-neutral-100 pt-2.5">
+                <GlassButtonGroup aria-label="Tour step controls" size="sm">
+                  {stepIndex > 0 && (
+                    <GlassButtonGroupItem onClick={() => goToStep(stepIndex - 1)}>
+                      <ArrowLeft size={14} aria-hidden="true" />
+                      Back
+                    </GlassButtonGroupItem>
+                  )}
+                  <GlassButtonGroupItem
+                    onClick={advance}
+                    className="bg-accent-solid text-white"
+                  >
+                    {isLast ? (
+                      <>
+                        <Check size={14} aria-hidden="true" />
+                        Done
+                      </>
+                    ) : (
+                      <>
+                        Next
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </>
+                    )}
+                  </GlassButtonGroupItem>
+                </GlassButtonGroup>
+              </div>
+            </GlassCard>
           </m.aside>
         )}
       </AnimatePresence>

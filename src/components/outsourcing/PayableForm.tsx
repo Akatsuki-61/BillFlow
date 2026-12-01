@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { PhoneField } from "@/components/ui/PhoneField";
 import { Button } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import {
   useActiveCurrency,
   useVendors,
@@ -37,6 +39,7 @@ export function PayableForm({
   const { vendors } = useVendors();
   const { createWorkOrder, updateWorkOrder } = useWorkOrders();
   const { activeCurrency } = useActiveCurrency();
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
   const [vendorId, setVendorId] = useState(order?.vendorId ?? "");
   const [vendor, setVendor] = useState(order?.vendorSnapshot ?? blankVendor);
   const [scope, setScope] = useState(order?.scope ?? "");
@@ -262,14 +265,16 @@ export function PayableForm({
                 />
               </label>
             </div>
-            <label className="flex items-center gap-2 border-t border-line-neutral-200 pt-3 text-xs font-medium">
-              <input
-                type="checkbox"
+            <div className="border-t border-line-neutral-200 pt-3">
+              <Checkbox
+                size="sm"
+                color={glassColor}
+                theme={glassTheme}
                 checked={useItems}
-                onChange={(event) => setUseItems(event.target.checked)}
+                onChange={setUseItems}
+                label="Itemize payable"
               />
-              Itemize payable
-            </label>
+            </div>
             {useItems ? (
               <div className="space-y-2">
                 {rows.map((row, index) => (

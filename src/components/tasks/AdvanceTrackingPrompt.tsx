@@ -6,6 +6,7 @@ import { useData } from "@/lib/data/DataProvider";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";
+import { GlassActionButton } from "@/components/liquid-glass";
 import { formatCents } from "@/lib/format";
 import type { TrackingOffer } from "@/types/workflow";
 
@@ -48,11 +49,17 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
       chosen.current = false;
       setError(error instanceof Error ? error.message : "Could not create the tasks. Try again.");
       setBusy(false);
+      throw error;
     }
   };
 
   return (
-    <Dialog onClose={() => { if (!busy) onLater(); }} width={620}>
+    <Dialog
+      alert
+      ariaLabel="Create tasks for this invoice"
+      onClose={() => { if (!busy) onLater(); }}
+      width={620}
+    >
       <div className="app-dialog-header app-dialog-header--stack">
         <h2>Create tasks for this invoice?</h2>
         <p>{offer.code} · {offer.clientName}</p>
@@ -67,7 +74,18 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
       </div>
       <div className="app-dialog-footer">
         <Button disabled={busy} onClick={onLater}>Later</Button>
-        <Button variant="primary" disabled={busy} onClick={() => void createTasks()}>Create Tasks</Button>
+        <GlassActionButton
+          material="tinted"
+          size="sm"
+          className="bg-accent-solid text-white"
+          pendingLabel="Creating…"
+          successLabel="Created"
+          disabled={busy}
+          onAction={createTasks}
+          onActionError={() => {}}
+        >
+          Create Tasks
+        </GlassActionButton>
       </div>
     </Dialog>
   );

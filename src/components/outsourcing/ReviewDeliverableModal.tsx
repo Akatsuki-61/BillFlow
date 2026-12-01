@@ -5,6 +5,8 @@ import { ExternalLink, FileCheck } from "@/components/icons";
 import { m } from "motion/react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import { SPRING_NAV_GLIDE } from "@/lib/motion";
 import { formatCents } from "@/lib/format";
 import { formatExternalUrl, openExternalLink } from "@/lib/deliveryUrl";
@@ -39,6 +41,7 @@ export function ReviewDeliverableModal({
   onSubmit,
   onClose,
 }: ReviewDeliverableModalProps) {
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
   return (
     <Dialog onClose={onClose} width={620}>
       <div className="app-dialog-header">
@@ -173,24 +176,15 @@ export function ReviewDeliverableModal({
 
           {workOrder.taskId && (
             <div className="p-3 rounded-xl bg-surface-purple-50/50 border border-line-purple-200/70">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={reviewUpdateTask}
-                  onChange={(e) => setReviewUpdateTask(e.target.checked)}
-                  className="mt-0.5 rounded border-line-purple-300 text-accent focus:ring-accent"
-                />
-                <div className="text-xs">
-                  <span className="font-semibold text-content-purple-900 block">
-                    Update original task in Kanban board after review
-                  </span>
-                  <span className="text-content-purple-700 text-[11px] mt-0.5 block">
-                    Syncs the delivered URL and sets the linked task to{" "}
-                    {reviewStatus === "done" ? "Done" : "Under Review"}{" "}
-                    automatically.
-                  </span>
-                </div>
-              </label>
+              <Checkbox
+                size="sm"
+                color={glassColor}
+                theme={glassTheme}
+                checked={reviewUpdateTask}
+                onChange={setReviewUpdateTask}
+                label="Update original task in Kanban board after review"
+                description={`Syncs the delivered URL and sets the linked task to ${reviewStatus === "done" ? "Done" : "Under Review"} automatically.`}
+              />
             </div>
           )}
         </div>

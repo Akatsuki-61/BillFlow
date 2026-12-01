@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Workspace";
+import { GlassSlideToConfirm } from "@/components/liquid-glass";
 import {
   GlassAccordion,
   GlassAccordionContent,
@@ -62,6 +63,42 @@ export function PayoutLedger({
       active = false;
     };
   }, [selectedPayoutId, workflow]);
+
+  const submitPayout = async () => {
+    const amountCents = Math.round(Number(amount) * 100);
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+      const msg = "Enter an installment amount greater than zero.";
+      setError(msg);
+      throw new Error(msg);
+    }
+    const key = `${amountCents}:${date}`;
+    if (request.current?.key !== key)
+      request.current = { key, id: crypto.randomUUID() };
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const updated = await recordWorkOrderPayout({
+        workOrderId: order.id,
+        amountCents,
+        paidAt: date,
+        requestId: request.current!.id,
+      });
+      request.current = null;
+      onChange(updated);
+      setAmount("");
+      setMessage("Payout recorded.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not update the payout ledger.",
+      );
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async (operation: () => Promise<void>) => {
     if (busy) return;
@@ -126,63 +163,61 @@ export function PayoutLedger({
 
       {balance > 0 && (
         <form
-          className="flex items-end flex-wrap gap-2 pt-3 border-t border-line-neutral-200"
+          className="space-y-3 pt-3 border-t border-line-neutral-200"
           onSubmit={(event) => {
             event.preventDefault();
-            const amountCents = Math.round(Number(amount) * 100);
-            const key = `${amountCents}:${date}`;
-            if (request.current?.key !== key)
-              request.current = { key, id: crypto.randomUUID() };
-            void run(async () => {
-              const updated = await recordWorkOrderPayout({
-                workOrderId: order.id,
-                amountCents,
-                paidAt: date,
-                requestId: request.current!.id,
-              });
-              request.current = null;
-              onChange(updated);
-              setAmount("");
-              setMessage("Payout recorded.");
-            });
+            void submitPayout().catch(() => {});
           }}
         >
-          <label className="space-y-1 text-xs">
-            <span className="block">Installment ({order.currency})</span>
-            <input
-              type="number"
-              className="ui-field w-32"
-              min="0.01"
-              max={balance / 100}
-              step="0.01"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              placeholder={(balance / 100).toFixed(2)}
-              required
-            />
-          </label>
-          <label className="space-y-1 text-xs">
-            <span className="block">Paid on</span>
-            <input
-              type="date"
-              className="ui-field"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              required
-            />
-          </label>
-          <Button size="small" variant="primary" type="submit" disabled={busy}>
-            Record payout
-          </Button>
-          <Button
-            size="small"
-            variant="ghost"
-            type="button"
-            disabled={busy}
-            onClick={() => setAmount((balance / 100).toFixed(2))}
-          >
-            Use full balance
-          </Button>
+          <div className="flex items-end flex-wrap gap-2">
+            <label className="space-y-1 text-xs">
+              <span className="block">Installment ({order.currency})</span>
+              <input
+                type="number"
+                className="ui-field w-32"
+                min="0.01"
+                max={balance / 100}
+                step="0.01"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                placeholder={(balance / 100).toFixed(2)}
+                required
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="block">Paid on</span>
+              <input
+                type="date"
+                className="ui-field"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                required
+              />
+            </label>
+            <Button
+              size="small"
+              variant="ghost"
+              type="button"
+              disabled={busy}
+              onClick={() => setAmount((balance / 100).toFixed(2))}
+            >
+              Use full balance
+            </Button>
+          </div>
+          <div className="max-w-xs">
+            <GlassSlideToConfirm
+              size="sm"
+              fillClassName="bg-emerald-600 text-white"
+              pendingLabel="Recording…"
+              successLabel="Paid"
+              resetAfter={1600}
+              disabled={busy || !amount || Number(amount) <= 0}
+              onConfirm={submitPayout}
+              onConfirmError={() => {}}
+            >
+              Slide to confirm payout
+            </GlassSlideToConfirm>
+          </div>
         </form>
       )}
 

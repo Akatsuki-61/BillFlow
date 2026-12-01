@@ -4,6 +4,8 @@ import React from "react";
 import { CheckSquare, ListChecks } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import { formatCents, formatDateDisplay } from "@/lib/format";
 import type { ClientWithStats, Currency } from "@/types/billing";
 import type { TaskItem } from "@/types/tasks";
@@ -49,6 +51,7 @@ export function ImportCompletedTasksModal({
   onImportSelected,
   onClose,
 }: ImportCompletedTasksModalProps) {
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
   return (
     <Dialog onClose={onClose} width={680}>
       <div className="app-dialog-header">
@@ -162,19 +165,20 @@ export function ImportCompletedTasksModal({
                         : "border-line-neutral-200 bg-surface-neutral-50/60 hover:border-line-neutral-300"
                     }`}
                   >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {}}
-                        className="mt-0.5 w-4 h-4 rounded text-accent focus:ring-accent cursor-pointer shrink-0"
-                        aria-label={`Select task ${task.title}`}
-                      />
+                    <div
+                      className="flex items-start gap-3 min-w-0 flex-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-semibold text-content-neutral-900 truncate">
-                            {task.title}
-                          </span>
+                        <Checkbox
+                          size="sm"
+                          color={glassColor}
+                          theme={glassTheme}
+                          checked={isChecked}
+                          onChange={() => onToggleTask(task)}
+                          label={task.title}
+                        />
+                        <div className="flex items-center gap-2 flex-wrap pl-7">
                           <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface border border-line-neutral-200 text-content-neutral-600">
                             {task.category}
                           </span>
@@ -184,7 +188,7 @@ export function ImportCompletedTasksModal({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] text-content-neutral-400">
+                        <div className="flex items-center gap-3 text-[11px] text-content-neutral-400 pl-7">
                           <span>
                             Completed:{" "}
                             {task.completedAt

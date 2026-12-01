@@ -116,16 +116,20 @@ export function Switch({
   checked,
   onChange,
   label,
+  disabled = false,
+  name,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  disabled?: boolean;
+  name?: string;
 }) {
   const { color, theme } = useGlassAccent();
 
   return (
     <label
-      className="inline-flex items-center cursor-pointer"
+      className={`inline-flex items-center ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
       data-glass-control=""
     >
       <span className="sr-only">{label}</span>
@@ -134,6 +138,8 @@ export function Switch({
         onChange={onChange}
         label=""
         size="sm"
+        disabled={disabled}
+        name={name}
         color={color}
         theme={theme}
       />

@@ -41,6 +41,9 @@ import {
 import type { AccentPreference } from "@/lib/theme";
 import type { Currency } from "@/types/billing";
 import { useData } from "@/lib/data/DataProvider";
+import { GlassCard } from "@/components/liquid-glass";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { GLASS_PANE_OPTICS, useGlassAccent } from "@/lib/liquid-glass-theme";
 
 type InternalView = "select" | "unlock" | "form";
 type LockInputMode = "pin" | "alphanumeric";
@@ -83,6 +86,7 @@ export function ProfileGateModal() {
     deleteProfile,
   } = useProfiles();
   const { settings } = useData();
+  const { color: glassColor } = useGlassAccent();
 
   const [view, setView] = useState<InternalView>("select");
   const [isManageMode, setIsManageMode] = useState(false);
@@ -525,7 +529,7 @@ export function ProfileGateModal() {
           initial={{ opacity: 0, scale: 1.015 }}
           animate={{ opacity: 1, scale: 1, transition: SPRING_MODAL_SHEET }}
           exit={{ opacity: 0, scale: 0.985, transition: EXIT_MODAL_SHEET }}
-          className="fixed inset-0 z-[120] flex flex-col overflow-y-auto select-none text-white app-no-drag"
+          className="glass-ambient-stage fixed inset-0 z-[120] flex flex-col overflow-y-auto select-none text-white app-no-drag"
           style={{
             backgroundColor: "rgba(8, 9, 13, 0.985)",
             backdropFilter: "blur(20px) saturate(140%)",
@@ -718,6 +722,12 @@ export function ProfileGateModal() {
           exit={{ opacity: 0, y: -8, scale: 0.98, transition: EXIT_MODAL_SHEET }}
           className="absolute inset-0 min-h-full flex flex-col items-center justify-center px-6 py-8 text-center max-w-lg mx-auto w-full"
         >
+          <GlassCard
+            tint={0.68}
+            blur={10.25}
+            optics={GLASS_PANE_OPTICS}
+            className="w-full rounded-[28px] border border-white/12 bg-zinc-950/55 p-6 sm:p-8 flex flex-col items-center shadow-2xl"
+          >
           <ProfileAvatarTile
             avatar={unlockTarget.avatar}
             photoData={unlockTarget.photoData}
@@ -861,6 +871,7 @@ export function ProfileGateModal() {
               </button>
             </div>
           </form>
+          </GlassCard>
         </m.div>
       )}
 
@@ -876,6 +887,12 @@ export function ProfileGateModal() {
           className="absolute inset-0 min-h-full flex items-center justify-center px-6 py-6"
         >
           <div className={formTargetId ? "w-full max-w-md" : "w-full max-w-3xl"}>
+            <GlassCard
+              tint={0.68}
+              blur={10.25}
+              optics={GLASS_PANE_OPTICS}
+              className="w-full rounded-[28px] border border-white/12 bg-zinc-950/60 p-6 sm:p-8 shadow-2xl"
+            >
             <div className="border-b border-white/10 pb-5 mb-7">
               <h1 className="text-2xl sm:text-4xl font-medium tracking-tight text-white">
                 {formTargetId ? "Manage profile access" : "Add Profile"}
@@ -1073,7 +1090,10 @@ export function ProfileGateModal() {
 
                   {/* Passcode Lock Card (4-Digit PIN OR Alphanumeric Password) */}
                   <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-4">
-                    <label className="flex items-center justify-between cursor-pointer">
+                    <div
+                      className="flex items-center justify-between gap-3 cursor-pointer"
+                      onClick={() => setFormEnablePassword((prev) => !prev)}
+                    >
                       <div className="flex items-center gap-2.5">
                         <KeyRound className="w-4 h-4 text-amber-400" />
                         <div>
@@ -1087,15 +1107,19 @@ export function ProfileGateModal() {
                           </div>
                         </div>
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={formEnablePassword}
-                        onChange={(e) =>
-                          setFormEnablePassword(e.target.checked)
-                        }
-                        className="w-4 h-4 accent-white rounded cursor-pointer"
-                      />
-                    </label>
+                      <div
+                        className="shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Checkbox
+                          size="sm"
+                          color={glassColor}
+                          theme="dark"
+                          checked={formEnablePassword}
+                          onChange={setFormEnablePassword}
+                        />
+                      </div>
+                    </div>
 
                     {formTargetId &&
                       profiles.find((p) => p.id === formTargetId)
@@ -1299,6 +1323,7 @@ export function ProfileGateModal() {
                 )}
               </div>
             </form>
+            </GlassCard>
           </div>
         </m.div>
       )}

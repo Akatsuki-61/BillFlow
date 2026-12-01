@@ -15,6 +15,7 @@ import {
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";
+import { GlassActionButton, GlassBadge } from "@/components/liquid-glass";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
 
@@ -97,9 +98,12 @@ export function UpdateDialog() {
                 )}
               </div>
               <div className="min-w-0">
-                <h2 className="!text-[20px] !font-semibold !leading-tight">
-                  {title}
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="!text-[20px] !font-semibold !leading-tight">
+                    {title}
+                  </h2>
+                  {isAvailable && <GlassBadge>New</GlassBadge>}
+                </div>
                 <p className="!mt-1 tabular-nums">{subtitle}</p>
               </div>
             </div>
@@ -257,19 +261,23 @@ export function UpdateDialog() {
                     <span>Later</span>
                   </Button>
                   {status.asset ? (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="small"
-                      onClick={() => void downloadUpdate()}
+                    <GlassActionButton
+                      material="tinted"
+                      size="sm"
+                      className="bg-accent-solid text-white"
+                      pendingLabel="Starting…"
+                      successLabel="Downloading"
+                      resetAfter={1500}
+                      onAction={downloadUpdate}
+                      onActionError={() => {}}
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download Update</span>
-                    </Button>
+                      Download Update
+                    </GlassActionButton>
                   ) : (
                     <Button
                       type="button"
                       variant="primary"
+                      glass="tinted"
                       size="small"
                       onClick={() => void openReleasePage()}
                     >
@@ -288,19 +296,19 @@ export function UpdateDialog() {
                   >
                     <span>Later</span>
                   </Button>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="small"
-                    onClick={() => void installUpdate()}
+                  <GlassActionButton
+                    material="tinted"
+                    size="sm"
+                    className="bg-accent-solid text-white"
+                    pendingLabel="Installing…"
+                    successLabel="Launching"
+                    onAction={installUpdate}
+                    onActionError={() => {}}
                   >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    <span>
-                      {status.canInstallInPlace
-                        ? "Install & Restart"
-                        : "Install Update"}
-                    </span>
-                  </Button>
+                    {status.canInstallInPlace
+                      ? "Install & Restart"
+                      : "Install Update"}
+                  </GlassActionButton>
                 </>
               ) : (
                 <>

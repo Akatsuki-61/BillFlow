@@ -15,6 +15,8 @@ import {
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";
+import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 import {
   useCatalog,
   useClients,
@@ -58,6 +60,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
   const { showToast } = useToast();
   const { convert } = useReportingData();
   const { isElectron } = useData();
+  const { color: glassColor, theme: glassTheme } = useGlassAccent();
   const {
     recurringRules,
     createRecurringRule,
@@ -862,17 +865,14 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                   </label>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-content-neutral-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formAutoExportPdf}
-                    onChange={(e) => setFormAutoExportPdf(e.target.checked)}
-                    className="rounded border-line-neutral-300 text-accent"
-                  />
-                  <span>
-                    Automatically export invoice PDF to the configured export folder on run
-                  </span>
-                </label>
+                <Checkbox
+                  size="sm"
+                  color={glassColor}
+                  theme={glassTheme}
+                  checked={formAutoExportPdf}
+                  onChange={setFormAutoExportPdf}
+                  label="Automatically export invoice PDF to the configured export folder on run"
+                />
 
                 <div className="p-3.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 flex items-center justify-between text-xs">
                   <span className="text-content-neutral-600 font-medium">
