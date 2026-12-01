@@ -26,6 +26,7 @@ import { UpdateDialog } from "@/components/ui/UpdateDialog";
 
 import { WorkspaceTour } from "@/components/onboarding/WorkspaceTour";
 import { KeyboardShortcutsModal } from "@/components/onboarding/KeyboardShortcutsModal";
+import { GlassStyles } from "@/components/liquid-glass";
 import "./globals.css";
 
 const inter = localFont({
@@ -58,6 +59,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </head>
       <body className="h-screen bg-canvas text-content-neutral-900 flex flex-col antialiased selection:bg-surface-purple-100 selection:text-content-purple-900 overflow-hidden">
+        <GlassStyles />
         <ThemeProvider>
           <ToastProvider>
             <NavProvider>

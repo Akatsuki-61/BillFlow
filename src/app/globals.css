@@ -47,6 +47,12 @@ body {
   [role="button"],
   [role="dialog"],
   [data-motion-surface],
+  [data-glass-host],
+  [data-glass-anchor],
+  [data-glass-popup],
+  [data-glass-accordion-item],
+  [data-glass-pick],
+  [data-glass-control],
   .app-dialog-backdrop,
   .app-dialog,
   .app-dialog-close
@@ -71,8 +77,13 @@ body {
   letter-spacing: -0.03em;
 }
 
-/* Shared interaction rhythm: crisp tactile press without underdamped bounce (scale: 1 at rest & hover). */
-:where(button, a, input, select, textarea, [role="button"]) {
+/* Shared interaction rhythm: crisp tactile press without underdamped bounce (scale: 1 at rest & hover).
+   Exclude Liquid Glass hosts/controls so engine.ts & Three.js springs own transforms cleanly. */
+:where(button, a, input, select, textarea, [role="button"]):not(
+    [data-glass-host]
+  ):not([data-glass-anchor]):not([data-glass-popup]):not([data-glass-pick]):not(
+    [data-glass-control]
+  ):not([data-glass-host] [role="radio"]):not([data-glass-host] [role="tab"]) {
   transition:
     color var(--motion-fast) var(--ease-on-screen),
     background-color var(--motion-fast) var(--ease-on-screen),
@@ -86,6 +97,10 @@ body {
 
 :where(button, [role="button"]):not(:disabled):not(
     [aria-disabled="true"]
+  ):not([data-glass-host]):not([data-glass-anchor]):not([data-glass-popup]):not(
+    [data-glass-pick]
+  ):not([data-glass-control]):not([data-glass-host] [role="radio"]):not(
+    [data-glass-host] [role="tab"]
   ):active {
   scale: 0.97;
   translate: 0 0.5px;
@@ -103,7 +118,9 @@ body {
   cursor: not-allowed;
 }
 
-:where(button > svg, a > svg, a > div > svg) {
+:where(button > svg, a > svg, a > div > svg):not([data-glass-host] svg):not(
+    [data-glass-popup] svg
+  ) {
   transform-origin: center;
   transition:
     transform var(--motion-normal) var(--motion-ease),
@@ -192,7 +209,9 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
     translate: none;
   }
 
-  :where(button, a):not(:disabled):not([aria-disabled="true"]):hover
+  :where(button, a):not(:disabled):not([aria-disabled="true"]):not(
+      [data-glass-host]
+    ):not([data-glass-popup]):hover
     > svg:not([class*="hover:scale"]) {
     scale: 1.04;
   }
@@ -1635,6 +1654,60 @@ input[type="checkbox"] {
   line-height: 1.5;
 }
 
+.workspace-nav {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--theme-accent-solid) 6%, var(--theme-canvas)) 0%,
+    var(--theme-canvas) 38%,
+    color-mix(in srgb, var(--theme-accent-solid) 7%, var(--theme-canvas)) 100%
+  );
+}
+:root[data-theme="dark"] .workspace-nav {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--theme-accent-solid) 11%, var(--theme-canvas)) 0%,
+    var(--theme-canvas) 38%,
+    color-mix(in srgb, var(--theme-accent-solid) 12%, var(--theme-canvas)) 100%
+  );
+}
+
+.glass-ambient-stage {
+  background:
+    radial-gradient(
+      900px 420px at 14% 12%,
+      color-mix(in srgb, var(--theme-accent-solid) 14%, transparent) 0%,
+      transparent 68%
+    ),
+    radial-gradient(
+      760px 380px at 88% 82%,
+      color-mix(in srgb, var(--data-blue) 11%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--theme-accent-solid) 4%, var(--theme-canvas)) 0%,
+      var(--theme-canvas) 100%
+    );
+}
+:root[data-theme="dark"] .glass-ambient-stage {
+  background:
+    radial-gradient(
+      900px 420px at 14% 12%,
+      color-mix(in srgb, var(--theme-accent-solid) 20%, transparent) 0%,
+      transparent 68%
+    ),
+    radial-gradient(
+      760px 380px at 88% 82%,
+      color-mix(in srgb, var(--data-blue) 16%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--theme-accent-solid) 7%, var(--theme-canvas)) 0%,
+      var(--theme-canvas) 100%
+    );
+}
+
 .workspace-nav-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -2795,6 +2868,19 @@ button.record-status:focus-visible {
     0 32px 110px -20px rgba(0, 0, 0, 0.78),
     0 0 0 1px rgba(255, 255, 255, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.app-dialog[data-glass-ready] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.app-dialog[data-glass-ready] .app-dialog-footer {
+  background: rgba(0, 0, 0, 0.025);
+  border-top-color: rgba(0, 0, 0, 0.08);
+}
+:root[data-theme="dark"] .app-dialog[data-glass-ready] .app-dialog-footer {
+  background: rgba(255, 255, 255, 0.035);
+  border-top-color: rgba(255, 255, 255, 0.1);
 }
 .app-dialog .app-dialog-close {
   position: absolute;
