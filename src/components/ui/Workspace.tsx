@@ -1,25 +1,54 @@
 "use client";
 
 import {
-  useId,
-  useState,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { m, useReducedMotion } from "motion/react";
-import { SPRING_NAV_GLIDE, SWITCH_KNOB_TRANSITION } from "@/lib/motion";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { Switch as LiquidSwitch } from "@/components/liquid-glass/controls/Switch";
+import { useGlassAccent } from "@/lib/liquid-glass-theme";
 
 export function Button({
   variant = "secondary",
   size = "default",
+  glass = false,
+  pull,
   className = "",
   type = "button",
   title,
+  children,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger" | "menu";
   size?: "default" | "small" | "icon";
+  glass?: boolean | "clear" | "tinted";
+  pull?: boolean;
 }) {
+  if (glass) {
+    const material =
+      glass === true ? (variant === "primary" ? "tinted" : "clear") : glass;
+    const glassSize = size === "small" ? "sm" : "md";
+    const colorClass =
+      material === "tinted" && variant === "primary"
+        ? "bg-accent-solid text-white"
+        : material === "tinted" && variant === "danger"
+          ? "bg-rose-600 text-white"
+          : "";
+    return (
+      <GlassButton
+        {...(props as Record<string, unknown>)}
+        type={type}
+        title={title}
+        material={material}
+        size={glassSize}
+        pull={pull ?? variant === "primary"}
+        aria-label={props["aria-label"] ?? (size === "icon" ? title : undefined)}
+        className={`${size === "icon" ? "!px-0 w-9" : ""} ${colorClass} ${className}`}
+      >
+        {children}
+      </GlassButton>
+    );
+  }
   return (
     <button
       {...props}
@@ -27,7 +56,9 @@ export function Button({
       title={title}
       aria-label={props["aria-label"] ?? (size === "icon" ? title : undefined)}
       className={`ui-button ui-button--${variant} ui-button--${size} ${className}`}
-    />
+    >
+      {children}
+    </button>
   );
 }
 
@@ -67,35 +98,17 @@ export function SegmentedControl<T extends string>({
   options: readonly { value: T; label: ReactNode }[];
   label: string;
 }) {
-  const segmentGroupId = useId();
-  const reducedMotion = useReducedMotion();
-
   return (
-    <div className="ui-segmented" role="group" aria-label={label}>
-      {options.map((option) => {
-        const isActive = value === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={isActive}
-            data-has-pill="true"
-            onClick={() => onChange(option.value)}
-          >
-            {isActive && (
-              <m.span
-                layoutId={`segmented-pill-${segmentGroupId}`}
-                className="ui-segmented-pill"
-                transition={reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE}
-              />
-            )}
-            <span className="relative z-10 inline-flex items-center gap-1.5">
-              {option.label}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <GlassTabs<T>
+      aria-label={label}
+      value={value}
+      onValueChange={onChange}
+      options={options.map((option) => ({
+        value: option.value,
+        label: option.label,
+      }))}
+      highlightClassName="bg-[var(--ui-surface-pure)] shadow-[var(--ui-keycap-shadow)]"
+    />
   );
 }
 
@@ -108,34 +121,23 @@ export function Switch({
   onChange: (checked: boolean) => void;
   label: string;
 }) {
-  const reducedMotion = useReducedMotion();
-  const [hasToggled, setHasToggled] = useState(false);
+  const { color, theme } = useGlassAccent();
 
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      className="ui-switch"
-      onClick={() => {
-        setHasToggled(true);
-        onChange(!checked);
-      }}
+    <label
+      className="inline-flex items-center cursor-pointer"
+      data-glass-control=""
     >
-      <m.span
-        initial={false}
-        animate={
-          reducedMotion
-            ? { x: checked ? 16 : 0, scaleX: 1 }
-            : hasToggled
-              ? { x: checked ? 16 : 0, scaleX: [1, 1.12, 1] }
-              : { x: checked ? 16 : 0, scaleX: 1 }
-        }
-        whileTap={reducedMotion ? undefined : { scaleX: 1.12 }}
-        transition={reducedMotion ? { duration: 0 } : SWITCH_KNOB_TRANSITION}
+      <span className="sr-only">{label}</span>
+      <LiquidSwitch
+        checked={checked}
+        onChange={onChange}
+        label=""
+        size="sm"
+        color={color}
+        theme={theme}
       />
-    </button>
+    </label>
   );
 }
 

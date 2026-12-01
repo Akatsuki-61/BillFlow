@@ -2,8 +2,10 @@
 
 import React, { useEffect, useRef } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { GlassCard } from "@/components/liquid-glass";
+import { GLASS_PANE_OPTICS } from "@/lib/liquid-glass-theme";
 import {
-  SPRING_MENU_POPOVER,
+  LIQUID_SETTLE_SPRING,
   EXIT_MENU_POPOVER,
   POPOVER_INITIAL_SCALE,
   listRowTransition,
@@ -104,7 +106,7 @@ export function ContextMenu({
                     opacity: 1,
                     scale: 1,
                     y: 0,
-                    transition: SPRING_MENU_POPOVER,
+                    transition: LIQUID_SETTLE_SPRING,
                   }
             }
             exit={
@@ -122,36 +124,45 @@ export function ContextMenu({
               left: `${adjustedX}px`,
               transformOrigin: `${originY} ${originX}`,
             }}
-            className="fixed z-50 min-w-[200px] bg-surface/95 backdrop-blur-md rounded-xl p-1.5 shadow-[0px_4px_20px_rgba(0,0,0,0.14),0px_0px_0px_1px_rgba(0,0,0,0.08)] border border-line-neutral-200/70 select-none"
+            className="fixed z-50"
           >
-            <div className="flex flex-col gap-0.5">
-              {items.map((item, index) => (
-                <m.button
-                  key={index}
-                  type="button"
-                  initial={reducedMotion ? false : { opacity: 0, y: -3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={listRowTransition(index, Boolean(reducedMotion))}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    item.onClick();
-                    onClose();
-                  }}
-                  className={`flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer outline-none ${
-                    item.tone === "danger"
-                      ? "text-content-rose-600 hover:bg-surface-rose-50 hover:text-content-rose-700"
-                      : "text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-900"
-                  }`}
-                >
-                  {item.icon && (
-                    <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-current">
-                      {item.icon}
-                    </span>
-                  )}
-                  <span className="truncate">{item.label}</span>
-                </m.button>
-              ))}
-            </div>
+            <GlassCard
+              tint={0.6}
+              blur={10.25}
+              optics={GLASS_PANE_OPTICS}
+              className="min-w-[200px] rounded-2xl p-1.5 select-none shadow-[0px_4px_20px_rgba(0,0,0,0.14)]"
+            >
+              <div className="flex flex-col gap-0.5">
+                {items.map((item, index) => (
+                  <m.button
+                    key={index}
+                    type="button"
+                    data-glass-item=""
+                    data-glass-pick=""
+                    initial={reducedMotion ? false : { opacity: 0, y: -3 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={listRowTransition(index, Boolean(reducedMotion))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      item.onClick();
+                      onClose();
+                    }}
+                    className={`flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-xl text-xs font-medium text-left transition-colors cursor-pointer outline-none ${
+                      item.tone === "danger"
+                        ? "text-content-rose-600 hover:bg-surface-rose-50/70 hover:text-content-rose-700"
+                        : "hover:bg-current/10"
+                    }`}
+                  >
+                    {item.icon && (
+                      <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-current">
+                        {item.icon}
+                      </span>
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </m.button>
+                ))}
+              </div>
+            </GlassCard>
           </m.div>
         </div>
       )}
