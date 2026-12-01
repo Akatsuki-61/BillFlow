@@ -16,8 +16,13 @@ export function windowThemeColors() {
 function applyWindowTheme() {
   const colors = windowThemeColors();
   for (const window of BrowserWindow.getAllWindows()) {
-    window.setBackgroundColor(colors.color);
-    if (process.platform === "win32") window.setTitleBarOverlay(colors);
+    if (typeof window.isDestroyed === "function" && window.isDestroyed()) continue;
+    try {
+      window.setBackgroundColor(colors.color);
+      if (process.platform === "win32") window.setTitleBarOverlay(colors);
+    } catch {
+      // Child/dialog windows without titleBarOverlay throw if setTitleBarOverlay is called.
+    }
   }
 }
 
