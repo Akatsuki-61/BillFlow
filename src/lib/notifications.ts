@@ -76,8 +76,12 @@ function readStorageKey(profileId?: string | null): string {
   return `billflow.notification_read.${profileId || "default"}`;
 }
 
+function osSentStoragePrefix(profileId?: string | null): string {
+  return `billflow.notification_os_sent.${profileId || "default"}.`;
+}
+
 function osSentStorageKey(today: string, profileId?: string | null): string {
-  return `billflow.notification_os_sent.${profileId || "default"}.${today}`;
+  return `${osSentStoragePrefix(profileId)}${today}`;
 }
 
 function getStorage(): Storage | null {
@@ -212,10 +216,23 @@ export function markOsNotificationsSent(
   const storage = getStorage();
   if (!storage || ids.length === 0) return;
   try {
+    const currentKey = osSentStorageKey(today, profileId);
+    const prefix = osSentStoragePrefix(profileId);
+    const staleKeys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key && key.startsWith(prefix) && key !== currentKey) {
+        staleKeys.push(key);
+      }
+    }
+    for (const staleKey of staleKeys) {
+      storage.removeItem(staleKey);
+    }
+
     const current = new Set(getSentOsNotificationIds(today, profileId));
     for (const id of ids) current.add(id);
     storage.setItem(
-      osSentStorageKey(today, profileId),
+      currentKey,
       JSON.stringify(Array.from(current).slice(-300)),
     );
   } catch {
@@ -254,7 +271,9 @@ export function buildWorkspaceNotifications(params: {
 
   const unpaidInvoices = invoices.filter(
     (invoice) =>
-      invoice.status !== "DRAFT" && invoice.paidCents < invoice.amountCents,
+      invoice.status !== "DRAFT" &&
+      invoice.status !== "PAID" &&
+      invoice.paidCents < invoice.amountCents,
   );
 
   const overdueInvoices: InvoiceWithClient[] = [];
@@ -327,13 +346,14 @@ export function buildWorkspaceNotifications(params: {
   if (preferences.vendor_payouts) {
     for (const order of payouts) {
       const remaining = remainingPayout(order);
-      const isOverdue = Boolean(order.payoutDueDate) && order.payoutDueDate! < today;
+      const dueKey = order.payoutDueDate ? order.payoutDueDate.slice(0, 10) : "";
+      const isOverdue = Boolean(dueKey) && dueKey < today;
       list.push({
-        id: `wo-payout:${order.id}:${remaining}:${order.payoutDueDate || ""}`,
+        id: `wo-payout:${order.id}:${remaining}:${dueKey}`,
         category: "vendor_payouts",
         title: `${order.vendorName || "Vendor"} · ${order.taskTitle || order.scope}`,
-        detail: order.payoutDueDate
-          ? `${isOverdue ? "Overdue payout" : "Payout due"} · ${order.payoutDueDate}`
+        detail: dueKey
+          ? `${isOverdue ? "Overdue payout" : "Payout due"} · ${dueKey}`
           : "Unscheduled payout",
         href: recordLink("/outsourcing", "order", order.id),
         amount: formatMoney(remaining, order.currency),

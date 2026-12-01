@@ -272,6 +272,19 @@ export function maybeSendDailyDigest(options?: {
   return { sent: true, summary };
 }
 
+const ALLOWED_NOTIFICATION_ROUTES = new Set([
+  "/",
+  "/invoices",
+  "/tasks",
+  "/outsourcing",
+  "/clients",
+  "/expenses",
+  "/catalog",
+  "/analytics",
+  "/settings",
+  "/support",
+]);
+
 export function sendWorkspaceNotification(
   input: { title: string; body: string; route?: string },
   navigate?: (route: string) => void,
@@ -288,7 +301,7 @@ export function sendWorkspaceNotification(
     return { sent: false, reason: "EMPTY" };
   }
   const route =
-    typeof input?.route === "string" && input.route.startsWith("/")
+    typeof input?.route === "string" && ALLOWED_NOTIFICATION_ROUTES.has(input.route)
       ? input.route
       : "/";
   try {

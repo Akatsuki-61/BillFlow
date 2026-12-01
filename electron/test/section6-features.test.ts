@@ -34,6 +34,7 @@ import {
 import {
   computeFinancialDigest,
   maybeSendDailyDigest,
+  sendWorkspaceNotification,
   syncAppBadgeCount,
 } from "../digest";
 import {
@@ -74,21 +75,31 @@ function seedClient(input: {
 
 const mockBadgeSet = vi.fn();
 const mockKeychainAvailability = vi.fn(() => true);
-const mockNotifications: Array<{ title: string; body: string }> = [];
+const mockNotifications: Array<{
+  title: string;
+  body: string;
+  click?: () => void;
+}> = [];
 
 vi.mock("electron", () => {
   class MockNotification {
     title: string;
     body: string;
+    private clickHandler?: () => void;
     constructor(opts: { title: string; body: string }) {
       this.title = opts.title;
       this.body = opts.body;
     }
-    on() {
+    on(event: string, listener: () => void) {
+      if (event === "click") this.clickHandler = listener;
       return this;
     }
     show() {
-      mockNotifications.push({ title: this.title, body: this.body });
+      mockNotifications.push({
+        title: this.title,
+        body: this.body,
+        click: this.clickHandler,
+      });
     }
     static isSupported() {
       return true;
@@ -440,7 +451,45 @@ describe("Section 6 high-impact features", () => {
     expect(maybeSendDailyDigest({ today: "2026-11-19", force: true }).reason).toBe(
       "LOCKED",
     );
+    expect(
+      sendWorkspaceNotification({
+        title: "INV-001",
+        body: "Overdue invoice",
+        route: "/invoices",
+      }),
+    ).toEqual({ sent: false, reason: "LOCKED" });
     unlockProfileSession("default");
+
+    // Unlocked workspace notification validates content and allowlists routes
+    expect(
+      sendWorkspaceNotification({ title: "  ", body: "Empty title" }),
+    ).toEqual({ sent: false, reason: "EMPTY" });
+    const navigatedRoutes: string[] = [];
+    const sentNote = sendWorkspaceNotification(
+      {
+        title: "INV-001 · Overdue Client",
+        body: "Overdue · $1,200.00",
+        route: "//evil.example",
+      },
+      (route) => navigatedRoutes.push(route),
+    );
+    expect(sentNote).toEqual({ sent: true });
+    const latest = mockNotifications.at(-1);
+    expect(latest?.title).toBe("INV-001 · Overdue Client");
+    expect(latest?.body).toBe("Overdue · $1,200.00");
+    latest?.click?.();
+    expect(navigatedRoutes).toEqual(["/"]);
+
+    sendWorkspaceNotification(
+      {
+        title: "INV-001",
+        body: "Open invoices",
+        route: "/invoices",
+      },
+      (route) => navigatedRoutes.push(route),
+    );
+    mockNotifications.at(-1)?.click?.();
+    expect(navigatedRoutes).toEqual(["/", "/invoices"]);
   });
 
   it("isolates quotes from AR & analytics, renders PROPOSAL across all 5 templates, and converts in 1 click without double-conversion", () => {

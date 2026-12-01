@@ -12,6 +12,7 @@ import type {
 } from "@/types/settings";
 import {
   NOTIFICATION_CATEGORY_META,
+  NOTIFICATIONS_UPDATED_EVENT,
   getNotificationPreferences,
   setNotificationPreferences,
   type NotificationCategory,
@@ -139,14 +140,30 @@ export function FinancialDigestSettings() {
   const [digestSummary, setDigestSummary] =
     useState<FinancialDigestSummary | null>(null);
   const [isBusy, setIsBusy] = useState(false);
-  const [notificationPrefs, setNotificationPrefsState] =
-    useState<NotificationPreferences>(() =>
-      getNotificationPreferences(activeProfile?.id),
-    );
+  const [prefsState, setPrefsState] = useState<{
+    profileId?: string;
+    prefs: NotificationPreferences;
+  }>(() => ({
+    profileId: activeProfile?.id,
+    prefs: getNotificationPreferences(activeProfile?.id),
+  }));
+  const notificationPrefs =
+    prefsState.profileId === activeProfile?.id
+      ? prefsState.prefs
+      : getNotificationPreferences(activeProfile?.id);
   const notificationsDisabled = desktopSetup?.notificationsEnabled === false;
 
   useEffect(() => {
-    setNotificationPrefsState(getNotificationPreferences(activeProfile?.id));
+    const syncPrefs = () => {
+      setPrefsState({
+        profileId: activeProfile?.id,
+        prefs: getNotificationPreferences(activeProfile?.id),
+      });
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, syncPrefs);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, syncPrefs);
+    };
   }, [activeProfile?.id]);
 
   const handleToggleNotificationType = (
@@ -154,7 +171,7 @@ export function FinancialDigestSettings() {
     enabled: boolean,
   ) => {
     const next = { ...notificationPrefs, [category]: enabled };
-    setNotificationPrefsState(next);
+    setPrefsState({ profileId: activeProfile?.id, prefs: next });
     setNotificationPreferences(next, activeProfile?.id);
   };
 
@@ -279,9 +296,12 @@ export function FinancialDigestSettings() {
           {NOTIFICATION_CATEGORY_META.map((item) => (
             <label
               key={item.id}
+              htmlFor={`notification-pref-${item.id}`}
               className="flex items-start gap-2.5 rounded-xl border border-line-neutral-200 p-3 cursor-pointer hover:bg-surface-neutral-50 !mb-0"
             >
               <input
+                id={`notification-pref-${item.id}`}
+                name={`notification-${item.id}`}
                 type="checkbox"
                 checked={notificationPrefs[item.id]}
                 onChange={(event) =>

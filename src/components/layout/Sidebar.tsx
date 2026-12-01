@@ -165,6 +165,7 @@ export default function Sidebar() {
     expenses,
     vendors,
     workOrders,
+    isLoading: isDataLoading,
   } = useData();
   const { preference, setPreference } = useTheme();
   const { isOpen: aiCaptureOpen, toggleDrawer: toggleAiCapture } =
@@ -176,6 +177,7 @@ export default function Sidebar() {
     desktopSetup,
     maxProfiles,
     isGateOpen,
+    isLocked,
     openProfileGate,
     lockCurrentProfile,
   } = useProfiles();
@@ -348,25 +350,33 @@ export default function Sidebar() {
     [activeAlerts, readNotificationSet],
   );
 
+  const inFlightOsIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (
       !activeProfile?.id ||
+      isLocked ||
+      isDataLoading ||
+      desktopSetup?.permissionsPending ||
       desktopSetup?.notificationsEnabled === false ||
       !window.billflow?.digest?.notify
     ) {
       return;
     }
-    const sentSet = new Set(
-      getSentOsNotificationIds(activityDay, activeProfile.id),
+    const profileId = activeProfile.id;
+    const day = activityDay;
+    const sentSet = new Set(getSentOsNotificationIds(day, profileId));
+    const pendingKey = (id: string) => `${profileId}:${day}:${id}`;
+    const unsent = unreadAlerts.filter(
+      (alert) =>
+        !sentSet.has(alert.id) &&
+        !inFlightOsIdsRef.current.has(pendingKey(alert.id)),
     );
-    const unsent = unreadAlerts.filter((alert) => !sentSet.has(alert.id));
     if (unsent.length === 0) return;
 
-    markOsNotificationsSent(
-      activityDay,
-      unsent.map((alert) => alert.id),
-      activeProfile.id,
-    );
+    const unsentIds = unsent.map((alert) => alert.id);
+    const inFlightKeys = unsentIds.map(pendingKey);
+    for (const key of inFlightKeys) inFlightOsIdsRef.current.add(key);
 
     const payload =
       unsent.length === 1
@@ -390,11 +400,24 @@ export default function Sidebar() {
             route: unsent[0].href.split("?")[0],
           };
 
-    void window.billflow.digest.notify(payload).catch(() => {});
+    void window.billflow.digest
+      .notify(payload)
+      .then((result) => {
+        if (result?.sent) {
+          markOsNotificationsSent(day, unsentIds, profileId);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        for (const key of inFlightKeys) inFlightOsIdsRef.current.delete(key);
+      });
   }, [
     activeProfile?.id,
     activityDay,
     desktopSetup?.notificationsEnabled,
+    desktopSetup?.permissionsPending,
+    isDataLoading,
+    isLocked,
     unreadAlerts,
   ]);
 
@@ -894,39 +917,41 @@ export default function Sidebar() {
                         return (
                           <div
                             key={alert.id}
-                            className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-[12px] transition-colors ${
+                            className={`w-full rounded-[12px] p-2.5 transition-colors ${
                               isRead
                                 ? "bg-surface-neutral-50/50 opacity-65"
                                 : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
                             }`}
                           >
-                            <Link
-                              href={alert.href}
-                              onClick={() => setNotificationsOpen(false)}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                {!isRead && (
-                                  <span
-                                    aria-hidden="true"
-                                    className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                                  />
-                                )}
-                                <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-                                  {alert.title}
+                            <div className="flex items-start justify-between gap-2">
+                              <Link
+                                href={alert.href}
+                                onClick={() => setNotificationsOpen(false)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  {!isRead && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                                    />
+                                  )}
+                                  <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
+                                    {alert.title}
+                                  </p>
+                                </div>
+                                <p className="text-[11.5px] text-content-neutral-600 truncate">
+                                  {alert.detail}
                                 </p>
-                              </div>
-                              <p className="text-[11.5px] text-content-neutral-600 truncate">
-                                {alert.detail}
-                              </p>
-                            </Link>
-                            <div className="flex items-center gap-2 shrink-0">
+                              </Link>
                               {alert.amount && (
-                                <span className="text-xs tabular-nums text-content-neutral-900">
+                                <span className="text-xs font-medium tabular-nums text-content-neutral-900 shrink-0 text-right">
                                   {alert.amount}
                                 </span>
                               )}
-                              {!isRead && (
+                            </div>
+                            {!isRead && (
+                              <div className="mt-1.5 flex justify-end">
                                 <button
                                   type="button"
                                   title="Mark as read"
@@ -940,13 +965,13 @@ export default function Sidebar() {
                                     );
                                     setReadNotificationIds(next);
                                   }}
-                                  className="px-2 py-1 rounded-[8px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Check className="w-3 h-3" />
                                   <span>Mark as read</span>
                                 </button>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })}

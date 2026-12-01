@@ -4,8 +4,10 @@ import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   getNotificationPreferences,
   getReadNotificationIds,
+  getSentOsNotificationIds,
   markAllNotificationsRead,
   markNotificationRead,
+  markOsNotificationsSent,
   setNotificationPreferences,
 } from "@/lib/notifications";
 import type { InvoiceWithClient } from "@/types/billing";
@@ -154,6 +156,56 @@ describe("workspace notifications", () => {
     expect(getReadNotificationIds("prof-1")).toEqual([
       "inv-overdue:1:100",
       "task-due:2:2026-12-01",
+    ]);
+  });
+
+  it("excludes PAID invoices, normalizes payoutDueDate timestamps, and prunes previous-day OS sent keys", () => {
+    const items = buildWorkspaceNotifications({
+      today: "2026-12-01",
+      invoices: [
+        {
+          id: "inv-paid",
+          code: "INV-010",
+          clientName: "Paid Corp",
+          status: "PAID",
+          dueDate: "2026-11-01",
+          amountCents: 100000,
+          paidCents: 0,
+          currency: "USD",
+        },
+      ] as InvoiceWithClient[],
+      tasks: [],
+      workOrders: [
+        {
+          id: "wo-iso",
+          vendorName: "Dev Studio",
+          taskTitle: "API polish",
+          scope: "API polish",
+          feeCents: 25000,
+          payoutAmountCents: 0,
+          currency: "USD",
+          payoutDueDate: "2026-11-30T00:00:00.000Z",
+          status: "done",
+        },
+      ] as WorkOrderItem[],
+      reportingCurrency: "USD",
+      convert: (cents) => cents,
+      preferences: DEFAULT_NOTIFICATION_PREFERENCES,
+    });
+
+    expect(items).toHaveLength(1);
+    expect(items[0].category).toBe("vendor_payouts");
+    expect(items[0].detail).toBe("Overdue payout · 2026-11-30");
+    expect(items[0].id).toBe("wo-payout:wo-iso:25000:2026-11-30");
+
+    markOsNotificationsSent("2026-11-30", ["old-1"], "prof-1");
+    markOsNotificationsSent("2026-11-30", ["other-profile"], "prof-2");
+    markOsNotificationsSent("2026-12-01", ["new-1"], "prof-1");
+
+    expect(getSentOsNotificationIds("2026-11-30", "prof-1")).toEqual([]);
+    expect(getSentOsNotificationIds("2026-12-01", "prof-1")).toEqual(["new-1"]);
+    expect(getSentOsNotificationIds("2026-11-30", "prof-2")).toEqual([
+      "other-profile",
     ]);
   });
 });
