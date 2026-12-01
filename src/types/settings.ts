@@ -57,6 +57,7 @@ export interface RollingBackupStatus {
   retention: number;
   intervalHours: number;
   lastRunAt: string | null;
+  lastError?: string | null;
   hasPassphrase: boolean;
   backupCount: number;
   dbQuickCheckOk: boolean;

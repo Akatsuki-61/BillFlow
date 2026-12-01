@@ -18,6 +18,7 @@ import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";
 import { useCatalog, useClients, useData, useQuotes, useSettings } from "@/lib/data/DataProvider";
+import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import { useToast } from "@/context/ToastContext";
@@ -104,6 +105,7 @@ function toPreviewInvoice(quote: QuoteWithClient): InvoiceWithClient {
 
 export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const { showToast } = useToast();
+  const { convert } = useReportingData();
   const { isElectron } = useData();
   const { pendingQuoteDraft, consumePendingQuoteDraft } = useAiCapture();
   const {
@@ -162,6 +164,22 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     { id: "line-1", description: "", quantity: 1, unitPrice: "0" },
   ]);
   const [isSaving, setIsSaving] = useState(false);
+
+  const changeCurrency = (currency: Currency) => {
+    if (currency === formCurrency) return true;
+    const updated = formItems.map((line) => {
+      if (!line.catalogId) return line;
+      const price = convert(parseAmountToCents(line.unitPrice), formCurrency, currency);
+      return price === null ? null : { ...line, unitPrice: (price / 100).toFixed(2) };
+    });
+    if (updated.some((line) => line === null)) {
+      showToast("Load exchange rates before changing the currency of catalog prices.", "error");
+      return false;
+    }
+    setFormItems(updated.filter((line) => line !== null));
+    setFormCurrency(currency);
+    return true;
+  };
 
   const openNewQuoteModal = async () => {
     const today = localDateKey();
@@ -693,11 +711,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                       required
                       value={formClientId}
                       onChange={(e) => {
-                        setFormClientId(e.target.value);
                         const match = activeClients.find(
                           (c) => c.id === e.target.value,
                         );
-                        if (match) setFormCurrency(match.currency);
+                        if (match && !changeCurrency(match.currency)) return;
+                        setFormClientId(e.target.value);
                       }}
                       className="ui-field w-full px-3"
                     >
@@ -792,6 +810,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                             (it) => it.id === e.target.value,
                           );
                           if (!selected) return;
+                          const converted = convert(selected.priceCents, selected.currency, formCurrency);
+                          if (converted === null) {
+                            showToast("Load exchange rates before adding this catalog item.", "error");
+                            return;
+                          }
                           setFormItems((prev) => [
                             ...prev.filter((r) => r.description.trim() !== ""),
                             {
@@ -799,18 +822,21 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                               catalogId: selected.id,
                               description: selected.title,
                               quantity: 1,
-                              unitPrice: (selected.priceCents / 100).toFixed(2),
+                              unitPrice: (converted / 100).toFixed(2),
                             },
                           ]);
                         }}
                         className="ui-field px-2.5 text-xs max-w-[220px]"
                       >
                         <option value="">+ Add from Catalog...</option>
-                        {catalogItems.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title} ({formatCents(c.priceCents, c.currency)})
-                          </option>
-                        ))}
+                        {catalogItems.map((item) => {
+                          const original = formatCents(item.priceCents, item.currency);
+                          const converted = convert(item.priceCents, item.currency, formCurrency);
+                          const price = item.currency === formCurrency
+                            ? original
+                            : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
+                          return <option key={item.id} value={item.id}>{item.title} ({price})</option>;
+                        })}
                       </select>
                     )}
                   </div>
@@ -916,7 +942,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                     </span>
                     <select
                       value={formCurrency}
-                      onChange={(e) => setFormCurrency(e.target.value as Currency)}
+                      onChange={(e) => changeCurrency(e.target.value as Currency)}
                       className="ui-field w-full px-3 text-xs"
                     >
                       <option value="USD">USD</option>

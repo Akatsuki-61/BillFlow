@@ -278,6 +278,10 @@ function ExpensesContent() {
     null,
   );
   const [hasExpenseDraft, setHasExpenseDraft] = useState(false);
+  const savingExpense = useRef(false);
+  const [isSavingExpense, setIsSavingExpense] = useState(false);
+  const expenseRequest = useRef<{ id: string; details: string } | null>(null);
+  const [receiptRetryId, setReceiptRetryId] = useState<string | null>(null);
   const [isScanningReceipt, setIsScanningReceipt] = useState(false);
   const [receiptScanResult, setReceiptScanResult] =
     useState<AiExpenseReceiptScanResult | null>(null);
@@ -317,10 +321,13 @@ function ExpensesContent() {
   };
 
   const closeLogExpenseModal = (saveDraft = true) => {
-    if (saveDraft && !editingExpense) {
+    if (saveDraft && savingExpense.current) return;
+    if (saveDraft && !editingExpense && !receiptRetryId) {
       saveExpenseDraft();
     }
     setIsLogModalOpen(false);
+    expenseRequest.current = null;
+    setReceiptRetryId(null);
     setEditingExpense(null);
     setStagedReceipt(null);
     setIsDraggingModalReceipt(false);
@@ -581,86 +588,67 @@ function ExpensesContent() {
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.merchant.trim() || !formData.amount) return;
+    if (savingExpense.current || !formData.merchant.trim() || !formData.amount) return;
+    const parsedAmount = Number(formData.amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
 
-    const parsedAmount = parseFloat(formData.amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) return;
-
-    const amountCents = Math.round(parsedAmount * 100);
-
+    savingExpense.current = true;
+    setIsSavingExpense(true);
     try {
-      if (editingExpense) {
-        const updated = await updateExpense(editingExpense.id, {
-          merchant: formData.merchant.trim(),
-          description:
-            formData.description.trim() || "General operational expense",
-          category: formData.category,
-          amountCents,
-          currency: (formData.currency as Currency) || activeCurrency || "LKR",
-          incurredAt: formData.date,
-          deductible: formData.deductible,
-          invoiceId: formData.invoiceId || null,
-        });
-        if (stagedReceipt) {
-          await workflow.attachments.select(
-            { type: "expense", id: updated.id },
-            crypto.randomUUID(),
-            stagedReceipt.path,
-          );
-        }
-        closeLogExpenseModal(false);
-        showToast(
-          `Updated expense of ${formatCents(amountCents, formData.currency)} for ${updated.merchant}.`,
+      if (receiptRetryId) {
+        const attached = await workflow.attachments.select(
+          { type: "expense", id: receiptRetryId },
+          crypto.randomUUID(),
         );
+        if (!attached) return;
+        closeLogExpenseModal(false);
+        showToast("Receipt attached.");
         return;
       }
 
-      const created = await createExpense({
+      const input = {
         merchant: formData.merchant.trim(),
-        description:
-          formData.description.trim() || "General operational expense",
+        description: formData.description.trim() || "General operational expense",
         category: formData.category,
-        amountCents,
+        amountCents: Math.round(parsedAmount * 100),
         currency: (formData.currency as Currency) || activeCurrency || "LKR",
         incurredAt: formData.date,
         deductible: formData.deductible,
         invoiceId: formData.invoiceId || null,
-      });
+      };
+      const details = JSON.stringify(input);
+      if (expenseRequest.current?.details !== details) {
+        expenseRequest.current = { id: crypto.randomUUID(), details };
+      }
+      const saved = editingExpense
+        ? await updateExpense(editingExpense.id, input)
+        : await createExpense({ ...input, requestId: expenseRequest.current.id });
+      if (!editingExpense) await clearExpenseDraft();
 
-      if (stagedReceipt && created?.id) {
-        const requestId = crypto.randomUUID();
+      if (stagedReceipt) {
         try {
-          await workflow.attachments.select(
-            { type: "expense", id: created.id },
-            requestId,
+          const attached = await workflow.attachments.select(
+            { type: "expense", id: saved.id },
+            crypto.randomUUID(),
             stagedReceipt.path,
           );
-        } catch (attErr) {
-          console.error("Receipt attach failed:", attErr);
+          if (!attached) throw new Error("Could not attach the receipt.");
+        } catch {
+          setReceiptRetryId(saved.id);
+          return;
         }
       }
 
-      clearExpenseDraft();
       closeLogExpenseModal(false);
-      setFormData({
-        merchant: "",
-        description: "",
-        category: "SOFTWARE",
-        amount: "",
-        currency: activeCurrency || "LKR",
-        date: localDateKey(new Date()),
-        deductible: true,
-        invoiceId: "",
-      });
-      showToast(
-        `Logged expense of ${formatCents(amountCents, formData.currency)} for ${created.merchant}!`,
-      );
+      showToast(`Saved expense of ${formatCents(input.amountCents, input.currency)} for ${saved.merchant}.`);
     } catch (err) {
-      console.error(err);
       showToast(
         err instanceof Error ? err.message : "Failed to save expense",
         "error",
       );
+    } finally {
+      savingExpense.current = false;
+      setIsSavingExpense(false);
     }
   };
 
@@ -1528,7 +1516,7 @@ function ExpensesContent() {
               </div>
             )}
             <form onSubmit={handleSaveExpense} className="app-dialog-form">
-              <div className="app-dialog-body">
+              <fieldset className="app-dialog-body min-w-0" disabled={isSavingExpense || Boolean(receiptRetryId)}>
                 {/* Row 1: Merchant & Category */}
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
@@ -1850,17 +1838,23 @@ function ExpensesContent() {
                     )}
                   </div>
                 </div>
-              </div>
+              </fieldset>
+              {receiptRetryId && (
+                <p role="status" className="px-5 pb-3 text-sm text-content-amber-700">
+                  The expense was saved. Choose the receipt again to attach it.
+                </p>
+              )}
               <div className="app-dialog-footer">
                 <Button
                   variant="secondary"
                   type="button"
+                  disabled={isSavingExpense}
                   onClick={() => closeLogExpenseModal()}
                 >
-                  Cancel
+                  {receiptRetryId ? "Close" : "Cancel"}
                 </Button>
-                <Button variant="primary" type="submit">
-                  {editingExpense ? "Save Changes" : "Save Expense"}
+                <Button variant="primary" type="submit" disabled={isSavingExpense}>
+                  {isSavingExpense ? "Saving…" : receiptRetryId ? "Retry Attachment" : editingExpense ? "Save Changes" : "Save Expense"}
                 </Button>
               </div>
             </form>

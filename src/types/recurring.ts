@@ -71,6 +71,7 @@ export interface NewRecurringRuleInput {
 export type RecurringRulePatchInput = Partial<NewRecurringRuleInput>;
 
 export interface RecurringRunResult {
+  needsReview: string[];
   generated: Array<{
     ruleId: string;
     invoiceId: string;

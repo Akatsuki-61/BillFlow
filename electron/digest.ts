@@ -2,7 +2,7 @@ import { app, Notification, type Tray } from "electron";
 import { eq } from "drizzle-orm";
 import { getDb, getSqlite } from "./db";
 import { settings } from "./db/schema";
-import { addDaysToDateKey } from "./recurring-schedule";
+import { addDaysToDateKey } from "../src/lib/recurring-schedule";
 import { ipcMain } from "./security";
 import { desktopNotificationsEnabled } from "./desktop-setup";
 import { isWorkspaceUnlocked } from "./workspace-session";

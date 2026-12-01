@@ -437,6 +437,11 @@ export function EncryptedBackupCard() {
               </Button>
             )}
           </div>
+          {rollingStatus?.enabled && rollingStatus.lastError && (
+            <p role="alert" className="text-sm text-content-amber-700">
+              Automatic backup failed. {rollingStatus.lastError}
+            </p>
+          )}
           {rollingStatus?.lastRunAt && (
             <p className="text-[11px] text-content-neutral-500">
               Last rolling backup: {new Date(rollingStatus.lastRunAt).toLocaleString()}

@@ -424,7 +424,8 @@ export interface BillFlowAPI extends WorkflowAPI {
     ) => Promise<RecurringRuleItem>;
     toggle: (id: string, isActive: boolean) => Promise<RecurringRuleItem>;
     remove: (id: string) => Promise<{ success: boolean }>;
-    runNow: (id: string) => Promise<{
+    skipMissed: (id: string, date: string) => Promise<RecurringRuleItem>;
+    runNow: (id: string, expectedDate?: string) => Promise<{
       rule: RecurringRuleItem;
       invoice: InvoiceWithClient;
       pdfPath?: string | null;

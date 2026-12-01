@@ -4,6 +4,8 @@ export default defineConfig({
   entry: {
     main: "electron/main.ts",
     preload: "electron/preload.ts",
+    "recovery-preload": "electron/recovery-preload.ts",
+    "ocr-worker": "electron/ai/ocr-worker.ts",
   },
   outDir: "dist-electron",
   format: ["cjs"],

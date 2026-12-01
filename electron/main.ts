@@ -1,3 +1,4 @@
+import { offerStartupRecovery } from "./startup-recovery";
 import { registerStatementHandlers } from "./ipc/statements";
 import { getDesktopSetup, registerDesktopSetupHandlers } from "./desktop-setup";
 import { registerActivityHandlers } from "./workspace-activity";
@@ -72,6 +73,7 @@ import { registerUpdateHandlers } from "./updater";
 import {
   registerEncryptedBackupHandlers,
   runRollingEncryptedBackup,
+  recordRollingBackupError,
 } from "./encrypted-backup";
 import {
   registerRecurringHandlers,
@@ -138,6 +140,7 @@ let tray: Tray | null = null;
 let maintenanceTimer: ReturnType<typeof setInterval> | null = null;
 let startupMaintenanceTimer: ReturnType<typeof setTimeout> | null = null;
 let maintenanceInFlight = false;
+let startupRecoveryActive = false;
 let applicationResetQueued = false;
 const rendererCrashTimestamps: number[] = [];
 let closeConfirmController: ReturnType<
@@ -285,7 +288,14 @@ async function runBackgroundMaintenance() {
     }
     syncAppBadgeCount({ tray });
     maybeSendDailyDigest({ navigate: navigateToRoute });
-    runRollingEncryptedBackup();
+    try {
+      runRollingEncryptedBackup();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Check the backup folder in Settings.";
+      if (recordRollingBackupError(message)) {
+        dialog.showErrorBox("BillFlow automatic backup failed", message);
+      }
+    }
   } catch (err) {
     console.warn("Background maintenance warning:", err);
   } finally {
@@ -529,11 +539,13 @@ if (gotSingleInstanceLock) {
         initDatabase();
         listProfilesState();
       } catch (error) {
-        dialog.showErrorBox(
-          "BillFlow database upgrade failed",
-          error instanceof Error ? error.message : String(error),
-        );
-        quitWithoutPrompt();
+        startupRecoveryActive = true;
+        try {
+          if (await offerStartupRecovery(error)) app.relaunch();
+        } finally {
+          startupRecoveryActive = false;
+          quitWithoutPrompt();
+        }
         return;
       }
 
@@ -693,9 +705,7 @@ if (gotSingleInstanceLock) {
     });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") {
-      app.quit();
-    }
+    if (process.platform !== "darwin" && !startupRecoveryActive) app.quit();
   });
 
   app.on("will-quit", () => {

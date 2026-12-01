@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- electron-builder loads this CommonJS hook. */
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
@@ -21,8 +22,12 @@ exports.default = async function afterSignMac(context) {
     execFileSync("codesign", ["--verify", "--deep", "--strict", appPath], {
       stdio: "ignore",
     });
+    if (context.packager.config.forceCodeSigning) {
+      execFileSync("/usr/bin/xcrun", ["stapler", "validate", appPath], { stdio: "inherit" });
+    }
     return;
-  } catch {
+  } catch (error) {
+    if (context.packager.config.forceCodeSigning) throw error;
     // Signature missing or invalidated by @electron/fuses — apply deep ad-hoc signature
   }
 

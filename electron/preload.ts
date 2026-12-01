@@ -467,7 +467,8 @@ if (process.isMainFrame && trustedDocument)
         invoke("recurring:toggle", id, isActive),
       remove: (id: string): Promise<{ success: boolean }> =>
         invoke("recurring:remove", id),
-      runNow: (id: string) => invoke("recurring:runNow", id),
+      runNow: (id: string, expectedDate?: string) => invoke("recurring:runNow", id, expectedDate),
+      skipMissed: (id: string, date: string) => invoke("recurring:skipMissed", id, date),
       runDue: (): Promise<RecurringRunResult> => invoke("recurring:runDue"),
     },
     quotes: {

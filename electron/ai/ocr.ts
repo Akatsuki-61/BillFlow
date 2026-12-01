@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import type { Worker } from "tesseract.js";
 import { getBundledTessdataDir, isOcrReady } from "./config";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
+const SCAN_TIMEOUT_MS = 30_000;
+const SCAN_ERROR = "BillFlow could not read this image. Enter the details manually or try another image.";
 const IDLE_DISPOSE_MS = 5 * 60 * 1000;
 
 let workerPromise: Promise<Worker> | null = null;
@@ -43,61 +44,29 @@ export async function disposeOcrWorker(): Promise<void> {
   }
 }
 
-async function getOcrWorker(): Promise<Worker> {
+function getOcrWorker(): Promise<Worker> {
   if (!isOcrReady()) {
-    throw new Error(
-      "Offline OCR model (eng.traineddata.gz) is missing. Run npm run ai:prepare-models or reinstall BillFlow.",
-    );
+    throw new Error("The offline scanner is unavailable. Enter the details manually or reinstall BillFlow.");
   }
   if (!workerPromise) {
     workerPromise = (async () => {
       const { createWorker, OEM } = await import("tesseract.js");
       const langPath = getBundledTessdataDir();
-
-      // Resolve worker & core paths safely for both dev and ASAR-packaged builds (Mac & Windows)
-      let workerPath: string | undefined;
-      let corePath: string | undefined;
-      try {
-        const req = createRequire(__filename);
-        workerPath = toUnpackedPath(
-          req.resolve("tesseract.js/src/worker-script/node/index.js"),
-        );
-        const corePkgPath = toUnpackedPath(
-          req.resolve("tesseract.js-core/package.json"),
-        );
-        corePath = path.dirname(corePkgPath);
-      } catch {
-        // Fallback to tesseract.js default resolution
-      }
-
-      const options: Record<string, unknown> = {
+      const workerPath = toUnpackedPath(path.join(__dirname, "ocr-worker.js"));
+      if (!fs.existsSync(workerPath) && workerPath.includes("app.asar.unpacked")) throw new Error(SCAN_ERROR);
+      let rejectSetup: (error: Error) => void = () => {};
+      const setupError = new Promise<never>((_, reject) => { rejectSetup = reject; });
+      const started = createWorker("eng", OEM.LSTM_ONLY, {
         langPath,
         cachePath: langPath,
         cacheMethod: "readOnly",
         gzip: true,
-        errorHandler: () => {
-          // Handled via rejected promise
-        },
-      };
-      if (workerPath && fs.existsSync(workerPath)) {
-        options.workerPath = workerPath;
-      }
-      if (corePath && fs.existsSync(corePath)) {
-        options.corePath = corePath;
-      }
-
-      const worker = await createWorker(
-        "eng",
-        OEM.LSTM_ONLY,
-        options as Parameters<typeof createWorker>[2],
-      );
-      return worker;
-    })().catch((err) => {
-      workerPromise = null;
-      throw err;
-    });
+        ...(fs.existsSync(workerPath) ? { workerPath } : {}),
+        errorHandler: () => rejectSetup(new Error(SCAN_ERROR)),
+      });
+      return Promise.race([started, setupError]);
+    })();
   }
-  scheduleIdleDispose();
   return workerPromise;
 }
 
@@ -145,11 +114,24 @@ export async function runLocalOcr(imageBase64: string): Promise<{
   confidence: number;
 }> {
   const buffer = decodeBase64Image(imageBase64);
-  const worker = await getOcrWorker();
-  const result = await worker.recognize(buffer);
-  scheduleIdleDispose();
-  return {
-    text: (result.data.text || "").trim(),
-    confidence: Math.max(0, Math.min(1, (result.data.confidence || 0) / 100)),
-  };
+  const pending = getOcrWorker();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      pending.then((worker) => worker.recognize(buffer)),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(SCAN_ERROR)), SCAN_TIMEOUT_MS);
+      }),
+    ]);
+    scheduleIdleDispose();
+    return {
+      text: (result.data.text || "").trim(),
+      confidence: Math.max(0, Math.min(1, (result.data.confidence || 0) / 100)),
+    };
+  } catch {
+    if (workerPromise === pending) void disposeOcrWorker();
+    throw new Error(SCAN_ERROR);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
 }

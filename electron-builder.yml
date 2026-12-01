@@ -21,13 +21,6 @@ files:
   - "!node_modules/@huggingface/transformers/dist/*.map"
   - "!node_modules/onnxruntime-node/bin/napi-v6/linux/**/*"
   - "!node_modules/onnxruntime-node/script/**/*"
-  - "!node_modules/tesseract.js-core/tesseract-core.js"
-  - "!node_modules/tesseract.js-core/tesseract-core.wasm*"
-  - "!node_modules/tesseract.js-core/tesseract-core-simd.js"
-  - "!node_modules/tesseract.js-core/tesseract-core-simd.wasm*"
-  - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.js"
-  - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm*"
-  - "!node_modules/tesseract.js-core/*-lstm.wasm.js"
 asar: true
 afterSign: scripts/after-sign-mac.cjs
 electronFuses:
@@ -43,6 +36,11 @@ asarUnpack:
   - "**/node_modules/onnxruntime-node/**"
   - "**/node_modules/tesseract.js/**"
   - "**/node_modules/tesseract.js-core/**"
+  - "**/node_modules/regenerator-runtime/**"
+  - "**/node_modules/bmp-js/**"
+  - "**/node_modules/is-url/**"
+  - "**/node_modules/wasm-feature-detect/**"
+  - "dist-electron/ocr-worker.js"
 extraResources:
   - from: build/THIRD_PARTY_NOTICES.txt
     to: THIRD_PARTY_NOTICES.txt
@@ -74,14 +72,8 @@ win:
     - "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/win32/!(${arch})/**/*"
     - "!node_modules/onnxruntime-node/script/**/*"
-    - "!node_modules/tesseract.js-core/tesseract-core.js"
-    - "!node_modules/tesseract.js-core/tesseract-core.wasm*"
-    - "!node_modules/tesseract.js-core/tesseract-core-simd.js"
-    - "!node_modules/tesseract.js-core/tesseract-core-simd.wasm*"
-    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.js"
-    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm*"
-    - "!node_modules/tesseract.js-core/*-lstm.wasm.js"
   icon: build/icon.ico
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
   target:
     - target: nsis
       arch:
@@ -118,18 +110,13 @@ mac:
     - "!node_modules/onnxruntime-node/bin/napi-v6/darwin/!(${arch})/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.*.dylib"
     - "!node_modules/onnxruntime-node/script/**/*"
-    - "!node_modules/tesseract.js-core/tesseract-core.js"
-    - "!node_modules/tesseract.js-core/tesseract-core.wasm*"
-    - "!node_modules/tesseract.js-core/tesseract-core-simd.js"
-    - "!node_modules/tesseract.js-core/tesseract-core-simd.wasm*"
-    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.js"
-    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm*"
-    - "!node_modules/tesseract.js-core/*-lstm.wasm.js"
   icon: build/icon.icns
   target:
     - dmg
   category: public.app-category.finance
 dmg:
+  sign: true
+  artifactName: ${productName}-${version}-${arch}.${ext}
   title: "BillFlow ${version}"
   icon: build/icon.icns
   background: build/dmg-background.png

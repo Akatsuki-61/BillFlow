@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import https from "node:https";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { app, BrowserWindow, shell } from "electron";
 import { version as packageVersion } from "../package.json";
 import { ipcMain } from "./security";
@@ -154,50 +155,25 @@ export function selectReleaseAsset(
     }))
     .filter((a) => !a.lower.endsWith(".blockmap") && !a.lower.endsWith(".sha256"));
 
-  if (platform === "darwin") {
+  const isArm = (name: string) => /(?:^|[-_. ])(?:arm64|aarch64|apple)(?:[-_. ]|$)/.test(name);
+  const isIntel = (name: string) => /(?:^|[-_. ])(?:x64|x86_64|intel|amd64)(?:[-_. ]|$)/.test(name);
+  const isUniversal = (name: string) => /(?:^|[-_. ])universal(?:[-_. ]|$)/.test(name);
+  if (platform === "darwin" && (arch === "arm64" || arch === "x64")) {
     const dmgs = valid.filter((a) => a.lower.endsWith(".dmg"));
-    if (dmgs.length === 0) return null;
-    const picked =
-      arch === "arm64"
-        ? dmgs.find((a) => a.lower.includes("arm64") || a.lower.includes("apple")) ||
-          dmgs.find((a) => a.lower.includes("universal")) ||
-          dmgs.find((a) => !a.lower.includes("x64") && !a.lower.includes("intel"))
-        : dmgs.find((a) => a.lower.includes("x64") || a.lower.includes("intel")) ||
-          dmgs.find((a) => a.lower.includes("universal")) ||
-          dmgs.find((a) => !a.lower.includes("arm64"));
-    const finalPick = picked ?? dmgs[0];
-    return {
-      name: finalPick.name,
-      downloadUrl: finalPick.downloadUrl,
-      sizeBytes: finalPick.sizeBytes,
-    };
+    const matches = arch === "arm64" ? isArm : isIntel;
+    const wrongArch = arch === "arm64" ? isIntel : isArm;
+    return dmgs.find((a) => matches(a.lower) && !wrongArch(a.lower)) ??
+      dmgs.find((a) => isUniversal(a.lower)) ?? null;
   }
-
-  if (platform === "win32") {
-    const exes = valid.filter((a) => a.lower.endsWith(".exe"));
-    if (exes.length === 0) return null;
-    const picked =
-      exes.find((a) => a.lower.includes("setup")) ||
-      exes.find((a) => a.lower.includes(arch.toLowerCase())) ||
-      exes[0];
-    return {
-      name: picked.name,
-      downloadUrl: picked.downloadUrl,
-      sizeBytes: picked.sizeBytes,
-    };
+  if (platform === "win32" && arch === "x64") {
+    // BillFlow publishes Windows installers for x64 only. Legacy x64 assets
+    // may omit their architecture, but an explicitly different build never qualifies.
+    const exes = valid.filter((a) => a.lower.endsWith(".exe") &&
+      !isArm(a.lower) && !/(?:^|[-_. ])(?:ia32|x86|armv7)(?:[-_. ]|$)/.test(a.lower));
+    return exes.find((a) => isIntel(a.lower)) ??
+      exes.find((a) => a.lower.includes("setup")) ?? null;
   }
-
-  // Linux fallback
-  const linuxAsset = valid.find(
-    (a) => a.lower.endsWith(".appimage") || a.lower.endsWith(".deb"),
-  );
-  return linuxAsset
-    ? {
-        name: linuxAsset.name,
-        downloadUrl: linuxAsset.downloadUrl,
-        sizeBytes: linuxAsset.sizeBytes,
-      }
-    : null;
+  return null;
 }
 
 function getUpdatesDirectory(): string {
@@ -251,7 +227,7 @@ function shellQuote(value: string): string {
 /**
  * Generates a self-cleaning macOS updater script that waits for the current
  * BillFlow PID to exit, swaps the mounted .app bundle atomically (with backup
- * rollback on copy failure), clears quarantine xattrs, unmounts the DMG, and
+ * rollback on copy or launch failure), preserves macOS safety checks, and
  * relaunches the updated BillFlow.app.
  */
 export function buildMacUpdateScript(options: {
@@ -262,7 +238,7 @@ export function buildMacUpdateScript(options: {
   dmgPath: string;
   scriptPath: string;
 }): string {
-  const backupPath = `${options.targetAppPath}.billflow-prev`;
+  const backupPath = options.targetAppPath.replace(/\.app$/, ".previous.app");
   return `#!/bin/sh
 set -e
 PID=${options.pid}
@@ -273,35 +249,33 @@ MOUNT=${shellQuote(options.mountPoint)}
 DMG=${shellQuote(options.dmgPath)}
 SELF=${shellQuote(options.scriptPath)}
 
-# Wait up to 20 seconds for BillFlow to quit cleanly
-i=0
-while kill -0 "$PID" 2>/dev/null; do
-  i=$((i + 1))
-  if [ "$i" -ge 40 ]; then
-    break
-  fi
-  sleep 0.5
-done
-
 cleanup() {
-  hdiutil detach "$MOUNT" -quiet 2>/dev/null || hdiutil detach -force "$MOUNT" -quiet 2>/dev/null || true
+  /usr/bin/hdiutil detach "$MOUNT" -quiet 2>/dev/null || true
   rmdir "$MOUNT" 2>/dev/null || true
   rm -f "$SELF" 2>/dev/null || true
 }
 trap cleanup EXIT
 
+# Wait up to 20 seconds for BillFlow to quit cleanly
+i=0
+while kill -0 "$PID" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -ge 40 ]; then
+    exit 1
+  fi
+  sleep 0.5
+done
+
 rm -rf "$BACKUP"
 mv "$TARGET" "$BACKUP"
 
-if ditto "$SRC" "$TARGET"; then
-  xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
-  rm -rf "$BACKUP"
+if /usr/bin/ditto "$SRC" "$TARGET" && /usr/bin/open -n "$TARGET"; then
+  # Retain the previous app in case the new app fails after macOS opens it.
   rm -f "$DMG" 2>/dev/null || true
-  open -n "$TARGET"
 else
   rm -rf "$TARGET"
   mv "$BACKUP" "$TARGET"
-  open -n "$TARGET"
+  /usr/bin/open -n "$TARGET"
   exit 1
 fi
 `;
@@ -632,7 +606,7 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
   const safeName = path.basename(asset.name).replace(/[^A-Za-z0-9._ -]/g, "_");
   const destination = path.join(getUpdatesDirectory(), safeName);
 
-  // Reuse already-downloaded verified file if present
+  // Reuse a complete download. The publisher is verified again at install time.
   if (
     fs.existsSync(destination) &&
     asset.sizeBytes > 0 &&
@@ -697,7 +671,7 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
     );
 
     const finalSize = fs.statSync(destination).size;
-    if (asset.sizeBytes > 0 && finalSize < Math.floor(asset.sizeBytes * 0.95)) {
+    if (asset.sizeBytes > 0 && finalSize !== asset.sizeBytes) {
       fs.unlinkSync(destination);
       throw new Error("Downloaded installer was incomplete. Please try again.");
     }
@@ -750,110 +724,111 @@ export function setQuitAppForTesting(fn: () => void): void {
   quitAppFn = fn;
 }
 
+const runVerifier = promisify(execFile);
+const unverifiedMessage =
+  "BillFlow could not verify this installer’s publisher. Open the GitHub release page to update manually.";
+
+async function macPublisherRequirement(bundle: string): Promise<string> {
+  const { stderr } = await runVerifier("/usr/bin/codesign", ["-d", "--verbose=4", bundle]);
+  const team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(stderr)?.[1];
+  if (!team) throw new Error(unverifiedMessage);
+  const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
+  await verifyMacSignature(bundle, requirement);
+  return requirement;
+}
+
+async function verifyMacSignature(filePath: string, requirement: string) {
+  await runVerifier("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, filePath],
+    { timeout: 30_000 });
+}
+
+async function verifyWindowsInstaller(filePath: string) {
+  const powershell = path.join(process.env.SystemRoot || "C:\\Windows",
+    "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = `
+$ErrorActionPreference = 'Stop'
+$current = Get-AuthenticodeSignature -LiteralPath $env:BILLFLOW_INSTALLED_EXE
+$download = Get-AuthenticodeSignature -LiteralPath $env:BILLFLOW_UPDATE_EXE
+if ($current.Status -ne 'Valid' -or $download.Status -ne 'Valid' -or
+    !$current.SignerCertificate -or !$download.SignerCertificate -or
+    [Convert]::ToBase64String($current.SignerCertificate.RawData) -cne
+      [Convert]::ToBase64String($download.SignerCertificate.RawData)) { exit 1 }
+`;
+  await runVerifier(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+    timeout: 45_000,
+    windowsHide: true,
+    env: { ...process.env, BILLFLOW_INSTALLED_EXE: process.execPath, BILLFLOW_UPDATE_EXE: filePath },
+  });
+}
+
 export async function installDownloadedUpdate(): Promise<{
   started: boolean;
   mode: "in-place" | "installer" | "opened-dmg";
 }> {
   const filePath = updateStatus.downloadedFilePath;
-  if (!filePath || !fs.existsSync(filePath)) {
+  if (updateStatus.state === "installing") throw new Error("An update is already being installed.");
+  if (!filePath || !fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) {
     throw new Error("Download the update before installing.");
   }
 
-  setStatus({
-    state: "installing",
-    message: `Installing BillFlow v${updateStatus.latestVersion || ""}…`,
-    error: null,
-  });
-
-  if (process.platform === "win32") {
-    const child = spawn(filePath, [], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: false,
-    });
-    child.unref();
-    setTimeout(() => quitAppFn(), 400);
-    return { started: true, mode: "installer" };
-  }
-
-  if (process.platform === "darwin") {
-    const targetAppPath = getCurrentMacAppBundlePath();
-    if (targetAppPath && canInstallInPlaceNow() && filePath.toLowerCase().endsWith(".dmg")) {
-      const mountPoint = fs.mkdtempSync(
-        path.join(os.tmpdir(), "billflow-update-mnt-"),
-      );
-      try {
-        execFileSync(
-          "hdiutil",
-          ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint, filePath],
-          { stdio: "ignore", timeout: 45_000 },
-        );
-        const entries = fs.readdirSync(mountPoint);
-        const appEntry =
-          entries.find((e) => e === "BillFlow.app") ||
-          entries.find((e) => e.endsWith(".app"));
-        if (!appEntry) {
-          throw new Error("Could not find BillFlow.app inside the downloaded DMG.");
-        }
-        const sourceAppPath = path.join(mountPoint, appEntry);
-        const scriptPath = path.join(
-          os.tmpdir(),
-          `billflow-apply-update-${process.pid}-${Date.now()}.sh`,
-        );
-        const script = buildMacUpdateScript({
-          pid: process.pid,
-          sourceAppPath,
-          targetAppPath,
-          mountPoint,
-          dmgPath: filePath,
-          scriptPath,
-        });
-        fs.writeFileSync(scriptPath, script, { mode: 0o700 });
-
-        const helper = spawn("/bin/sh", [scriptPath], {
-          detached: true,
-          stdio: "ignore",
-        });
-        helper.unref();
-        setTimeout(() => quitAppFn(), 400);
-        return { started: true, mode: "in-place" };
-      } catch (err) {
-        try {
-          execFileSync("hdiutil", ["detach", "-force", mountPoint], {
-            stdio: "ignore",
-          });
-        } catch {
-          // ignore
-        }
-        try {
-          fs.rmdirSync(mountPoint);
-        } catch {
-          // ignore
-        }
-        // Fallback: open the DMG in Finder so the user can drag BillFlow.app to Applications
-        console.warn("[updater] In-place macOS swap failed, opening DMG:", err);
-        await shell.openPath(filePath);
-        setStatus({
-          state: "downloaded",
-          message:
-            "Opened the downloaded disk image. Drag BillFlow into Applications to finish updating.",
-        });
-        return { started: true, mode: "opened-dmg" };
-      }
+  setStatus({ state: "installing", message: "Verifying the BillFlow installer…", error: null });
+  let mountPoint: string | undefined;
+  let scriptPath: string | undefined;
+  try {
+    if (process.platform === "win32") {
+      await verifyWindowsInstaller(filePath);
+      const child = spawn(filePath, [], { detached: true, stdio: "ignore", windowsHide: false });
+      await new Promise<void>((resolve, reject) => child.once("spawn", resolve).once("error", reject));
+      child.unref();
+      setTimeout(() => quitAppFn(), 400);
+      return { started: true, mode: "installer" };
     }
 
-    // Running in development or non-writable bundle path: open the downloaded DMG
-    await shell.openPath(filePath);
-    setStatus({
-      state: "downloaded",
-      message:
-        "Opened the downloaded disk image. Drag BillFlow into Applications to finish updating.",
-    });
-    return { started: true, mode: "opened-dmg" };
-  }
+    if (process.platform !== "darwin") throw new Error(unverifiedMessage);
+    const targetAppPath = getCurrentMacAppBundlePath();
+    if (!targetAppPath || !filePath.toLowerCase().endsWith(".dmg")) throw new Error(unverifiedMessage);
+    const requirement = await macPublisherRequirement(targetAppPath);
+    await verifyMacSignature(filePath, requirement);
+    mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), "billflow-update-mnt-"));
+    await runVerifier("/usr/bin/hdiutil",
+      ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint, filePath],
+      { timeout: 45_000 });
+    const sourceAppPath = path.join(mountPoint, "BillFlow.app");
+    if (!fs.lstatSync(sourceAppPath).isDirectory()) throw new Error(unverifiedMessage);
+    await verifyMacSignature(sourceAppPath, `${requirement} and identifier "com.billflow.desktop"`);
+    await runVerifier("/usr/sbin/spctl", ["--assess", "--type", "execute", sourceAppPath], { timeout: 45_000 });
+    await runVerifier("/usr/bin/lipo", ["-verify_arch", process.arch === "arm64" ? "arm64" : "x86_64",
+      path.join(sourceAppPath, "Contents", "MacOS", "BillFlow")], { timeout: 15_000 });
 
-  await shell.openPath(filePath);
-  return { started: true, mode: "installer" };
+    if (!canInstallInPlaceNow()) {
+      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], { timeout: 20_000 });
+      fs.rmdirSync(mountPoint);
+      mountPoint = undefined;
+      const error = await shell.openPath(filePath);
+      if (error) throw new Error(error);
+      setStatus({ state: "downloaded", message: "Opened the verified disk image. Drag BillFlow into Applications." });
+      return { started: true, mode: "opened-dmg" };
+    }
+
+    scriptPath = path.join(os.tmpdir(), `billflow-apply-update-${process.pid}-${Date.now()}.sh`);
+    fs.writeFileSync(scriptPath, buildMacUpdateScript({
+      pid: process.pid, sourceAppPath, targetAppPath, mountPoint, dmgPath: filePath, scriptPath,
+    }), { mode: 0o700, flag: "wx" });
+    const helper = spawn("/bin/sh", [scriptPath], { detached: true, stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => helper.once("spawn", resolve).once("error", reject));
+    helper.unref();
+    setTimeout(() => quitAppFn(), 400);
+    return { started: true, mode: "in-place" };
+  } catch (error) {
+    if (mountPoint) {
+      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], { timeout: 20_000 }).catch(() => {});
+      try { fs.rmdirSync(mountPoint); } catch { /* Already detached or in use. */ }
+    }
+    if (scriptPath) fs.rmSync(scriptPath, { force: true });
+    console.warn("[updater] Installer could not be verified or opened:", error);
+    setStatus({ state: "error", message: "Update installation stopped.", error: unverifiedMessage });
+    throw new Error(unverifiedMessage);
+  }
 }
 
 export function registerUpdateHandlers(

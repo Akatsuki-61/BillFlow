@@ -147,6 +147,13 @@ describe("GitHub Releases App Updater", () => {
     expect(res.asset).not.toBeNull();
   });
 
+  it("does not offer an installer for another architecture", () => {
+    const intelMac = SAMPLE_ASSETS.filter((asset) => asset.name?.endsWith("x64.dmg"));
+    expect(selectReleaseAsset(intelMac, "darwin", "arm64")).toBeNull();
+    expect(selectReleaseAsset(SAMPLE_ASSETS, "win32", "arm64")).toBeNull();
+    expect(selectReleaseAsset(SAMPLE_ASSETS, "linux", "x64")).toBeNull();
+  });
+
   it("generates a safe quoted macOS in-place swap script with rollback", () => {
     const script = buildMacUpdateScript({
       pid: 12345,
@@ -157,9 +164,9 @@ describe("GitHub Releases App Updater", () => {
       scriptPath: "/tmp/apply.sh",
     });
     expect(script).toContain("ditto");
-    expect(script).toContain("com.apple.quarantine");
+    expect(script).not.toContain("xattr");
     expect(script).toContain("hdiutil detach");
     expect(script).toContain("open -n");
-    expect(script).toContain("/Applications/BillFlow.app.billflow-prev");
+    expect(script).toContain("/Applications/BillFlow.previous.app");
   });
 });

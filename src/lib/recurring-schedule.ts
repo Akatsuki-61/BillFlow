@@ -1,4 +1,4 @@
-import type { RecurringCadence } from "../src/types/recurring";
+import type { RecurringCadence } from "../types/recurring";
 
 function parseDateParts(dateStr: string): [number, number, number] {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
@@ -61,19 +61,17 @@ export function advanceScheduleDate(
   );
 }
 
-export function advanceSchedulePastDate(
+export function missedScheduleDates(
   nextRunDate: string,
   today: string,
   cadence: RecurringCadence,
-  anchorDayOfMonth?: number | null,
-): string {
-  const [, , initialDay] = parseDateParts(nextRunDate);
-  const anchor = anchorDayOfMonth ?? initialDay;
-  let candidate = advanceScheduleDate(nextRunDate, cadence, anchor);
-  let guard = 0;
-  while (candidate <= today && guard < 1200) {
-    candidate = advanceScheduleDate(candidate, cadence, anchor);
-    guard++;
+  dayOfMonth?: number | null,
+): string[] {
+  const dates: string[] = [];
+  const anchor = dayOfMonth ?? Number(nextRunDate.slice(8, 10));
+  for (let date = nextRunDate; date < today && dates.length < 24;
+    date = advanceScheduleDate(date, cadence, anchor)) {
+    dates.push(date);
   }
-  return candidate;
+  return dates;
 }

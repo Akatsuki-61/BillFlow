@@ -73,12 +73,20 @@ export function atomicWrite(
   bytes: Buffer | string,
   mode = 0o600,
 ) {
+  atomicWriteWith(destination, (handle) => fs.writeFileSync(handle, bytes), mode);
+}
+
+export function atomicWriteWith(
+  destination: string,
+  write: (handle: number) => void,
+  mode = 0o600,
+) {
   const temporary = `${destination}.${randomUUID()}.tmp`;
   let handle: number | undefined;
   try {
     handle = fs.openSync(temporary, "wx", mode);
     if (process.platform !== "win32") fs.fchmodSync(handle, mode);
-    fs.writeFileSync(handle, bytes);
+    write(handle);
     fs.fsyncSync(handle);
     fs.closeSync(handle);
     handle = undefined;

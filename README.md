@@ -156,6 +156,14 @@ npm run dist:mac         # macOS arm64 + x64 (.dmg)
 npm run dist:win         # Windows x64 NSIS setup (.exe)
 ```
 
+Distribution builds require a publisher signature. Configure a Developer ID Application
+certificate and Apple notarization for macOS, and a trusted Authenticode signing
+certificate for Windows. Local Mac previews still use `npm run pack:mac`.
+BillFlow checks an update against the installed publisher before opening it.
+Users updating from an unsigned build, or from a Windows build signed with a
+different certificate, need to install the new release manually from GitHub.
+
+
 ## Local data storage
 
 | Environment | Database location |

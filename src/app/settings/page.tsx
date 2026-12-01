@@ -490,8 +490,8 @@ function SettingsContent() {
     e.preventDefault();
     setIsDraggingBackup(false);
     const file = e.dataTransfer.files?.[0];
-    if (!file || !file.name.toLowerCase().endsWith(".json")) {
-      setImportError("Drop a complete BillFlow backup .json file.");
+    if (!file || !/[.](json|billflowbak)$/i.test(file.name)) {
+      setImportError("Drop a complete BillFlow backup file.");
       return;
     }
     if (!window.billflow?.settings?.stageBackupFile) {
@@ -1947,17 +1947,17 @@ function SettingsContent() {
                     <Upload className="w-5 h-5 text-content-neutral-400 mx-auto mb-1.5" />
                     <span className="text-xs font-medium text-content-neutral-700 block">
                       {isDraggingBackup
-                        ? "Drop backup .json file here"
+                        ? "Drop backup file here"
                         : selectedDiskBackup
                           ? selectedDiskBackup.fileName
-                          : "Select or drop backup .json file"}
+                          : "Select or drop backup file"}
                     </span>
                   </button>
                 ) : (
                   <label className="block border-2 border-dashed border-line-neutral-200 hover:border-accent rounded-xl p-5 text-center cursor-pointer transition-colors bg-surface-neutral-50/50">
                     <Upload className="w-5 h-5 text-content-neutral-400 mx-auto mb-1.5" />
                     <span className="text-xs font-medium text-content-neutral-700 block">
-                      {importFile ? importFile.name : "Select backup .json file"}
+                      {importFile ? importFile.name : "Select backup file"}
                     </span>
                     <input
                       type="file"

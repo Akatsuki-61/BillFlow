@@ -15,18 +15,20 @@ import {
   getRollingBackupStatus,
   listRollingBackupFiles,
   runRollingEncryptedBackup,
+  restoreEncryptedBackupFile,
   setRollingBackupPassphrase,
 } from "../encrypted-backup";
 import { getOrCreateSettings, updateSettings } from "../ipc/settings";
 import {
   advanceScheduleDate,
-  advanceSchedulePastDate,
-} from "../recurring-schedule";
+  missedScheduleDates,
+} from "../../src/lib/recurring-schedule";
 import {
   createRecurringRule,
   generateInvoiceForRule,
   listRecurringRules,
   runDueRecurringRules,
+  updateRecurringRule,
   toggleRecurringRule,
 } from "../ipc/recurring";
 import {
@@ -235,14 +237,10 @@ describe("Section 6 high-impact features", () => {
     expect(getRollingBackupStatus().backupCount).toBe(2);
 
     // Restore from retained encrypted file
-    const backupFileBytes = fs.readFileSync(retained[0].filePath);
-    const restoredPayload = decryptBackupPayload(
-      backupFileBytes,
-      "vault-passphrase-99",
-    );
     resetWorkspace();
     expect(listClientsWithStats()).toHaveLength(0);
-    importWorkspace(restoredPayload, "replace");
+    expect(() => restoreEncryptedBackupFile(retained[0].filePath, "wrong-passphrase", "replace")).toThrow(/Incorrect passphrase/);
+    restoreEncryptedBackupFile(retained[0].filePath, "vault-passphrase-99", "replace");
     expect(listClientsWithStats().map((c) => c.id)).toContain(client.id);
   });
 
@@ -252,9 +250,8 @@ describe("Section 6 high-impact features", () => {
     expect(advanceScheduleDate("2026-03-31", "monthly", 31)).toBe("2026-04-30");
     // Leap year check
     expect(advanceScheduleDate("2024-01-31", "monthly", 31)).toBe("2024-02-29");
-    expect(advanceSchedulePastDate("2026-01-31", "2026-03-15", "monthly", 31)).toBe(
-      "2026-03-31",
-    );
+    expect(missedScheduleDates("2026-01-31", "2026-03-15", "monthly", 31))
+      .toEqual(["2026-01-31", "2026-02-28"]);
 
     const client = seedClient({
       id: "cli-ret-1",
@@ -297,8 +294,8 @@ describe("Section 6 high-impact features", () => {
     });
     toggleRecurringRule(pausedRule.id, false);
 
-    // First run on 2026-11-19 creates 1 invoice for activeRule and skips pausedRule
-    const firstRun = await runDueRecurringRules("2026-11-19", {
+    // First run on 2026-11-15 creates 1 invoice for activeRule and skips pausedRule
+    const firstRun = await runDueRecurringRules("2026-11-15", {
       notify: true,
       autoExport: true,
     });
@@ -313,11 +310,24 @@ describe("Section 6 high-impact features", () => {
     expect(updatedRule.lastInvoiceId).toBe(firstRun.generated[0].invoiceId);
 
     // Second run same day is idempotent: generates 0 duplicates
-    const secondRun = await runDueRecurringRules("2026-11-19", {
+    const secondRun = await runDueRecurringRules("2026-11-15", {
       notify: true,
       autoExport: false,
     });
     expect(secondRun.generated).toHaveLength(0);
+
+    updateRecurringRule(activeRule.id, { nextRunDate: "2026-09-15", autoExportPdf: false });
+    const missed = await runDueRecurringRules("2026-11-19", { autoExport: true });
+    expect(missed.generated).toHaveLength(0);
+    expect(missed.needsReview).toContain(activeRule.id);
+    const approved = await generateInvoiceForRule(activeRule.id, {
+      today: "2026-11-19", expectedDate: "2026-09-15", autoExport: true,
+    });
+    expect(approved.rule.nextRunDate).toBe("2026-10-15");
+    expect(approved.pdfPath).toBeNull();
+    await expect(generateInvoiceForRule(activeRule.id, {
+      today: "2026-11-19", expectedDate: "2026-09-15",
+    })).rejects.toThrow(/billing date changed/);
 
     // Manual runNow works on demand
     const manualRun = await generateInvoiceForRule(pausedRule.id, {

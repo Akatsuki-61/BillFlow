@@ -215,7 +215,7 @@ interface DataContextType {
     isActive: boolean,
   ) => Promise<RecurringRuleItem>;
   deleteRecurringRule: (id: string) => Promise<void>;
-  runRecurringRuleNow: (id: string) => Promise<{
+  runRecurringRuleNow: (id: string, expectedDate?: string) => Promise<{
     rule: RecurringRuleItem;
     invoice: InvoiceWithClient;
     pdfPath?: string | null;
@@ -940,8 +940,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     await requireDesktop().recurring!.remove(id);
   };
 
-  const runRecurringRuleNow = async (id: string) =>
-    requireDesktop().recurring!.runNow(id);
+  const runRecurringRuleNow = async (id: string, expectedDate?: string) =>
+    requireDesktop().recurring!.runNow(id, expectedDate);
 
   const runDueRecurringRules = async (): Promise<RecurringRunResult> =>
     requireDesktop().recurring!.runDue();

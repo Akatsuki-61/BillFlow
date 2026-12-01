@@ -22,7 +22,7 @@ import {
   getSqlite,
 } from "./db";
 import { settings } from "./db/schema";
-import { exportWorkspace, importWorkspace } from "./backup";
+import { restoreBackupArchive, writeBackupArchive } from "./backup-archive";
 import { getOrCreateSettings, updateSettings } from "./ipc/settings";
 import { recordActivity } from "./workspace-activity";
 import { formatError } from "./ipc/errors";
@@ -272,6 +272,29 @@ export function listRollingBackupFiles(
   return files;
 }
 
+function rollingBackupErrorPath() {
+  return path.join(path.dirname(getDatabasePath()), "rolling-backup-error.txt");
+}
+
+export function readRollingBackupError() {
+  try {
+    const filePath = rollingBackupErrorPath();
+    const file = fs.lstatSync(filePath);
+    return file.isFile() && file.size <= 4096 ? fs.readFileSync(filePath, "utf8") : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordRollingBackupError(message: string) {
+  const text = message.slice(0, 500);
+  const changed = text !== readRollingBackupError();
+  if (changed) {
+    try { atomicWrite(rollingBackupErrorPath(), text); } catch { /* The notification still reports the failure. */ }
+  }
+  return changed;
+}
+
 export function getRollingBackupStatus(): RollingBackupStatus {
   const current = getOrCreateSettings();
   const health = getDatabaseHealth();
@@ -290,6 +313,7 @@ export function getRollingBackupStatus(): RollingBackupStatus {
     retention: current.rollingBackupRetention ?? 10,
     intervalHours: current.rollingBackupIntervalHours ?? 24,
     lastRunAt: current.rollingBackupLastAt ?? null,
+    lastError: readRollingBackupError(),
     // This status is read as Settings opens. Inspect the encrypted file
     // without requesting Keychain access just to render the card.
     hasPassphrase: hasRollingBackupPassphrase(),
@@ -346,7 +370,6 @@ export function runRollingEncryptedBackup(options?: {
   const passphrase =
     options?.passphraseOverride || loadRollingBackupPassphrase();
   if (!passphrase) {
-    if (!force) return { ran: false, reason: "NO_PASSPHRASE" };
     throw new Error(
       "Save a rolling backup passphrase before running an encrypted backup.",
     );
@@ -356,9 +379,7 @@ export function runRollingEncryptedBackup(options?: {
   const now = new Date();
   const fileName = `${rollingAutoFilePrefix(profileId)}${formatAutoTimestamp(now)}.bfbackup`;
   const destination = path.join(directory, fileName);
-  const payload = exportWorkspace();
-  const encrypted = encryptBackupPayload(payload, passphrase);
-  atomicWrite(destination, encrypted, 0o600);
+  writeBackupArchive(destination, backupPassphraseSchema.parse(passphrase));
 
   const retention = Math.max(1, Math.min(100, current.rollingBackupRetention ?? 10));
   const allFiles = listRollingBackupFiles(directory, profileId);
@@ -375,6 +396,13 @@ export function runRollingEncryptedBackup(options?: {
     .where(eq(settings.id, "default"))
     .run();
 
+  recordActivity({
+    kind: "backup-encrypted",
+    recordId: fileName,
+    label: "Encrypted Backup",
+    detail: `Saved rolling encrypted backup ${fileName}`.slice(0, 500),
+  });
+
   const stateRow = getSqlite()
     .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
     .get() as { revision: number } | undefined;
@@ -386,13 +414,7 @@ export function runRollingEncryptedBackup(options?: {
       .run(stateRow.revision, nowIso);
   }
 
-  recordActivity({
-    kind: "backup-encrypted",
-    recordId: fileName,
-    label: "Encrypted Backup",
-    detail: `Saved rolling encrypted backup ${fileName}`.slice(0, 500),
-  });
-
+  fs.rmSync(rollingBackupErrorPath(), { force: true });
   return { ran: true, filePath: destination, prunedCount };
 }
 
@@ -419,15 +441,16 @@ function expireEncryptedSelectionsOnNavigation(sender: Electron.WebContents) {
   sender.once("destroyed", revoke);
 }
 
-function readEncryptedFileBytes(filePath: string): Buffer {
-  const stat = fs.lstatSync(filePath);
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error("Encrypted backup must be a regular .bfbackup file.");
-  }
-  if (stat.size <= 0 || stat.size > MAX_BACKUP_BYTES) {
-    throw new Error("Encrypted backup must be smaller than 150 MB.");
-  }
-  return fs.readFileSync(filePath);
+export function restoreEncryptedBackupFile(
+  filePath: string, passphrase: string, mode: "replace" | "merge",
+  options: { preview?: boolean; recovery?: boolean } = {},
+) {
+  const key = backupPassphraseSchema.parse(passphrase);
+  return restoreBackupArchive(filePath, mode, {
+    ...options,
+    passphrase: key,
+    readLegacy: (bytes) => decryptBackupPayload(bytes, key),
+  });
 }
 
 function resolveEncryptedSelection(
@@ -477,9 +500,7 @@ export function registerEncryptedBackupHandlers(
         if (result.canceled || !result.filePath) {
           return { success: false, canceled: true };
         }
-        const payload = exportWorkspace();
-        const encrypted = encryptBackupPayload(payload, parsedPassphrase);
-        atomicWrite(result.filePath, encrypted, 0o600);
+        writeBackupArchive(result.filePath, parsedPassphrase);
         const stateRow = getSqlite()
           .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
           .get() as { revision: number } | undefined;
@@ -590,7 +611,8 @@ export function registerEncryptedBackupHandlers(
       if (result.canceled || !filePath) {
         return { canceled: true as const };
       }
-      readEncryptedFileBytes(filePath);
+      const stat = fs.lstatSync(filePath);
+      if (!stat.isFile() || !stat.size) throw new Error("Choose a valid encrypted backup file.");
       for (const [key, entry] of encryptedSelections) {
         if (entry.expires < Date.now()) encryptedSelections.delete(key);
       }
@@ -604,7 +626,6 @@ export function registerEncryptedBackupHandlers(
         filePath,
         expires: Date.now() + 10 * 60 * 1000,
       });
-      const stat = fs.statSync(filePath);
       return {
         canceled: false as const,
         token,
@@ -627,15 +648,9 @@ export function registerEncryptedBackupHandlers(
       try {
         const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
         const selection = resolveEncryptedSelection(event.sender, token);
-        const bytes = readEncryptedFileBytes(selection.filePath);
-        const payload = decryptBackupPayload(bytes, passphrase);
-        const preview = importWorkspace(payload, parsedMode, true);
+        const preview = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode, { preview: true });
         return {
           ...preview,
-          exportedAt: String(payload.exportedAt || ""),
-          receiptsCount: Array.isArray(payload.files)
-            ? payload.files.length
-            : 0,
         };
       } catch (err) {
         throw formatError(err);
@@ -655,9 +670,7 @@ export function registerEncryptedBackupHandlers(
         const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
         const parsedToken = z.string().uuid().parse(token);
         const selection = resolveEncryptedSelection(event.sender, parsedToken);
-        const bytes = readEncryptedFileBytes(selection.filePath);
-        const payload = decryptBackupPayload(bytes, passphrase);
-        const res = importWorkspace(payload, parsedMode);
+        const res = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode);
         encryptedSelections.delete(parsedToken);
         broadcastDataChanged();
         return res;
