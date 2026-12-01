@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { escapeCsvField } from "../../src/lib/csv-export";
-import { MAX_BACKUP_BYTES } from "../../src/lib/backup-limits";
+import { restoreBackupArchive, writeBackupArchiveInBackground } from "../backup-archive";
 import { dialog, shell } from "electron";
 import { captureWorkspace } from "../workspace-session";
 import { atomicWrite } from "../managed-files";
@@ -115,7 +115,7 @@ export function updateSettings(patch: UpdateSettingsInput): AppSettings {
   return updated as unknown as AppSettings;
 }
 
-function readBackupState() {
+export function readBackupState() {
   return getSqlite()
     .prepare(
       "SELECT revision, backup_revision, last_backup_at FROM workspace_backup_state WHERE id = 1",
@@ -142,15 +142,15 @@ export async function saveWorkspaceBackup() {
   const workspace = captureWorkspace();
   const result = await dialog.showSaveDialog({
     title: "Save Workspace Backup",
-    defaultPath: `billflow-backup-${localDateKey()}.json`,
-    filters: [{ name: "BillFlow Backup", extensions: ["json"] }],
+    defaultPath: `billflow-backup-${localDateKey()}.billflowbak`,
+    filters: [{ name: "BillFlow Backup", extensions: ["billflowbak", "json"] }],
   });
   workspace.assertCurrent();
   if (result.canceled || !result.filePath)
     return { success: false, canceled: true };
-  const payload = exportWorkspace();
   const revision = readBackupState().revision;
-  atomicWrite(result.filePath, JSON.stringify(payload), 0o600);
+  await writeBackupArchiveInBackground(result.filePath);
+  workspace.assertCurrent();
   getSqlite()
     .prepare(
       "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
@@ -233,22 +233,6 @@ function expireBackupSelectionsOnNavigation(sender: Electron.WebContents) {
   sender.once("destroyed", revoke);
 }
 
-function readAndParseBackupFile(filePath: string): ExportDataPayload {
-  const stat = fs.lstatSync(filePath);
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    throw new Error("Backup must be a regular JSON file.");
-  }
-  if (stat.size <= 0 || stat.size > MAX_BACKUP_BYTES) {
-    throw new Error("Backup must be smaller than 150 MB.");
-  }
-  const raw = fs.readFileSync(filePath, "utf8");
-  const parsed = JSON.parse(raw) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Invalid backup file format.");
-  }
-  return parsed as ExportDataPayload;
-}
-
 function resolveBackupSelection(
   sender: Electron.WebContents,
   tokenInput: string,
@@ -272,8 +256,7 @@ function stageValidatedBackupPath(
   filePath: string,
   mode: "replace" | "merge",
 ) {
-  const parsed = readAndParseBackupFile(filePath);
-  const preview = importWorkspace(parsed, mode, true);
+  const preview = restoreBackupArchive(filePath, mode, { preview: true });
   for (const [key, entry] of backupSelections) {
     if (entry.expires < Date.now()) backupSelections.delete(key);
   }
@@ -288,23 +271,16 @@ function stageValidatedBackupPath(
     expires: Date.now() + 10 * 60 * 1000,
   });
   const stat = fs.statSync(filePath);
-  const recordPayload = parsed as unknown as {
-    version?: string;
-    exportedAt?: string;
-    files?: unknown[];
-  };
   return {
     canceled: false as const,
     token,
     fileName: path.basename(filePath),
     fileSize: stat.size,
-    version: String(recordPayload.version || "2"),
-    exportedAt: String(recordPayload.exportedAt || ""),
+    version: "2",
+    exportedAt: preview.exportedAt,
     importedClients: preview.importedClients,
     importedInvoices: preview.importedInvoices,
-    receiptsCount: Array.isArray(recordPayload.files)
-      ? recordPayload.files.length
-      : 0,
+    receiptsCount: preview.receiptsCount,
   };
 }
 
@@ -317,9 +293,9 @@ export function stageBackupFileFromPath(
   if (
     typeof filePath !== "string" ||
     !path.isAbsolute(filePath) ||
-    path.extname(filePath).toLowerCase() !== ".json"
+    ![".json", ".billflowbak"].includes(path.extname(filePath).toLowerCase())
   ) {
-    throw new Error("Drop a local backup .json file.");
+    throw new Error("Drop a local BillFlow backup file.");
   }
   const workspace = captureWorkspace();
   expireBackupSelectionsOnNavigation(event.sender);
@@ -399,7 +375,7 @@ export function registerSettingsHandlers(broadcastDataChanged: () => void) {
         const result = await dialog.showOpenDialog({
           title: "Choose BillFlow Backup File",
           properties: ["openFile"],
-          filters: [{ name: "BillFlow Backup", extensions: ["json"] }],
+          filters: [{ name: "BillFlow Backup", extensions: ["billflowbak", "json"] }],
         });
         workspace.assertCurrent();
         if (result.canceled || !result.filePaths[0]) {
@@ -434,8 +410,7 @@ export function registerSettingsHandlers(broadcastDataChanged: () => void) {
       try {
         const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
         const selection = resolveBackupSelection(event.sender, token);
-        const parsed = readAndParseBackupFile(selection.filePath);
-        return importWorkspace(parsed, parsedMode, true);
+        return restoreBackupArchive(selection.filePath, parsedMode, { preview: true });
       } catch (error) {
         throw formatError(error);
       }
@@ -453,8 +428,7 @@ export function registerSettingsHandlers(broadcastDataChanged: () => void) {
         const parsedToken = z.string().uuid().parse(token);
         const selection = resolveBackupSelection(event.sender, parsedToken);
         backupSelections.delete(parsedToken);
-        const parsed = readAndParseBackupFile(selection.filePath);
-        const res = importWorkspace(parsed, parsedMode);
+        const res = restoreBackupArchive(selection.filePath, parsedMode ?? "replace");
         broadcastDataChanged();
         return res;
       } catch (error) {

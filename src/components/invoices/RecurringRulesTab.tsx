@@ -22,6 +22,8 @@ import {
   useRecurringRules,
   useSettings,
 } from "@/lib/data/DataProvider";
+import { missedScheduleDates } from "@/lib/recurring-schedule";
+import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import { useToast } from "@/context/ToastContext";
@@ -54,6 +56,7 @@ const CADENCE_LABELS: Record<RecurringCadence, string> = {
 
 export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
   const { showToast } = useToast();
+  const { convert } = useReportingData();
   const { isElectron } = useData();
   const {
     recurringRules,
@@ -107,6 +110,22 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
   const [formItems, setFormItems] = useState<RuleLineDraft[]>([
     { id: "rule-line-1", description: "", quantity: 1, unitPrice: "0" },
   ]);
+
+  const changeCurrency = (currency: Currency) => {
+    if (currency === formCurrency) return true;
+    const updated = formItems.map((line) => {
+      if (!line.catalogId) return line;
+      const price = convert(parseAmountToCents(line.unitPrice), formCurrency, currency);
+      return price === null ? null : { ...line, unitPrice: (price / 100).toFixed(2) };
+    });
+    if (updated.some((line) => line === null)) {
+      showToast("Load exchange rates before changing the currency of catalog prices.", "error");
+      return false;
+    }
+    setFormItems(updated.filter((line) => line !== null));
+    setFormCurrency(currency);
+    return true;
+  };
 
   const openNewRuleModal = () => {
     const today = localDateKey();
@@ -268,18 +287,31 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     }
   };
 
-  const handleRunRuleNow = async (rule: RecurringRuleItem) => {
+  const handleRunRuleNow = async (rule: RecurringRuleItem, missed = false) => {
     setRunningRuleId(rule.id);
     try {
-      const outcome = await runRecurringRuleNow(rule.id);
+      const outcome = await runRecurringRuleNow(rule.id, rule.nextRunDate);
       await refresh(["recurringRules", "invoices", "clients", "dashboard"]);
       showToast(`Generated ${outcome.invoice.code} from "${rule.title}".`);
-      onInvoiceGenerated?.(outcome.invoice.code);
+      if (!missed) onInvoiceGenerated?.(outcome.invoice.code);
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Could not generate invoice.",
         "error",
       );
+    } finally {
+      setRunningRuleId(null);
+    }
+  };
+
+  const handleSkipMissed = async (rule: RecurringRuleItem) => {
+    setRunningRuleId(rule.id);
+    try {
+      await window.billflow!.recurring!.skipMissed(rule.id, rule.nextRunDate);
+      await refresh(["recurringRules"]);
+      showToast(`Skipped billing for ${formatDateDisplay(rule.nextRunDate)}.`, "info");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not skip the billing date.", "error");
     } finally {
       setRunningRuleId(null);
     }
@@ -294,8 +326,11 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
         showToast(
           `Generated ${res.generated.length} due retainer invoice${res.generated.length === 1 ? "" : "s"}.`,
         );
-      } else {
-        showToast("No recurring retainers are due today.", "info");
+      }
+      if (res.needsReview.length > 0) {
+        showToast("Review the missed billing dates below.", "info");
+      } else if (res.generated.length === 0) {
+        showToast(res.skipped[0]?.reason ?? "No recurring retainers are due today.", "info");
       }
     } catch (err) {
       showToast(
@@ -315,7 +350,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
             Recurring Retainers &amp; Scheduled Billing
           </h2>
           <p className="text-xs text-content-neutral-500 mt-0.5">
-            Local scheduler creates due retainer invoices automatically, exports PDFs, and notifies you on desktop without cloud servers.
+            Today’s retainers run automatically. Review missed billing dates to issue or skip each one.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -362,7 +397,9 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
           </div>
         ) : (
           <div className="divide-y divide-line-neutral-200/70">
-            {recurringRules.map((rule) => (
+            {recurringRules.map((rule) => {
+              const missed = missedScheduleDates(rule.nextRunDate, localDateKey(), rule.cadence, rule.dayOfMonth);
+              return (
               <div
                 key={rule.id}
                 className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-neutral-50/50 transition-colors"
@@ -402,6 +439,12 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                       <CalendarClock className="w-3.5 h-3.5 text-content-neutral-400" />
                       Next run: {formatDateDisplay(rule.nextRunDate)}
                     </span>
+                    {missed.length > 0 && (
+                      <span className="basis-full text-content-amber-700">
+                        Missed billing dates: {missed.map((date) => formatDateDisplay(date)).join(", ")}
+                        {missed.length === 24 ? "…" : ""}
+                      </span>
+                    )}
                     {rule.lastInvoiceCode && (
                       <>
                         <span>·</span>
@@ -429,15 +472,24 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                     type="button"
                     size="small"
                     variant="secondary"
-                    disabled={runningRuleId === rule.id}
-                    onClick={() => void handleRunRuleNow(rule)}
-                    title="Generate invoice now and advance schedule"
+                    disabled={Boolean(runningRuleId)}
+                    onClick={() => void handleRunRuleNow(rule, missed.length > 0)}
+                    title={missed.length ? `Issue invoice for ${formatDateDisplay(missed[0])}` : "Generate invoice now and advance schedule"}
                   >
                     <Zap className="w-3.5 h-3.5 text-accent" />
                     <span>
-                      {runningRuleId === rule.id ? "Running..." : "Generate Now"}
+                      {runningRuleId === rule.id ? "Working…" : missed.length ? "Issue Oldest Missed" : "Generate Now"}
                     </span>
                   </Button>
+                  {missed.length > 0 && (
+                    <Button type="button" variant="ghost" size="small"
+                      disabled={Boolean(runningRuleId)}
+                      title={`Skip billing for ${formatDateDisplay(missed[0])}`}
+                      onClick={() => void handleSkipMissed(rule)}
+                    >
+                      Skip Oldest
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -483,7 +535,8 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                   </Button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -513,11 +566,11 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                       required
                       value={formClientId}
                       onChange={(e) => {
-                        setFormClientId(e.target.value);
                         const match = activeClients.find(
                           (c) => c.id === e.target.value,
                         );
-                        if (match) setFormCurrency(match.currency);
+                        if (match && !changeCurrency(match.currency)) return;
+                        setFormClientId(e.target.value);
                       }}
                       className="ui-field w-full px-3"
                     >
@@ -619,6 +672,11 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                             (it) => it.id === e.target.value,
                           );
                           if (!selected) return;
+                          const converted = convert(selected.priceCents, selected.currency, formCurrency);
+                          if (converted === null) {
+                            showToast("Load exchange rates before adding this catalog item.", "error");
+                            return;
+                          }
                           setFormItems((prev) => [
                             ...prev.filter((r) => r.description.trim() !== ""),
                             {
@@ -626,18 +684,21 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                               catalogId: selected.id,
                               description: selected.title,
                               quantity: 1,
-                              unitPrice: (selected.priceCents / 100).toFixed(2),
+                              unitPrice: (converted / 100).toFixed(2),
                             },
                           ]);
                         }}
                         className="ui-field px-2.5 text-xs max-w-[220px]"
                       >
                         <option value="">+ Add from Catalog...</option>
-                        {catalogItems.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title} ({formatCents(c.priceCents, c.currency)})
-                          </option>
-                        ))}
+                        {catalogItems.map((item) => {
+                          const original = formatCents(item.priceCents, item.currency);
+                          const converted = convert(item.priceCents, item.currency, formCurrency);
+                          const price = item.currency === formCurrency
+                            ? original
+                            : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
+                          return <option key={item.id} value={item.id}>{item.title} ({price})</option>;
+                        })}
                       </select>
                     )}
                   </div>
@@ -742,7 +803,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                     </span>
                     <select
                       value={formCurrency}
-                      onChange={(e) => setFormCurrency(e.target.value as Currency)}
+                      onChange={(e) => changeCurrency(e.target.value as Currency)}
                       className="ui-field w-full px-3 text-xs"
                     >
                       <option value="USD">USD</option>

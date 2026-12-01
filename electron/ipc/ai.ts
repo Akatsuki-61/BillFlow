@@ -48,6 +48,9 @@ import {
   classifyExpenseCategoryWithEnhancedModel,
   disposeEnhancedEngine,
   enrichDeliverablesWithEnhancedModel,
+  hasEnhancedSessions,
+  runWithEnhancedEngine,
+  updateEnhancedCaptureActivity,
 } from "../ai/llm-enhanced";
 import { checkLocalOllama, runOllamaExtraction } from "../ai/ollama";
 import { peekStagedAttachmentBytes } from "./files";
@@ -227,14 +230,20 @@ export async function extractInvoiceFromMessage(
 
   if (shouldUseEnhancedNeural) {
     try {
-      const [enriched, enhancedIntent] = await Promise.all([
-        enrichDeliverablesWithEnhancedModel(
-          items,
-          catalogCandidates,
-          currency ?? targetCurrency,
-        ),
-        classifyCaptureIntentWithEnhancedModel(analysisText),
-      ]);
+      const [enriched, enhancedIntent] = await runWithEnhancedEngine(async () => {
+        const outcomes = await Promise.allSettled([
+          enrichDeliverablesWithEnhancedModel(
+            items,
+            catalogCandidates,
+            currency ?? targetCurrency,
+          ),
+          classifyCaptureIntentWithEnhancedModel(analysisText),
+        ]);
+        const [enrichment, intentResult] = outcomes;
+        if (enrichment.status === "rejected") throw enrichment.reason;
+        if (intentResult.status === "rejected") throw intentResult.reason;
+        return [enrichment.value, intentResult.value] as const;
+      });
       items = enriched.items;
       intent = enhancedIntent;
       if (engineUsed !== "ollama") {
@@ -414,15 +423,15 @@ export async function scanExpenseReceipt(
     source: "neural" | "heuristic";
   };
 
-  if (status.activeTier === "enhanced" && isEnhancedModelDownloaded()) {
+  if (status.activeTier === "enhanced" && hasEnhancedSessions()) {
     try {
-      classified = await classifyExpenseCategoryWithEnhancedModel({
+      classified = await runWithEnhancedEngine(() => classifyExpenseCategoryWithEnhancedModel({
         merchant: parsed.merchant,
         description: parsed.description,
         ocrText,
         heuristicCategory: parsed.heuristicCategory,
         matchedKnownMerchant: parsed.matchedKnownMerchant,
-      });
+      }));
     } catch {
       classified = await classifyExpenseCategoryWithStandardModel({
         merchant: parsed.merchant,
@@ -478,12 +487,17 @@ export function registerAiHandlers(
 
   ipcMain.handle("ai:status", (): AiStatus => getAiStatus());
 
+  ipcMain.handle("ai:captureActivity", async (_event, input: unknown) => {
+    const event = z.enum(["open", "interact", "close-empty", "close-draft"]).parse(input);
+    if (event === "open" && getAiStatus().activeTier !== "enhanced") return;
+    await updateEnhancedCaptureActivity(event);
+  });
+
   ipcMain.handle("ai:setTier", async (_event, tier: unknown): Promise<AiStatus> => {
     const parsed = tierSchema.parse(tier);
-    if (parsed !== "enhanced") {
-      await disposeEnhancedEngine();
-    }
-    return setAiTier(parsed);
+    const updated = setAiTier(parsed);
+    if (parsed !== "enhanced") await disposeEnhancedEngine();
+    return updated;
   });
 
   ipcMain.handle(
@@ -535,6 +549,7 @@ export function registerAiHandlers(
   });
 
   ipcMain.handle("ai:removeEnhancedModel", async (): Promise<AiStatus> => {
+    if (getAiStatus().activeTier === "enhanced") setAiTier("standard");
     await disposeEnhancedEngine();
     return removeEnhancedModelFiles();
   });

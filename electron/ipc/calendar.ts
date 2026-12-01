@@ -1,9 +1,10 @@
 import { shell } from "electron";
 import { ipcMain } from "../security";
 import { getDesktopSetup } from "../desktop-setup";
-import { eq, desc, isNull, and } from "drizzle-orm";
+import { eq, desc, isNull, and, like } from "drizzle-orm";
 import { randomUUID, createHash } from "crypto";
 import { execFile } from "child_process";
+import { promisify } from "node:util";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -25,6 +26,7 @@ import {
   generateIcsFromEventsAndTasks,
 } from "../../src/lib/local-calendar";
 import type {
+  AppleCalendarPreferences,
   CalendarEventItem,
   NewCalendarEventInput,
   CalendarEventPatchInput,
@@ -452,8 +454,8 @@ export const NATIVE_CALENDAR_DATE_PARSER = `function parseLocal(dateStr, timeStr
       return new Date(y, m, day, hh, mm, 0);
     }`;
 
-function nativeMacEventId(raw: { uidKey: string; calendarName: string }) {
-  return `macos-cal-v2-${createHash("sha1").update(`${raw.uidKey}|${raw.calendarName}`).digest("hex").slice(0, 20)}`;
+function nativeMacEventId(raw: { uidKey: string; calendarName: string; calendarId?: string }) {
+  return `macos-cal-v2-${createHash("sha1").update(`${raw.uidKey}|${raw.calendarId ?? raw.calendarName}`).digest("hex").slice(0, 20)}`;
 }
 export function reconcileNativeMacEvents(
   seen: Set<string>,
@@ -481,6 +483,7 @@ export function upsertNativeMacEventToBillFlowDb(raw: {
   title: string;
   description: string;
   calendarName: string;
+  calendarId?: string;
   startDate: string;
   endDate: string | null;
   startTime: string | null;
@@ -665,12 +668,12 @@ const lastSqlitePullByProfile = new Map<string, number>();
  */
 export function pullFromMacOsCalendarSqliteDb(
   forcePull = false,
-  fixturePath?: string,
+  fixturePath: string,
 ): {
   accessible: boolean;
   changedCount: number;
 } {
-  if (process.platform !== "darwin" && !fixturePath) {
+  if (!fixturePath) {
     return { accessible: false, changedCount: 0 };
   }
   const nowMs = Date.now();
@@ -681,28 +684,7 @@ export function pullFromMacOsCalendarSqliteDb(
     return { accessible: true, changedCount: 0 };
   }
 
-  const home = os.homedir();
-  const candidatePaths = [
-    path.join(
-      home,
-      "Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
-    ),
-    path.join(home, "Library/Calendars/Calendar.sqlitedb"),
-  ];
-
-  const dbPath =
-    fixturePath ||
-    candidatePaths.find((p) => {
-      try {
-        return fs.existsSync(p);
-      } catch {
-        return false;
-      }
-    });
-  if (!dbPath) {
-    return { accessible: false, changedCount: 0 };
-  }
-
+  const dbPath = fixturePath;
   let macDb: InstanceType<typeof Database> | null = null;
   let importedCount = 0;
   let accessible = false;
@@ -870,11 +852,65 @@ function isMacCalendarAppRunning(): Promise<boolean> {
   });
 }
 
-/**
- * Two-way JXA bridge with macOS Calendar.app:
- * 1) Creates/updates the "BillFlow" calendar inside macOS Calendar.app with all BillFlow Tasks & Events
- * 2) Pulls events from the user's macOS Calendar.app calendars ONLY if Calendar.sqlitedb was not accessible
- */
+const calendarPreferencesSchema = z.object({
+  calendarIds: z.array(z.string().trim().min(1).max(512)).max(200),
+  includeDetails: z.boolean(),
+  publishBillFlowEvents: z.boolean(),
+}).strict();
+
+function calendarPreferencesPath() {
+  return path.join(path.dirname(getDatabasePath()), "apple-calendar-preferences.json");
+}
+
+export function readAppleCalendarPreferences(): AppleCalendarPreferences {
+  try {
+    return calendarPreferencesSchema.parse(JSON.parse(fs.readFileSync(calendarPreferencesPath(), "utf8")));
+  } catch {
+    return { calendarIds: [], includeDetails: false, publishBillFlowEvents: false };
+  }
+}
+
+export function saveAppleCalendarPreferences(input: unknown) {
+  const parsed = calendarPreferencesSchema.parse(input);
+  const preferences = { ...parsed, calendarIds: [...new Set(parsed.calendarIds)].sort() };
+  const previous = readAppleCalendarPreferences();
+  atomicWrite(calendarPreferencesPath(), JSON.stringify(preferences));
+  // Drop cached copies if the import scope changes, or if the user explicitly
+  // clears the selection. The next sync reads only the current selection.
+  if (!preferences.calendarIds.length ||
+      JSON.stringify(previous.calendarIds) !== JSON.stringify(preferences.calendarIds) ||
+      previous.includeDetails !== preferences.includeDetails) {
+    getDb().delete(calendarEvents).where(like(calendarEvents.id, "macos-cal-%")).run();
+  }
+  return preferences;
+}
+
+const runCalendarScript = promisify(execFile);
+
+async function listAppleCalendarSources() {
+  if (process.platform !== "darwin" || process.env.BILLFLOW_DISABLE_NATIVE_CALENDAR === "1") {
+    throw new Error("Apple Calendar is unavailable on this computer.");
+  }
+  const workspace = captureWorkspace();
+  const { stdout } = await runCalendarScript("/usr/bin/osascript", ["-l", "JavaScript", "-e", `
+    function run() {
+      var cal = Application("com.apple.iCal");
+      var wasRunning = cal.running();
+      try {
+        return JSON.stringify(cal.calendars().map(function (item) {
+          return { id: String(item.calendarIdentifier()), name: String(item.name()) };
+        }).filter(function (item) { return item.id && item.name !== "BillFlow"; }));
+      } finally {
+        if (!wasRunning) cal.quit();
+      }
+    }
+  `], { timeout: 30_000, maxBuffer: 128 * 1024 });
+  workspace.assertCurrent();
+  return z.array(z.object({ id: z.string().min(1).max(512), name: z.string().max(300) }))
+    .parse(JSON.parse(stdout.trim()));
+}
+
+/** Apple Events bridge limited to the workspace's saved import and export choices. */
 function syncWithMacOsCalendarAppViaJxa(
   payloadToPush: Array<{
     bfKey: string;
@@ -887,13 +923,14 @@ function syncWithMacOsCalendarAppViaJxa(
     isAllDay: boolean;
     location: string | null;
   }>,
-  shouldPullEvents = false,
+  preferences: AppleCalendarPreferences,
 ): Promise<{
   pulledEvents: Array<{
     uidKey: string;
     title: string;
     description: string;
     calendarName: string;
+    calendarId: string;
     startDate: string;
     endDate: string;
     startTime: string | null;
@@ -934,15 +971,20 @@ function syncWithMacOsCalendarAppViaJxa(
         );
         rawPayload = nsContent ? ObjC.unwrap(nsContent) : "[]";
       }
-      var itemsToPush = JSON.parse(rawPayload || "[]");
-      var pullMode = argv[1] === "1";
-      var ownerPrefix = argv[2];
+      var payload = JSON.parse(rawPayload);
+      var itemsToPush = payload.items;
+      var selectedCalendars = payload.preferences.calendarIds;
+      var pullMode = selectedCalendars.length > 0;
+      var ownerPrefix = argv[1];
       var Cal = Application("Calendar");
       var wasRunning = false;
       try {
         wasRunning = Cal.running();
       } catch (e) {}
 
+      var deletedCount = 0;
+      var pushedCount = 0;
+      if (payload.preferences.publishBillFlowEvents) {
       // Fast direct lookup of BillFlow calendar without iterating every calendar
       var cals = Cal.calendars.whose({ name: "BillFlow" })();
       var bfCal = cals.length > 0 ? cals[0] : null;
@@ -981,7 +1023,6 @@ function syncWithMacOsCalendarAppViaJxa(
       }
 
       // 2. AUTO-DELETE: Remove any events in BillFlow calendar that were deleted or unscheduled in BillFlow
-      var deletedCount = 0;
       for (var exKey in existingByKey) {
         if (exKey.indexOf(ownerPrefix) === 0 && !activeKeyMap[exKey]) {
           try {
@@ -992,7 +1033,6 @@ function syncWithMacOsCalendarAppViaJxa(
       }
 
       // 3. AUTO-EDIT & ADD: Create or update active tasks/events
-      var pushedCount = 0;
       for (var m = 0; m < itemsToPush.length; m++) {
         var item = itemsToPush[m];
         var startD = parseLocal(item.startDate, item.isAllDay ? null : (item.startTime || "09:00"), 0);
@@ -1042,6 +1082,8 @@ function syncWithMacOsCalendarAppViaJxa(
         }
       }
 
+      }
+
       // 4. PULL MODE: Only runs when explicitly requested for external calendars
       var pulledEvents = [];
       var pulledComplete = Boolean(pullMode);
@@ -1053,6 +1095,8 @@ function syncWithMacOsCalendarAppViaJxa(
         var maxDate = new Date(Date.now() + 90 * 86400 * 1000);
         for (var ci = 0; ci < allCals.length; ci++) {
           try {
+            var calendarId = String(allCals[ci].calendarIdentifier());
+            if (selectedCalendars.indexOf(calendarId) === -1) continue;
             var cName = allCals[ci].name();
             if (cName === "BillFlow") continue;
             var evs = allCals[ci].events.whose({
@@ -1070,14 +1114,15 @@ function syncWithMacOsCalendarAppViaJxa(
                 pulledEvents.push({
                   uidKey: eObj.uid(),
                   title: eObj.summary() || "Local Calendar Event",
-                  description: eObj.description() || "",
+                  description: payload.preferences.includeDetails ? eObj.description() || "" : "",
                   calendarName: cName,
+                  calendarId: calendarId,
                   startDate: fmtDate(sDate),
                   endDate: fmtDate(eDate),
                   startTime: isAll ? null : fmtTime(sDate),
                   endTime: isAll ? null : fmtTime(eDate),
                   isAllDay: isAll,
-                  location: eObj.location() || null
+                  location: payload.preferences.includeDetails ? eObj.location() || null : null
                 });
               } catch (innerErr) { pulledComplete = false; }
             }
@@ -1100,7 +1145,7 @@ function syncWithMacOsCalendarAppViaJxa(
     os.tmpdir(),
     `billflow-cal-${randomUUID()}.json`,
   );
-  fs.writeFileSync(tempPayloadFile, JSON.stringify(payloadToPush), {
+  fs.writeFileSync(tempPayloadFile, JSON.stringify({ items: payloadToPush, preferences }), {
     encoding: "utf8",
     mode: 0o600,
     flag: "wx",
@@ -1116,7 +1161,6 @@ function syncWithMacOsCalendarAppViaJxa(
           "-e",
           jxaScript,
           `@${tempPayloadFile}`,
-          shouldPullEvents ? "1" : "0",
           `profile-${getActiveProfileId()}:`,
         ],
         { timeout: 7000, maxBuffer: 10 * 1024 * 1024 },
@@ -1162,7 +1206,6 @@ function syncWithMacOsCalendarAppViaJxa(
   });
 }
 
-const lastJxaPullByProfile = new Map<string, number>();
 let isSyncInFlight = false;
 let queuedSyncPayload: {
   workspace: ReturnType<typeof captureWorkspace>;
@@ -1259,28 +1302,13 @@ export async function syncNativeLocalCalendar(
   try {
     let totalSyncedFromMac = 0;
 
-    // Only pull external macOS Calendar events if not in push-only mode
-    let shouldPullViaJxa = false;
-    if (!pushOnly) {
-      const sqliteResult = setup
-        ? { accessible: false, changedCount: 0 }
-        : pullFromMacOsCalendarSqliteDb(forcePull);
-      totalSyncedFromMac = sqliteResult.changedCount;
-      if (totalSyncedFromMac > 0) {
-        broadcast?.();
-      }
-
-      // If SQLite was not accessible (FDA required), fallback to JXA pull at most once every 5 minutes unless forced
-      const nowMs = Date.now();
-      if (
-        !sqliteResult.accessible &&
-        (forcePull ||
-          nowMs - (lastJxaPullByProfile.get(workspace.profileId) || 0) >
-            5 * 60 * 1000)
-      ) {
-        shouldPullViaJxa = true;
-        lastJxaPullByProfile.set(workspace.profileId, nowMs);
-      }
+    const preferences = readAppleCalendarPreferences();
+    const selection = {
+      ...preferences,
+      calendarIds: pushOnly ? [] : preferences.calendarIds,
+    };
+    if (!selection.calendarIds.length && !selection.publishBillFlowEvents) {
+      return { syncedFromMac: 0, pushedToMac: 0, deletedFromMac: 0 };
     }
 
     // Push BillFlow Tasks & Events to "BillFlow" in macOS Calendar.app (and delete obsolete events)
@@ -1335,6 +1363,10 @@ export async function syncNativeLocalCalendar(
     // and Calendar.app is NOT currently running, do NOT launch Calendar.app!
     // Simply keep the local BillFlow.ics export up-to-date.
     const isCalendarRunning = await isMacCalendarAppRunning();
+    workspace.assertCurrent();
+    if (JSON.stringify(readAppleCalendarPreferences()) !== JSON.stringify(preferences)) {
+      return { syncedFromMac: 0, pushedToMac: 0, deletedFromMac: 0 };
+    }
     if (pushOnly && !isCalendarRunning) {
       try {
         const icsContent = generateIcsFromEventsAndTasks({
@@ -1393,17 +1425,20 @@ export async function syncNativeLocalCalendar(
 
       return {
         syncedFromMac: 0,
-        pushedToMac: payloadToPush.length,
+        pushedToMac: 0,
         deletedFromMac: 0,
       };
     }
 
     const jxaResult = await syncWithMacOsCalendarAppViaJxa(
       payloadToPush,
-      shouldPullViaJxa,
+      selection,
     );
 
     workspace.assertCurrent();
+    if (JSON.stringify(readAppleCalendarPreferences()) !== JSON.stringify(preferences)) {
+      return { syncedFromMac: 0, pushedToMac: 0, deletedFromMac: 0 };
+    }
     if (jxaResult.pulledEvents.length > 0 || jxaResult.pulledComplete) {
       let jxaImported = 0;
       const seen = new Set<string>();
@@ -1412,6 +1447,7 @@ export async function syncNativeLocalCalendar(
         counts.set(event.uidKey, (counts.get(event.uidKey) || 0) + 1);
       db.transaction(() => {
         for (const source of jxaResult.pulledEvents) {
+          if (!selection.calendarIds.includes(source.calendarId)) continue;
           const ev =
             (counts.get(source.uidKey) || 0) > 1
               ? {
@@ -1477,6 +1513,13 @@ export async function openNativeLocalCalendar(
 ): Promise<{ success: boolean; syncedFromMac: number; pushedToMac: number }> {
   const timeSlots = savePersistedTaskTimeSlots(incomingTaskTimeSlots);
   let openedSuccessfully = true;
+  if (process.platform === "darwin" && process.env.BILLFLOW_DISABLE_NATIVE_CALENDAR !== "1"
+    && !process.env.VITEST && process.env.NODE_ENV !== "test") {
+    const error = await new Promise((resolve) =>
+      execFile("/usr/bin/open", ["-a", "Calendar"], resolve),
+    );
+    return { success: !error, syncedFromMac: 0, pushedToMac: 0 };
+  }
 
   if (
     process.env.BILLFLOW_DISABLE_NATIVE_CALENDAR !== "1" &&
@@ -1572,6 +1615,13 @@ const calendarFilterSchema = z
   .optional();
 
 export function registerCalendarHandlers(broadcast: () => void): void {
+  ipcMain.handle("events:appleCalendarPreferences", () => readAppleCalendarPreferences());
+  ipcMain.handle("events:appleCalendars", () => listAppleCalendarSources());
+  ipcMain.handle("events:saveAppleCalendarPreferences", (_event, input: unknown) => {
+    const saved = saveAppleCalendarPreferences(input);
+    broadcast();
+    return saved;
+  });
   ipcMain.handle("events:list", async (_, filter) =>
     listCalendarEvents(calendarFilterSchema.parse(filter)),
   );
@@ -1595,12 +1645,13 @@ export function registerCalendarHandlers(broadcast: () => void): void {
   });
   ipcMain.handle(
     "events:syncNative",
-    async (_, taskTimeSlots?: TaskTimeSlotMap) => {
+    async (_, taskTimeSlots?: TaskTimeSlotMap, importEvents?: boolean) => {
+      const shouldImport = z.boolean().default(true).parse(importEvents);
       const result = await syncNativeLocalCalendar(
         broadcast,
         taskTimeSlots,
-        true,
-        false,
+        shouldImport,
+        !shouldImport,
       );
       return {
         syncedFromMac: result.syncedFromMac,

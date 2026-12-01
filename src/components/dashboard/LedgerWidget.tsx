@@ -340,9 +340,9 @@ export function LedgerWidget({ widgetId, compact }: { widgetId: string; compact:
     case "net-profit":
       return (
         <MetricTile
-          title="Net profit"
+          title="Profit after costs"
           value={amount(metrics.netProfitCents, activeCurrency)}
-          note={`${metrics.marginPct}% net margin`}
+          note="Subtracts agreed contractor costs and expenses"
           icon={<Waves className="ledger-mark" aria-hidden="true" />}
         />
       );

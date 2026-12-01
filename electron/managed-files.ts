@@ -68,23 +68,4 @@ export function publishManagedAttachment(name: string, bytes: Buffer) {
   }
 }
 
-export function atomicWrite(
-  destination: string,
-  bytes: Buffer | string,
-  mode = 0o600,
-) {
-  const temporary = `${destination}.${randomUUID()}.tmp`;
-  let handle: number | undefined;
-  try {
-    handle = fs.openSync(temporary, "wx", mode);
-    if (process.platform !== "win32") fs.fchmodSync(handle, mode);
-    fs.writeFileSync(handle, bytes);
-    fs.fsyncSync(handle);
-    fs.closeSync(handle);
-    handle = undefined;
-    fs.renameSync(temporary, destination);
-  } finally {
-    if (handle !== undefined) fs.closeSync(handle);
-    fs.rmSync(temporary, { force: true });
-  }
-}
+export { atomicWrite, atomicWriteWith } from "./atomic-write";

@@ -117,7 +117,7 @@ export interface BillFlowAPI extends WorkflowAPI {
       key: string,
       value?: string | null,
     ) => Promise<string | null>;
-    snapshot: (datasets?: WorkspaceDataset[]) => Promise<WorkspaceSnapshot>;
+    snapshot: (datasets?: WorkspaceDataset[], compactInvoices?: boolean) => Promise<WorkspaceSnapshot>;
   };
   platform?: string;
   theme: {
@@ -158,6 +158,11 @@ export interface BillFlowAPI extends WorkflowAPI {
     remove: (id: string) => Promise<{ success: boolean }>;
   };
   events: {
+    appleCalendarPreferences: () => Promise<import("./calendar").AppleCalendarPreferences>;
+    appleCalendars: () => Promise<import("./calendar").AppleCalendarSource[]>;
+    saveAppleCalendarPreferences: (input: import("./calendar").AppleCalendarPreferences) =>
+      Promise<import("./calendar").AppleCalendarPreferences>;
+
     list: (filter?: {
       startDate?: string;
       endDate?: string;
@@ -176,6 +181,7 @@ export interface BillFlowAPI extends WorkflowAPI {
         string,
         { startTime: string | null; endTime: string | null }
       >,
+      importEvents?: boolean,
     ) => Promise<{ syncedFromMac: number; pushedToMac: number }>;
     openNative?: (
       taskTimeSlots?: Record<
@@ -197,6 +203,7 @@ export interface BillFlowAPI extends WorkflowAPI {
     remove: (id: string) => Promise<{ success: boolean }>;
   };
   invoices: {
+    details: (ids: string[]) => Promise<InvoiceWithClient[]>;
     setStatuses: (
       ids: string[],
       status: InvoiceStatus,
@@ -424,7 +431,8 @@ export interface BillFlowAPI extends WorkflowAPI {
     ) => Promise<RecurringRuleItem>;
     toggle: (id: string, isActive: boolean) => Promise<RecurringRuleItem>;
     remove: (id: string) => Promise<{ success: boolean }>;
-    runNow: (id: string) => Promise<{
+    skipMissed: (id: string, date: string) => Promise<RecurringRuleItem>;
+    runNow: (id: string, expectedDate?: string) => Promise<{
       rule: RecurringRuleItem;
       invoice: InvoiceWithClient;
       pdfPath?: string | null;
@@ -459,6 +467,7 @@ export interface BillFlowAPI extends WorkflowAPI {
   };
   ai?: {
     status: () => Promise<AiStatus>;
+    captureActivity: (event: import("./ai").AiCaptureActivity) => Promise<void>;
     setTier: (tier: AiModelTier) => Promise<AiStatus>;
     checkOllama?: (baseUrl?: string) => Promise<AiOllamaCheckResult>;
     configureOllama?: (input: AiOllamaConfigInput) => Promise<AiStatus>;
@@ -494,11 +503,6 @@ export interface BillFlowAPI extends WorkflowAPI {
   onWorkspaceLocked?: (callback: () => void) => () => void;
   onDataChanged: (callback: (change?: WorkspaceChange) => void) => () => void;
   onNavigate?: (callback: (route: string) => void) => () => void;
-  window?: {
-    onConfirmClose: (callback: () => void) => () => void;
-    closeResponse: (confirmed: boolean) => void;
-    setCloseConfirmReady?: (ready: boolean) => void;
-  };
 }
 
 

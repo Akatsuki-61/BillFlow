@@ -9,7 +9,7 @@ import Database from "better-sqlite3";
 import fs from "fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { atomicWrite } from "./managed-files";
+import { writeBackupArchive } from "./backup-archive";
 import { createHash } from "crypto";
 import { getTableColumns, eq } from "drizzle-orm";
 import {
@@ -131,7 +131,7 @@ const backupSchema = z
   })
   .strict();
 
-function readAttachment(row: Row) {
+function readBackupAttachment(row: Row) {
   const file = managedAttachmentPath(String(row.stored_name));
   if (fs.statSync(file).size > MAX_RECEIPT_BYTES)
     throw new Error("Receipt exceeds 20 MiB.");
@@ -139,13 +139,9 @@ function readAttachment(row: Row) {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (sha256 !== row.sha256 || bytes.length !== row.size_bytes)
     throw new Error(`Receipt integrity check failed: ${row.original_name}`);
-  return {
-    storedName: String(row.stored_name),
-    sha256,
-    base64: bytes.toString("base64"),
-  };
+  return bytes;
 }
-export function exportWorkspace(): ExportDataPayload {
+export function exportWorkspace(options?: { metadataOnly: boolean }): ExportDataPayload {
   getOrCreateSettings();
   const sqlite = getSqlite();
   return sqlite.transaction(() => {
@@ -170,13 +166,17 @@ export function exportWorkspace(): ExportDataPayload {
       ).values(),
     ];
     if (
-      unique.reduce((sum, row) => sum + Number(row.size_bytes), 0) >
+      !options?.metadataOnly && unique.reduce((sum, row) => sum + Number(row.size_bytes), 0) >
       MAX_BACKUP_ATTACHMENT_BYTES
     )
       throw new Error(
         "Workspace receipts exceed the 100 MiB backup limit. Archive unnecessary receipts before exporting.",
       );
-    const files = unique.map(readAttachment);
+    const files = options?.metadataOnly ? [] : unique.map((row) => ({
+      storedName: String(row.stored_name),
+      sha256: String(row.sha256),
+      base64: readBackupAttachment(row).toString("base64"),
+    }));
     const currentSettings = getOrCreateSettings();
     const payload = {
       version: "2",
@@ -488,10 +488,23 @@ const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
   },
 };
 
+export function workspaceCheckpointPath(encrypted: boolean) {
+  const directory = path.join(path.dirname(getDatabasePath()), "backups");
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const extension = encrypted ? "bfbackup" : "billflowbak";
+  return path.join(directory, `before-restore-${Date.now()}-${randomUUID()}.${extension}`);
+}
+
 export function importWorkspace(
   input: ExportDataPayload,
   mode: "replace" | "merge" = "replace",
   validateOnly = false,
+  options?: {
+    readAttachment?: (name: string) => Buffer;
+    recovery?: boolean;
+    checkpointPassphrase?: string;
+    checkpointAlreadySaved?: boolean;
+  },
 ) {
   if (input?.version !== "2")
     throw new Error(
@@ -567,7 +580,7 @@ export function importWorkspace(
   const sandbox = new Database(":memory:");
   const fileCache = new Map<
     string,
-    { bytes: Buffer; sha256: string; mimeType: string }
+    { read: () => Buffer; size: number; sha256: string; mimeType: string }
   >();
   try {
     sandbox.pragma("foreign_keys = ON");
@@ -593,36 +606,33 @@ export function importWorkspace(
         payload.vendors.length !== payload.records.vendors.length)
     )
       throw new Error("Backup record counts do not match.");
-    for (const file of payload.files) {
-      managedAttachmentPath(file.storedName);
-      if (
-        fileCache.has(file.storedName) ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-          file.base64,
-        )
-      )
-        throw new Error("Duplicate or invalid attachment bytes.");
-      const bytes = Buffer.from(file.base64, "base64");
+    const checkReceipt = (name: string, expectedHash: string, read: () => Buffer) => {
+      managedAttachmentPath(name);
+      if (fileCache.has(name)) throw new Error("Duplicate receipt in backup.");
+      const bytes = read();
       const format = receiptFormat(bytes);
       const sha256 = createHash("sha256").update(bytes).digest("hex");
-      if (
-        !bytes.length ||
-        bytes.length > MAX_RECEIPT_BYTES ||
-        sha256 !== file.sha256 ||
-        file.storedName !== `${file.sha256}.${format.extension}`
-      )
+      if (!bytes.length || bytes.length > MAX_RECEIPT_BYTES || sha256 !== expectedHash ||
+          name !== `${sha256}.${format.extension}`) {
         throw new Error("Receipt integrity check failed.");
-      fileCache.set(file.storedName, {
-        bytes,
-        sha256,
-        mimeType: format.mimeType,
-      });
+      }
+      fileCache.set(name, { read, size: bytes.length, sha256, mimeType: format.mimeType });
+    };
+    if (options?.readAttachment) {
+      for (const row of payload.records.attachments) {
+        const name = String(row.stored_name);
+        if (!fileCache.has(name)) {
+          checkReceipt(name, String(row.sha256), () => options.readAttachment!(name));
+        }
+      }
+    } else {
+      for (const file of payload.files) {
+        if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.base64)) {
+          throw new Error("Invalid attachment bytes.");
+        }
+        checkReceipt(file.storedName, file.sha256, () => Buffer.from(file.base64, "base64"));
+      }
     }
-    if (
-      [...fileCache.values()].reduce((s, entry) => s + entry.bytes.length, 0) >
-      MAX_BACKUP_ATTACHMENT_BYTES
-    )
-      throw new Error("Backup attachments exceed 100 MB.");
     const expected = new Set(
       payload.records.attachments.map((r) => String(r.stored_name)),
     );
@@ -634,7 +644,7 @@ export function importWorkspace(
     for (const row of payload.records.attachments) {
       const cached = fileCache.get(String(row.stored_name))!;
       if (
-        cached.bytes.length !== row.size_bytes ||
+        cached.size !== row.size_bytes ||
         row.sha256 !== cached.sha256 ||
         row.mime_type !== cached.mimeType
       )
@@ -770,14 +780,9 @@ export function importWorkspace(
       importedClients: payload.records.clients.length,
       importedInvoices: payload.records.invoices.length,
     };
-  if (mode === "replace") {
-    const directory = path.join(path.dirname(getDatabasePath()), "backups");
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const file = path.join(
-      directory,
-      `before-restore-${Date.now()}-${randomUUID()}.json`,
-    );
-    atomicWrite(file, JSON.stringify(exportWorkspace()), 0o600);
+  if (mode === "replace" && !options?.recovery && !options?.checkpointAlreadySaved) {
+    const passphrase = options?.checkpointPassphrase;
+    writeBackupArchive(workspaceCheckpointPath(passphrase !== undefined), passphrase);
   }
   let importedClients = 0;
   let importedInvoices = 0;
@@ -787,7 +792,11 @@ export function importWorkspace(
     // Content-addressed files are immutable: publish new files before committing their metadata.
     // A process interruption before commit leaves only unreferenced files, never partial records.
     for (const [name, entry] of fileCache) {
-      const published = publishManagedAttachment(name, entry.bytes);
+      const bytes = entry.read();
+      if (bytes.length !== entry.size || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
+        throw new Error("Receipt changed during restore.");
+      }
+      const published = publishManagedAttachment(name, bytes);
       if (published.created) created.push(published.destination);
     }
     const sqlite = getSqlite();

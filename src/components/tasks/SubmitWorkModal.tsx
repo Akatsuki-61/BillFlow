@@ -34,7 +34,7 @@ export interface SubmitWorkModalProps {
   task: TaskItem;
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (patch: TaskPatchInput) => Promise<boolean | void>;
+  onSubmit: (patch: TaskPatchInput) => Promise<boolean>;
   saving?: boolean;
 }
 
@@ -190,7 +190,7 @@ export default function SubmitWorkModal({
       description: updatedDescription,
     };
 
-    await onSubmit(patch);
+    if (!(await onSubmit(patch))) return;
     void window.billflow?.workspace
       ?.recordActivity?.(activityProfile, {
         kind: "delivery",

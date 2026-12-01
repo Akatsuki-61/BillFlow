@@ -231,7 +231,9 @@ test("installed app preserves both billing loops, offline PDFs, profiles and bac
     };
   }, invoice.id);
   expect(profit.task.activeSince).toBeNull();
-  expect(profit.summary.netProfitCents).toBe(85000);
+  expect(profit.summary.netProfitCents).toBe(80000);
+  expect(profit.summary.committedCostCents).toBe(30000);
+  expect(profit.summary.paidCostCents).toBe(25000);
   const receipt = path.join(directory, "receipt.png");
   fs.writeFileSync(
     receipt,
@@ -363,7 +365,40 @@ test("installed bridge rejects a foreign window and hostile navigation", async (
   ).toBe(2);
 });
 
-test("installed payload contains only the desktop runtime and target native binary", async () => {
+test("installed app scans bank slips and receipts offline", async () => {
+  const results = await page.evaluate(async () => {
+    function screenshot(lines: string[]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1100;
+      canvas.height = 340;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = "42px Arial";
+      ctx.fillStyle = "#111";
+      lines.forEach((line, index) => ctx.fillText(line, 30, 65 + index * 68));
+      return canvas.toDataURL("image/png");
+    }
+
+    const slip = await window.billflow!.ai!.scanPaymentSlip({
+      imageBase64: screenshot([
+        "Sampath Bank Vishwa Transfer",
+        "Transfer Amount: USD 500.00",
+        "Date: 2026-11-24",
+        "Reference No: TXN99482104",
+      ]),
+      expectedAmountCents: 50000,
+      expectedCurrency: "USD",
+    });
+    const receipt = await window.billflow!.ai!.scanExpenseReceipt({
+      imageBase64: screenshot(["OpenAI LLC Receipt", "Date: Nov 22, 2026", "Amount Paid: $42.50"]),
+    });
+    return { slipAmount: slip.amount, receiptAmount: receipt.amount };
+  });
+  expect(results).toEqual({ slipAmount: "500.00", receiptAmount: "42.50" });
+});
+
+test("installed payload contains only desktop runtime and target native modules", async () => {
   const runtime = await app.evaluate(() => ({
     resources: process.resourcesPath,
     platform: process.platform,
@@ -377,19 +412,24 @@ test("installed payload contains only the desktop runtime and target native bina
     "out",
     "package.json",
   ]);
-  expect(files.filter((file) => file.endsWith(".node"))).toEqual([
+  const nativeFiles = files.filter((file) => file.endsWith(".node"));
+  expect(nativeFiles).toContain(
     `/node_modules/better-sqlite3/prebuilds/${runtime.platform}-${runtime.arch}.node`,
-  ]);
+  );
+  expect(nativeFiles).toContain(
+    `/node_modules/onnxruntime-node/bin/napi-v6/${runtime.platform}/${runtime.arch}/onnxruntime_binding.node`,
+  );
+  expect(nativeFiles.every((file) => file.includes(`${runtime.platform}-${runtime.arch}`)
+    || file.includes(`/${runtime.platform}/${runtime.arch}/`))).toBe(true);
   expect(
     files.some((file) =>
-      /^\/node_modules\/(next|@next|echarts|lucide-react|sharp|@img|node-addon-api)(\/|$)/.test(
+      /^\/node_modules\/(next|@next|echarts|lucide-react|node-addon-api)(\/|$)/.test(
         file,
       ),
     ),
   ).toBe(false);
-  expect(files.some((file) => /\.(map|db|db-wal|db-shm)$/.test(file))).toBe(
-    false,
-  );
+  expect(files.some((file) => /\.(db|db-wal|db-shm)$/.test(file))).toBe(false);
+  expect(files.some((file) => /^\/(out|dist-electron)\/.*\.map$/.test(file))).toBe(false);
   expect(files).toContain("/out/fonts/nunito.woff2");
   expect(files).toContain("/out/fonts/elegant-sans-regular.ttf");
   expect(files).toContain("/out/fonts/elegant-sans-medium.ttf");
@@ -659,7 +699,7 @@ test("workspace operations connect search, alerts, ledgers, forecast, PDFs and b
     page.getByRole("checkbox", { name: "Select invoice OPS-EUR" }),
   ).toBeVisible();
 
-  const backupPath = path.join(exportDir, "backup.json");
+  const backupPath = path.join(exportDir, "backup.billflowbak");
   await saveTo(backupPath);
   const settings = await search("backup restore");
   await expect(
@@ -773,7 +813,8 @@ test("customizes profiles and connects invoice stages, standalone payables and t
     context.fillRect(0, 0, 48, 48);
     return canvas.toDataURL("image/png").split(",")[1];
   });
-  await page.locator('input[type="file"][accept^="image/"]').setInputFiles({
+  await page.getByRole("group", { name: "Profile avatar", exact: true })
+    .locator('input[type="file"]').setInputFiles({
     name: "profile-fixture.png",
     mimeType: "image/png",
     buffer: Buffer.from(png, "base64"),
@@ -977,7 +1018,8 @@ test("customizes profiles and connects invoice stages, standalone payables and t
     path: voucher.filePath,
     contentType: "application/pdf",
   });
-  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("dialog", { name: "Vendor Payable", exact: true })
+    .getByRole("button", { name: "Close dialog" }).click();
 
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("button", { name: "Select tasks" }).click();

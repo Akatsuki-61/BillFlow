@@ -30,6 +30,7 @@ import { listRecurringRules } from "./recurring";
 import { listQuotes } from "./quotes";
 export function loadWorkspaceSnapshot(
   requested: WorkspaceDataset[] = [...WORKSPACE_DATASETS],
+  compactInvoices = false,
 ): WorkspaceSnapshot {
   const datasets = z
     .array(z.enum(WORKSPACE_DATASETS))
@@ -45,7 +46,7 @@ export function loadWorkspaceSnapshot(
       datasets.includes("invoices") ||
       datasets.includes("clients") ||
       datasets.includes("dashboard");
-    const sharedInvoices = needsInvoices ? listInvoicesWithClient() : undefined;
+    const sharedInvoices = needsInvoices ? listInvoicesWithClient(undefined, false, compactInvoices || !datasets.includes("invoices")) : undefined;
 
     for (const dataset of datasets) {
       switch (dataset) {
@@ -201,6 +202,7 @@ export function registerWorkspaceHandlers(broadcastDataChanged?: () => void) {
   );
   ipcMain.handle(
     "workspace:snapshot",
-    (_event, datasets?: WorkspaceDataset[]) => loadWorkspaceSnapshot(datasets),
+    (_event, datasets?: WorkspaceDataset[], compactInvoices?: boolean) =>
+      loadWorkspaceSnapshot(datasets, z.boolean().optional().parse(compactInvoices)),
   );
 }

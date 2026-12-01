@@ -126,9 +126,11 @@ test("reports foreign records in profile currency and preserves privacy, documen
   await page.reload();
   await expect(page.getByRole("main")).toBeVisible();
   await expect(page.locator(".currency-notice")).toHaveCount(0);
-  await expect(
-    page.getByRole("main").getByText("Rs. 54,022.50", { exact: true }).first(),
-  ).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => {
+    const summary = await window.billflow!.analytics.summary("all", "LKR");
+    return summary.netProfitCents;
+  })).toBe(5402250);
+  await expect(page.getByRole("main").getByText("Rs. 54K", { exact: true }).first()).toBeVisible();
   await page.evaluate(() => {
     document.querySelector("main")!.scrollTop = 300;
   });

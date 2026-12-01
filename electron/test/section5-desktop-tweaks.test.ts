@@ -226,7 +226,7 @@ describe("Section 5 high-ROI desktop tweaks", () => {
     expect(saved.mimeType).toBe("image/png");
   });
 
-  it("stages dropped backup files by path, imports via opaque token, and rejects symlinks or non-json files", () => {
+  it("stages dropped backup files by path, imports via opaque token, and rejects symlinks or unrelated files", () => {
     const now = new Date().toISOString();
     getDb()
       .insert(clients)
@@ -259,10 +259,10 @@ describe("Section 5 high-ROI desktop tweaks", () => {
     const ev = trustedEvent();
 
     expect(() => stageBackupHandler(ev, nonJson, "replace")).toThrow(
-      /Drop a local backup \.json file/,
+      /Drop a local BillFlow backup file/,
     );
     expect(() => stageBackupHandler(ev, symlinkBackup, "replace")).toThrow(
-      /regular JSON file/,
+      /regular file/,
     );
 
     const staged = stageBackupHandler(ev, backupJson, "replace") as {

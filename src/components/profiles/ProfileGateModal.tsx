@@ -1081,8 +1081,9 @@ export function ProfileGateModal() {
                             Profile Passcode Lock
                           </div>
                           <div className="text-[11px] text-zinc-400">
-                            Lock this profile with a 4-digit PIN or a password
-                            (letters & numbers).
+                            Require a PIN or password to open this profile in BillFlow.
+                            People with access to this computer account can still read the workspace files.
+                            Use an encrypted backup to protect a copy you store elsewhere.
                           </div>
                         </div>
                       </div>

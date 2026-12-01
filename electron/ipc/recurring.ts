@@ -6,9 +6,10 @@ import { getDb } from "../db";
 import { clients, invoices, recurringRules } from "../db/schema";
 import {
   addDaysToDateKey,
-  advanceSchedulePastDate,
-} from "../recurring-schedule";
+  advanceScheduleDate,
+} from "../../src/lib/recurring-schedule";
 import { ipcMain } from "../security";
+import { captureWorkspace } from "../workspace-session";
 import { desktopNotificationsEnabled } from "../desktop-setup";
 import {
   newRecurringRuleSchema,
@@ -337,6 +338,7 @@ export async function generateInvoiceForRule(
   options?: {
     today?: string;
     advanceSchedule?: boolean;
+    expectedDate?: string;
     autoExport?: boolean;
     notify?: boolean;
     navigate?: (route: string) => void;
@@ -348,7 +350,8 @@ export async function generateInvoiceForRule(
 }> {
   const id = recordId.parse(ruleIdInput);
   const today = options?.today || localDateKey(new Date());
-  const db = getDb();
+  const workspace = captureWorkspace();
+  const db = workspace.db;
 
   const { invoiceId, template, autoExport, ruleTitle } = db.transaction((tx) => {
     const rule = tx
@@ -358,6 +361,9 @@ export async function generateInvoiceForRule(
       .get();
     if (!rule) {
       throw new AppError("NOT_FOUND", "Recurring rule not found.");
+    }
+    if (options?.expectedDate !== undefined && options.expectedDate !== rule.nextRunDate) {
+      throw new AppError("SCHEDULE_CHANGED", "The billing date changed. Review the schedule again.");
     }
     const items = parseItemsJson(rule.itemsJson);
     if (!items.length) {
@@ -389,22 +395,23 @@ export async function generateInvoiceForRule(
       status: rule.autoStatus as "DRAFT" | "UNPAID",
       deliveryUrl: rule.deliveryUrl ?? undefined,
       paymentUrl: rule.paymentUrl ?? undefined,
-      notes: rule.notes ?? undefined,
+      notes: rule.nextRunDate < today
+        ? `Retainer billing date: ${rule.nextRunDate}${rule.notes ? `\n${rule.notes}` : ""}`
+        : rule.notes ?? undefined,
     });
 
     const nextRunDate =
       options?.advanceSchedule === false
         ? rule.nextRunDate
-        : advanceSchedulePastDate(
+        : advanceScheduleDate(
             rule.nextRunDate <= today ? rule.nextRunDate : today,
-            today,
             rule.cadence as RecurringCadence,
-            rule.dayOfMonth,
+            rule.dayOfMonth ?? Number(rule.nextRunDate.slice(8, 10)),
           );
 
     tx.update(recurringRules)
       .set({
-        lastRunDate: today,
+        lastRunDate: rule.nextRunDate <= today ? rule.nextRunDate : today,
         lastInvoiceId: createdInvoiceId,
         nextRunDate,
         updatedAt: new Date().toISOString(),
@@ -422,7 +429,7 @@ export async function generateInvoiceForRule(
 
   const createdInvoice = getInvoiceWithClient(invoiceId)!;
   let pdfPath: string | null = null;
-  if ((options?.autoExport ?? autoExport) && createdInvoice) {
+  if (autoExport && options?.autoExport !== false && createdInvoice) {
     try {
       pdfPath = await exportInvoicePdf(invoiceId, template);
     } catch {
@@ -430,6 +437,7 @@ export async function generateInvoiceForRule(
     }
   }
 
+  workspace.assertCurrent();
   recordActivity({
     kind: "recurring-generated",
     recordId: invoiceId,
@@ -466,8 +474,9 @@ export async function runDueRecurringRules(
     navigate?: (route: string) => void;
   },
 ): Promise<RecurringRunResult> {
-  const dueRules = getDb()
-    .select({ id: recurringRules.id })
+  const workspace = captureWorkspace();
+  const dueRules = workspace.db
+    .select({ id: recurringRules.id, date: recurringRules.nextRunDate })
     .from(recurringRules)
     .where(
       and(
@@ -481,12 +490,19 @@ export async function runDueRecurringRules(
   const generated: RecurringRunResult["generated"] = [];
   const skipped: RecurringRunResult["skipped"] = [];
 
+  const needsReview: string[] = [];
   for (const row of dueRules) {
+    workspace.assertCurrent();
+    if (row.date < today) {
+      needsReview.push(row.id);
+      continue;
+    }
     try {
       const outcome = await generateInvoiceForRule(row.id, {
         today,
         advanceSchedule: true,
-        autoExport: options?.autoExport ?? true,
+        expectedDate: row.date,
+        autoExport: options?.autoExport,
         notify: options?.notify ?? true,
         navigate: options?.navigate,
       });
@@ -504,7 +520,7 @@ export async function runDueRecurringRules(
     }
   }
 
-  return { generated, skipped };
+  return { generated, skipped, needsReview };
 }
 
 export function registerRecurringHandlers(
@@ -568,15 +584,33 @@ export function registerRecurringHandlers(
     }
   });
 
-  ipcMain.handle("recurring:runNow", async (_event, id: string) => {
+  ipcMain.handle("recurring:runNow", async (_event, id: string, expectedDate?: string) => {
     try {
       const res = await generateInvoiceForRule(id, {
         advanceSchedule: true,
-        autoExport: true,
+        expectedDate: z.string().optional().parse(expectedDate),
         notify: false,
       });
       broadcastDataChanged();
       return res;
+    } catch (err) {
+      throw formatError(err);
+    }
+  });
+
+  ipcMain.handle("recurring:skipMissed", (_event, id: string, date: string) => {
+    try {
+      const ruleId = recordId.parse(id);
+      const rule = getRecurringRule(ruleId);
+      if (!rule || rule.nextRunDate !== date || date >= localDateKey()) {
+        throw new AppError("SCHEDULE_CHANGED", "The billing date changed. Review the schedule again.");
+      }
+      const nextRunDate = advanceScheduleDate(
+        date, rule.cadence, rule.dayOfMonth ?? Number(date.slice(8, 10)),
+      );
+      const saved = updateRecurringRule(ruleId, { nextRunDate });
+      broadcastDataChanged();
+      return saved;
     } catch (err) {
       throw formatError(err);
     }

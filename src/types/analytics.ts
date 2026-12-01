@@ -36,7 +36,7 @@ export interface AnalyticsMonthlyTrend {
 
 /**
  * Accounting view mode:
- * - 'accrual': Evaluates financial performance based on total invoiced/billed revenue minus actual contractor payouts and OPEX.
+ * - 'accrual': Evaluates financial performance based on total invoiced revenue minus agreed contractor costs and operating expenses.
  * - 'cash': Evaluates financial performance based strictly on actual cash collections received and paid vendor costs.
  */
 export type AccountingViewMode = "accrual" | "cash";
@@ -74,6 +74,7 @@ export interface AnalyticsSummaryPayload {
 
   /** Total operating costs in cents (actual contractor payouts + general expenses) */
   totalOperatingCostsCents: number;
+  totalCommittedCostsCents: number;
 
   /**
    * Accrual profit in cents: Billed revenue minus actual contractor payouts and OPEX.

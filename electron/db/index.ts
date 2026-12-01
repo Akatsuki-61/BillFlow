@@ -589,6 +589,12 @@ export function getRootDb() {
   return rootDbInstance!;
 }
 
+export class WorkspaceDatabaseOpenError extends Error {
+  constructor(public readonly databasePath: string, profileId: string, cause: unknown) {
+    super(`Failed to open workspace "${profileId}".`, { cause });
+  }
+}
+
 export function switchWorkspaceDatabase(profileId: string) {
   if (startupError) throw startupError;
   if (!/^[a-zA-Z0-9_-]+$/.test(profileId)) {
@@ -630,8 +636,9 @@ export function switchWorkspaceDatabase(profileId: string) {
     return { db: dbInstance, sqlite: sqliteInstance, dbPath: activePath };
   }
 
-  const sqlite = new Database(targetDbPath);
+  let handle: Database.Database | undefined;
   try {
+    const sqlite = handle = new Database(targetDbPath);
     sqlite.pragma("busy_timeout = 5000");
     sqlite.pragma("journal_mode = WAL");
     sqlite.pragma("synchronous = NORMAL");
@@ -657,12 +664,8 @@ export function switchWorkspaceDatabase(profileId: string) {
     workspaceGeneration++;
     return { db: dbInstance, sqlite: sqliteInstance, dbPath: targetDbPath };
   } catch (error) {
-    sqlite.close();
-    throw new Error(
-      `Failed to open workspace database for profile "${profileId}": ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    handle?.close();
+    throw new WorkspaceDatabaseOpenError(targetDbPath, profileId, error);
   }
 }
 

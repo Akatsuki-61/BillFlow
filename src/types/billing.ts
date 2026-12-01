@@ -174,6 +174,7 @@ export interface InvoiceWithClient extends Invoice {
   clientBillingAddress?: string | null;
   clientContactPerson?: string | null;
   clientCategory?: string | null;
+  itemDescriptions?: string[];
   items?: InvoiceItem[];
   payments?: InvoicePayment[];
 }

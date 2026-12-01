@@ -87,16 +87,16 @@ export function MotionSurface({
   kind,
   children,
   onDismiss,
+  returnFocusTo,
   ...props
 }: HTMLMotionProps<"div"> & {
   kind: "dialog" | "panel" | "menu" | "toast" | "group";
   onDismiss?: () => void;
+  returnFocusTo?: HTMLElement | null;
 }) {
   const reducedMotion = useReducedMotion();
   const isDialog =
     Boolean(onDismiss) && (kind === "panel" || kind === "dialog");
-  const ariaLabel = props["aria-label"];
-  const ariaLabelledBy = props["aria-labelledby"];
   const surfaceRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const dismissRef = useRef(onDismiss);
@@ -116,6 +116,8 @@ export function MotionSurface({
     const panel = surfaceRef.current;
     if (!isDialog || !isPresent || !panel) return;
     dialogStack.push(panel);
+    const previousFocus = returnFocusTo ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const isolated: HTMLElement[] = [];
     let branch: HTMLElement = panel;
     while (branch.parentElement) {
@@ -132,12 +134,8 @@ export function MotionSurface({
       branch = branch.parentElement;
       if (branch === document.body) break;
     }
-    const previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     const heading = panel.querySelector("h2, h3");
-    if (heading && !ariaLabel && !ariaLabelledBy) {
+    if (heading && !panel.hasAttribute("aria-label") && !panel.hasAttribute("aria-labelledby")) {
       heading.id ||= headingId;
       panel.setAttribute("aria-labelledby", heading.id);
     }
@@ -187,7 +185,7 @@ export function MotionSurface({
       if (previousFocus?.isConnected)
         previousFocus.focus({ preventScroll: true });
     };
-  }, [isDialog, isPresent, headingId, ariaLabel, ariaLabelledBy]);
+  }, [isDialog, isPresent, headingId, returnFocusTo]);
 
   const variants: Variants = reducedMotion
     ? {

@@ -1,4 +1,5 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { activeProfileScope } from "@/lib/profile-scope";
 import type { WorkspaceDataset, WorkspaceSnapshot } from "@/types/workspace";
 import { hydrateTaskTimeSlots } from "@/lib/local-calendar";
@@ -215,7 +216,7 @@ interface DataContextType {
     isActive: boolean,
   ) => Promise<RecurringRuleItem>;
   deleteRecurringRule: (id: string) => Promise<void>;
-  runRecurringRuleNow: (id: string) => Promise<{
+  runRecurringRuleNow: (id: string, expectedDate?: string) => Promise<{
     rule: RecurringRuleItem;
     invoice: InvoiceWithClient;
     pdfPath?: string | null;
@@ -443,7 +444,27 @@ export function filterUnbilledCompletedTasks(
   });
 }
 
+// The core index feeds global search, notifications, and totals on every route.
+const sharedWorkspaceDatasets: WorkspaceDataset[] = [
+  "clients", "invoices", "settings", "vendors", "catalogItems", "tasks",
+  "trackingOffers", "expenses", "workOrders",
+];
+
+function routeWorkspaceDatasets(pathname: string): WorkspaceDataset[] {
+  const route = pathname.split("/").filter(Boolean)[0]?.replace(/\.html$/, "");
+  if (route === "invoices") return ["recurringRules", "quotes"];
+  if (route === "tasks" || route === "calendar") return ["events"];
+  if (route === "settings") return ["backupStatus"];
+  if (!route || route === "index" || route === "analytics") return ["dashboard"];
+  return [];
+}
+
+function currentWorkspaceDatasets() {
+  return [...sharedWorkspaceDatasets, ...routeWorkspaceDatasets(window.location.pathname)];
+}
+
 export function DataProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const snapshotRequest = useRef(0);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [trackingOffers, setTrackingOffers] = useState<TrackingOffer[]>([]);
@@ -470,7 +491,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       if (checkIsElectron() && window.billflow) {
         if (window.billflow.workspace) {
           return {
-            ...(await window.billflow.workspace.snapshot(datasets)),
+            ...(await window.billflow.workspace.snapshot(datasets, true)),
             isElectron: true,
           };
         }
@@ -551,7 +572,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const pendingRefresh = useRef<{
     promise: Promise<void>;
     resolve: () => void;
-    datasets: Set<WorkspaceDataset> | null;
+    datasets: Set<WorkspaceDataset>;
     scope: string;
   } | null>(null);
   const clearSnapshot = useCallback(() => {
@@ -573,11 +594,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const refresh = useCallback(
     (datasets?: WorkspaceDataset[]) => {
+      datasets ??= currentWorkspaceDatasets();
       const scope = activeProfileScope();
       if (pendingRefresh.current && pendingRefresh.current.scope === scope) {
-        if (!datasets) pendingRefresh.current.datasets = null;
-        else if (pendingRefresh.current.datasets)
-          datasets.forEach((d) => pendingRefresh.current!.datasets!.add(d));
+        datasets.forEach((d) => pendingRefresh.current!.datasets.add(d));
         return pendingRefresh.current.promise;
       }
       let resolve!: () => void;
@@ -587,7 +607,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const pending = {
         promise,
         resolve,
-        datasets: datasets ? new Set(datasets) : null,
+        datasets: new Set(datasets),
         scope,
       };
       pendingRefresh.current = pending;
@@ -602,7 +622,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             }
             const request = ++snapshotRequest.current;
             return loadSnapshot(
-              pending.datasets ? [...pending.datasets] : undefined,
+              [...pending.datasets],
             )
               .then((snapshot) => {
                 if (
@@ -679,7 +699,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("billflow:profile-switched", switched);
     const unsubscribe = window.billflow?.onDataChanged((change) => {
       if (change && change.profileId !== activeProfileScope()) return;
-      void refresh(change?.datasets);
+      const available = currentWorkspaceDatasets();
+      const affected = change?.datasets.filter((dataset) => available.includes(dataset));
+      if (!affected || affected.length) void refresh(affected);
     });
     return () => {
       unsubscribe?.();
@@ -687,6 +709,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("billflow:profile-switched", switched);
     };
   }, [refresh, clearSnapshot]);
+
+  useEffect(() => {
+    const needed = routeWorkspaceDatasets(pathname ?? "");
+    if (needed.length) void refresh(needed);
+  }, [pathname, refresh]);
 
   const createClient = async (
     input: NewClientInput,
@@ -940,8 +967,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     await requireDesktop().recurring!.remove(id);
   };
 
-  const runRecurringRuleNow = async (id: string) =>
-    requireDesktop().recurring!.runNow(id);
+  const runRecurringRuleNow = async (id: string, expectedDate?: string) =>
+    requireDesktop().recurring!.runNow(id, expectedDate);
 
   const runDueRecurringRules = async (): Promise<RecurringRunResult> =>
     requireDesktop().recurring!.runDue();

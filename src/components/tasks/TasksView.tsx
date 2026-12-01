@@ -500,7 +500,7 @@ export default function TasksView({
   };
 
   const handleSubmitWork = async (patch: TaskPatchInput) => {
-    if (!taskForSubmitWork) return;
+    if (!taskForSubmitWork) return false;
     const currentId = taskForSubmitWork.id;
     const currentTitle = taskForSubmitWork.title;
     const success = await saveTask(currentId, patch);
@@ -510,6 +510,7 @@ export default function TasksView({
       );
       setTaskForSubmitWork(null);
     }
+    return success;
   };
 
   const handleCloseSubmitWork = () => {

@@ -217,12 +217,11 @@ it("validates a backup without touching records and keeps a complete checkpoint 
   importWorkspace(backup);
   expect(listInvoicesWithClient().map((row) => row.id)).toEqual([first.id]);
   const files = fs.readdirSync(path.join(directory, "backups"));
-  const checkpoint = JSON.parse(
-    fs.readFileSync(path.join(directory, "backups", files[0]), "utf8"),
-  );
-  expect(
-    checkpoint.records.invoices.map((row: { id: string }) => row.id),
-  ).toContain(second.id);
+  const { restoreBackupArchive } = await import("../backup-archive");
+  const checkpoint = path.join(directory, "backups", files[0]);
+  expect(restoreBackupArchive(checkpoint, "replace", { preview: true }).importedInvoices).toBe(2);
+  restoreBackupArchive(checkpoint, "replace");
+  expect(listInvoicesWithClient().map((row) => row.id)).toContain(second.id);
 });
 
 it("hydrates items and payments across batch boundaries", async () => {
@@ -569,4 +568,97 @@ it("resolves dynamic assignee for advance-tracked tasks from settings instead of
     name: "Northwind Studio",
     avatarLetter: "N",
   });
+});
+
+it("recovers a workspace with more than 100 MiB of receipts from an encrypted backup", async () => {
+  const { copyReceiptBytes, listAttachments } = await import("../ipc/files");
+  const { writeBackupArchive, restoreBackupArchive } = await import("../backup-archive");
+  const { recoverWorkspace } = await import("../startup-recovery");
+  const { randomUUID } = await import("node:crypto");
+  const expense = createExpense({
+    merchant: "Archive test", category: "SOFTWARE", amountCents: 100,
+    currency: "USD", incurredAt: "2026-11-30",
+  });
+  const owner = { type: "expense", id: expense.id } as const;
+  const receipt = Buffer.alloc(18 * 1024 * 1024);
+  receipt.write("%PDF-1.7\n");
+  for (let index = 0; index < 6; index++) {
+    receipt[receipt.length - 1] = index;
+    copyReceiptBytes(owner, receipt, `receipt-${index}.pdf`, randomUUID());
+  }
+  const target = path.join(directory, "billflow.db");
+  const plain = path.join(directory, "large.billflowbak");
+  writeBackupArchive(plain);
+  expect(restoreBackupArchive(plain, "replace", { preview: true }).receiptsCount).toBe(6);
+  const archive = path.join(directory, "recovery.bfbackup");
+  writeBackupArchive(archive, "backup-test-passphrase");
+  closeDatabaseForTesting();
+  fs.writeFileSync(target, "original damaged database");
+  expect(() => recoverWorkspace(target, archive, "wrong-passphrase")).toThrow(/Incorrect passphrase/);
+  expect(fs.readFileSync(target, "utf8")).toBe("original damaged database");
+  const preserved = recoverWorkspace(target, archive, "backup-test-passphrase");
+  expect(fs.readFileSync(path.join(preserved, "billflow.db"), "utf8"))
+    .toBe("original damaged database");
+  initDatabase(target);
+  expect(listAttachments(owner)).toHaveLength(6);
+});
+
+it("leaves item details out of startup data and fetches them for the requested page", async () => {
+  const { loadWorkspaceSnapshot } = await import("../ipc/workspace");
+  const { listInvoiceDetails } = await import("../ipc/invoices");
+  const inv = createInvoice({
+    newClient: { name: "Index Client", email: "index@example.test", currency: "USD" },
+    title: "Test invoice",
+    currency: "USD",
+    amountCents: 10000,
+    items: [{ description: "Searchable deliverable", quantity: 2, unitPriceCents: 5000 }],
+    status: "UNPAID",
+  });
+  const index = loadWorkspaceSnapshot(["invoices"], true).invoices!;
+  expect(index[0].items).toBeUndefined();
+  expect(index[0].itemDescriptions).toEqual(["Searchable deliverable"]);
+  expect(index[0].amountCents).toBe(inv.amountCents);
+  expect(listInvoiceDetails([inv.id])[0].items).toMatchObject([
+    { description: "Searchable deliverable", quantity: 2, unitPriceCents: 5000 },
+  ]);
+});
+
+it("keeps the safety checkpoint encrypted when replacing from an encrypted backup", async () => {
+  const { writeBackupArchive, restoreBackupArchive } = await import("../backup-archive");
+  const { restoreEncryptedBackupFile } = await import("../encrypted-backup");
+  const first = invoice();
+  const encrypted = path.join(directory, "restore.bfbackup");
+  const passphrase = "local-test-passphrase";
+  writeBackupArchive(encrypted, passphrase);
+  const second = invoice(5000);
+  restoreEncryptedBackupFile(encrypted, passphrase, "replace");
+  expect(listInvoicesWithClient().map((row) => row.id)).toEqual([first.id]);
+  const [checkpoint] = fs.readdirSync(path.join(directory, "backups"));
+  expect(checkpoint).toMatch(/\.bfbackup$/);
+  const checkpointPath = path.join(directory, "backups", checkpoint);
+  expect(() => restoreBackupArchive(checkpointPath, "replace", { preview: true })).toThrow(/passphrase/i);
+  expect(restoreEncryptedBackupFile(checkpointPath, passphrase, "replace", { preview: true })
+    .importedInvoices).toBe(2);
+  restoreEncryptedBackupFile(checkpointPath, passphrase, "replace");
+  expect(listInvoicesWithClient().map((row) => row.id)).toContain(second.id);
+});
+
+it("keeps Apple Calendar choices per workspace and removes only imported copies on disconnect", async () => {
+  const { switchWorkspaceDatabase } = await import("../db");
+  const calendar = await import("../ipc/calendar");
+  const preference = { calendarIds: ["work"], includeDetails: true, publishBillFlowEvents: false };
+  calendar.saveAppleCalendarPreferences(preference);
+  calendar.upsertNativeMacEventToBillFlowDb({
+    uidKey: "existing", calendarId: "work", calendarName: "Work",
+    title: "Synced event", description: "Private note", location: "Office",
+    startDate: "2026-12-01", endDate: "2026-12-01", startTime: null, endTime: null, isAllDay: true,
+  });
+  calendar.createCalendarEvent({ title: "Local event", startDate: "2026-12-01" });
+  switchWorkspaceDatabase("other-calendar-workspace");
+  expect(calendar.readAppleCalendarPreferences().calendarIds).toEqual([]);
+  calendar.saveAppleCalendarPreferences({ ...preference, calendarIds: ["other"] });
+  switchWorkspaceDatabase("default");
+  expect(calendar.readAppleCalendarPreferences()).toEqual(preference);
+  calendar.saveAppleCalendarPreferences({ ...preference, calendarIds: [], includeDetails: false });
+  expect(calendar.listCalendarEvents().map((event) => event.title)).toEqual(["Local event"]);
 });

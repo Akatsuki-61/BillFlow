@@ -11,7 +11,7 @@ export const TOUR_STEPS: ReadonlyArray<TourStep> = [
   {
     id: "overview",
     title: "Connected Profit & Cashflow Loop",
-    body: "Net profit subtracts operating expenses and settled subcontractor payouts from gross invoiced revenue, separated per currency.",
+    body: "Net profit subtracts operating expenses and agreed contractor costs from gross invoiced revenue, separated per currency.",
     route: "/",
     targetSelector: "[data-tour='nav-dashboard']",
     shortcutHint: "Cmd+1",

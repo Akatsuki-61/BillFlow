@@ -140,29 +140,27 @@ export function PaymentsFunnelCard({
 
   const safeActiveIdx = Math.min(activeIdx, Math.max(0, stages.length - 1));
   const activeStage = stages[safeActiveIdx];
-  const rawMaxStage = Math.max(...stages.map((s) => Math.abs(s.value)), 0);
-  const maxStageValue = rawMaxStage > 0 ? rawMaxStage : 0;
-  const yTicks =
-    maxStageValue > 0
-      ? [1, 0.75, 0.5, 0.25].map((f) =>
-          formatCompactMoney(Math.round(maxStageValue * f), currency),
-        )
-      : ["", "", "", formatCompactMoney(0, currency)];
+  const maxStageValue = Math.max(...stages.map((stage) => stage.value), 0);
+  const minStageValue = Math.min(...stages.map((stage) => stage.value), 0);
 
-  // SVG coordinate system for 5 equal-width stages with sloped trapezoid connectors
   const svgW = 800;
   const svgH = 210;
   const colW = svgW / Math.max(1, stages.length);
   const barGap = 24;
-  const barW = colW - barGap;
-  const barBaseY = svgH;
-  const maxBarH = 176;
+  const chartRange = maxStageValue - minStageValue;
+  const yFor = (value: number) => chartRange
+    ? 10 + (maxStageValue - value) * (svgH - 20) / chartRange
+    : svgH - 10;
+  const barBaseY = yFor(0);
 
-  const barRects = stages.map((stage, i) => {
-    const h = Math.max(24, (stage.heightPct / 100) * maxBarH);
-    const x = i * colW + barGap / 2;
-    const y = barBaseY - h;
-    return { x, y, w: barW, h };
+  const barRects = stages.map((stage, index) => {
+    const y = yFor(stage.value);
+    return {
+      x: index * colW + barGap / 2,
+      y: Math.min(y, barBaseY),
+      w: colW - barGap,
+      h: Math.abs(barBaseY - y),
+    };
   });
 
   return (
@@ -189,15 +187,8 @@ export function PaymentsFunnelCard({
       {/* 5-Stage Interactive Funnel Area */}
       <div className={`relative flex-1 flex flex-col justify-end ${isCompact ? "min-h-[180px]" : "min-h-[224px]"}`}>
         <div className="relative grid grid-cols-12 flex-1">
-          {/* Left Y-Axis Scale */}
-          <div className="col-span-1 hidden sm:flex flex-col justify-between pt-14 pb-2 pr-2 text-right text-[11px] font-normal text-content-neutral-400 tabular-nums select-none">
-            {yTicks.map((tick, idx) => (
-              <span key={idx}>{tick || "\u00A0"}</span>
-            ))}
-          </div>
-
           {/* 5 Columns + Unified SVG Sloped Hatched Funnel */}
-          <div className="col-span-12 sm:col-span-11 relative flex flex-col justify-between">
+          <div className="col-span-12 relative flex flex-col justify-between">
             {/* Background Vertical Dividers & Column Headers */}
             <div className="grid grid-cols-5 relative z-10 flex-1">
               {stages.map((stage, idx) => {
@@ -259,12 +250,6 @@ export function PaymentsFunnelCard({
                     <stop offset="100%" stopColor="#63a8ff" />
                   </linearGradient>
 
-                  {/* Sloped trapezoid connector gradient */}
-                  <linearGradient id={`funnelSlope-${uid}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--data-blue)" stopOpacity="0.28" />
-                    <stop offset="100%" stopColor="var(--data-blue)" stopOpacity="0.03" />
-                  </linearGradient>
-
                   {/* Crisp 45-deg upward-right diagonal white hatch overlay */}
                   <pattern
                     id={`funnelHatch-${uid}`}
@@ -291,21 +276,13 @@ export function PaymentsFunnelCard({
                   </linearGradient>
                 </defs>
 
-                {/* Sloped Trapezoid Connectors bridging bar i -> bar i+1 */}
-                {barRects.slice(0, -1).map((curr, i) => {
-                  const next = barRects[i + 1];
-                  const points = `${curr.x + curr.w},${curr.y} ${next.x},${next.y} ${next.x},${barBaseY} ${curr.x + curr.w},${barBaseY}`;
-                  return (
-                    <polygon
-                      key={`slope-${i}`}
-                      points={points}
-                      fill={`url(#funnelSlope-${uid})`}
-                    />
-                  );
-                })}
+                <line x1="12" x2={svgW} y1={barBaseY} y2={barBaseY}
+                  stroke="var(--ui-border-hairline)" strokeWidth="2" />
+                <text x="0" y={barBaseY + 4} fontSize="11" fill="currentColor">0</text>
 
                 {/* Stage Bars + Hatching + Floating 3D Cap Pills */}
                 {barRects.map((rect, i) => {
+                  if (!rect.h) return null;
                   const isSelected = i === safeActiveIdx;
                   const capW = 30;
                   const capH = 5.5;
@@ -320,13 +297,11 @@ export function PaymentsFunnelCard({
                         width={rect.w}
                         height={rect.h}
                         rx="2"
-                        fill={
-                          isSelected
-                            ? `url(#funnelActive-${uid})`
-                            : `url(#funnelFade-${uid})`
-                        }
+                        fill={stages[i].value < 0
+                          ? "var(--data-pink-line)"
+                          : isSelected ? `url(#funnelActive-${uid})` : `url(#funnelFade-${uid})`}
                       />
-                      {!isSelected && (
+                      {!isSelected && stages[i].value > 0 && (
                         <>
                           <rect
                             x={rect.x}
@@ -366,23 +341,8 @@ export function PaymentsFunnelCard({
                       {formatCompactMoney(activeStage.value, currency)}
                     </strong>
                     <span className="text-content-neutral-300">|</span>
-                    <span className="text-content-neutral-500">
-                      Share:{" "}
-                      <strong className="font-semibold text-content-neutral-900">
-                        {activeStage.conversionPct}%
-                      </strong>
-                    </span>
-                    {maxStageValue > 0 && safeActiveIdx > 0 && activeStage.dropOffPct > 0 && (
-                      <>
-                        <span className="text-content-neutral-300">|</span>
-                        <span className="text-content-neutral-500">
-                          Gap:{" "}
-                          <strong className="font-semibold text-content-neutral-900">
-                            -{activeStage.dropOffPct}%
-                          </strong>
-                        </span>
-                      </>
-                    )}
+                    <span className="text-content-neutral-500">{activeStage.sub}</span>
+
                   </div>
                 </div>
               )}

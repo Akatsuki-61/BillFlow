@@ -151,3 +151,5 @@ export interface AiExpenseReceiptScanResult {
   durationMs: number;
   warnings: string[];
 }
+
+export type AiCaptureActivity = "open" | "interact" | "close-empty" | "close-draft";

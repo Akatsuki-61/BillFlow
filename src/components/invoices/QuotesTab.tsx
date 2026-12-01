@@ -18,6 +18,7 @@ import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";
 import { useCatalog, useClients, useData, useQuotes, useSettings } from "@/lib/data/DataProvider";
+import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import { useToast } from "@/context/ToastContext";
@@ -104,6 +105,7 @@ function toPreviewInvoice(quote: QuoteWithClient): InvoiceWithClient {
 
 export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const { showToast } = useToast();
+  const { convert } = useReportingData();
   const { isElectron } = useData();
   const { pendingQuoteDraft, consumePendingQuoteDraft } = useAiCapture();
   const {
@@ -118,7 +120,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     convertQuoteToInvoice,
     refresh,
   } = useQuotes();
-  const { clients } = useClients();
+  const { clients, createClient } = useClients();
   const { catalogItems } = useCatalog();
   const { settings } = useSettings();
 
@@ -140,6 +142,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formCode, setFormCode] = useState("");
   const [formClientId, setFormClientId] = useState("");
+  const [capturedClient, setCapturedClient] = useState<{
+    name: string;
+    email?: string;
+  } | null>(null);
+  const [isCreatingClient, setIsCreatingClient] = useState(false);
   const [formTitle, setFormTitle] = useState("");
   const [formCurrency, setFormCurrency] = useState<Currency>(
     settings?.defaultCurrency || "USD",
@@ -163,9 +170,26 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   ]);
   const [isSaving, setIsSaving] = useState(false);
 
+  const changeCurrency = (currency: Currency) => {
+    if (currency === formCurrency) return true;
+    const updated = formItems.map((line) => {
+      if (!line.catalogId) return line;
+      const price = convert(parseAmountToCents(line.unitPrice), formCurrency, currency);
+      return price === null ? null : { ...line, unitPrice: (price / 100).toFixed(2) };
+    });
+    if (updated.some((line) => line === null)) {
+      showToast("Load exchange rates before changing the currency of catalog prices.", "error");
+      return false;
+    }
+    setFormItems(updated.filter((line) => line !== null));
+    setFormCurrency(currency);
+    return true;
+  };
+
   const openNewQuoteModal = async () => {
     const today = localDateKey();
     setEditingQuote(null);
+    setCapturedClient(null);
     setFormClientId(activeClients[0]?.id || "");
     setFormTitle("");
     setFormCurrency(
@@ -200,7 +224,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     const matchedClient = draft.matchedClientId
       ? activeClients.find((c) => c.id === draft.matchedClientId)
       : undefined;
-    const targetClient = matchedClient ?? activeClients[0];
+    const targetClient = matchedClient;
 
     const mappedItems: QuoteLineDraft[] =
       draft.items.length > 0
@@ -216,6 +240,10 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     queueMicrotask(() => {
       setEditingQuote(null);
       setFormClientId(targetClient?.id || "");
+      setCapturedClient(!targetClient && draft.suggestedClient?.name ? {
+        name: draft.suggestedClient.name,
+        email: draft.suggestedClient.email || undefined,
+      } : null);
       setFormTitle(draft.items[0]?.description?.slice(0, 80) || "Project Proposal");
       setFormCurrency(
         draft.currency ||
@@ -258,6 +286,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const openEditQuoteModal = (quote: QuoteWithClient) => {
     if (quote.status === "CONVERTED") return;
     setEditingQuote(quote);
+    setCapturedClient(null);
     setFormCode(quote.code);
     setFormClientId(quote.clientId || "");
     setFormTitle(quote.title || "");
@@ -312,6 +341,25 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const totalCents = subtotalCents - discountCents + taxCents;
   const advancePct = Math.max(0, Math.min(100, Number.parseFloat(formAdvancePercent) || 0));
   const advanceCents = Math.round((totalCents * advancePct) / 100);
+
+  const addCapturedClient = async () => {
+    if (!capturedClient || isCreatingClient) return;
+    setIsCreatingClient(true);
+    try {
+      const client = await createClient({
+        name: capturedClient.name,
+        email: capturedClient.email ?? "",
+        currency: formCurrency,
+      });
+      await refresh(["clients"]);
+      setFormClientId(client.id);
+      setCapturedClient(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not add the suggested client.", "error");
+    } finally {
+      setIsCreatingClient(false);
+    }
+  };
 
   const handleSaveQuote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -684,6 +732,22 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
             </div>
             <form onSubmit={handleSaveQuote} className="app-dialog-form">
               <div className="app-dialog-body space-y-4">
+                {capturedClient && !formClientId && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span>Suggested client: {capturedClient.name}</span>
+                    <label className="flex-1 min-w-[180px]">
+                      <span className="sr-only">Suggested client email</span>
+                      <input type="email" value={capturedClient.email ?? ""} placeholder="Client email"
+                        className="ui-field w-full px-3"
+                        onChange={(e) => setCapturedClient({ ...capturedClient, email: e.target.value })} />
+                    </label>
+                    <Button type="button" size="small" variant="secondary"
+                      disabled={isCreatingClient || !capturedClient.email?.trim()}
+                      onClick={() => void addCapturedClient()}>
+                      {isCreatingClient ? "Adding…" : "Add suggested client"}
+                    </Button>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1">
                     <span className="text-xs font-semibold text-content-neutral-700">
@@ -693,11 +757,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                       required
                       value={formClientId}
                       onChange={(e) => {
-                        setFormClientId(e.target.value);
                         const match = activeClients.find(
                           (c) => c.id === e.target.value,
                         );
-                        if (match) setFormCurrency(match.currency);
+                        if (match && !changeCurrency(match.currency)) return;
+                        setFormClientId(e.target.value);
                       }}
                       className="ui-field w-full px-3"
                     >
@@ -792,6 +856,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                             (it) => it.id === e.target.value,
                           );
                           if (!selected) return;
+                          const converted = convert(selected.priceCents, selected.currency, formCurrency);
+                          if (converted === null) {
+                            showToast("Load exchange rates before adding this catalog item.", "error");
+                            return;
+                          }
                           setFormItems((prev) => [
                             ...prev.filter((r) => r.description.trim() !== ""),
                             {
@@ -799,18 +868,21 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                               catalogId: selected.id,
                               description: selected.title,
                               quantity: 1,
-                              unitPrice: (selected.priceCents / 100).toFixed(2),
+                              unitPrice: (converted / 100).toFixed(2),
                             },
                           ]);
                         }}
                         className="ui-field px-2.5 text-xs max-w-[220px]"
                       >
                         <option value="">+ Add from Catalog...</option>
-                        {catalogItems.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title} ({formatCents(c.priceCents, c.currency)})
-                          </option>
-                        ))}
+                        {catalogItems.map((item) => {
+                          const original = formatCents(item.priceCents, item.currency);
+                          const converted = convert(item.priceCents, item.currency, formCurrency);
+                          const price = item.currency === formCurrency
+                            ? original
+                            : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
+                          return <option key={item.id} value={item.id}>{item.title} ({price})</option>;
+                        })}
                       </select>
                     )}
                   </div>
@@ -916,7 +988,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                     </span>
                     <select
                       value={formCurrency}
-                      onChange={(e) => setFormCurrency(e.target.value as Currency)}
+                      onChange={(e) => changeCurrency(e.target.value as Currency)}
                       className="ui-field w-full px-3 text-xs"
                     >
                       <option value="USD">USD</option>

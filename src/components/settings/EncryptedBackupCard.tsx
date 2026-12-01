@@ -437,6 +437,11 @@ export function EncryptedBackupCard() {
               </Button>
             )}
           </div>
+          {rollingStatus?.enabled && rollingStatus.lastError && (
+            <p role="alert" className="text-sm text-content-amber-700">
+              Automatic backup failed. {rollingStatus.lastError}
+            </p>
+          )}
           {rollingStatus?.lastRunAt && (
             <p className="text-[11px] text-content-neutral-500">
               Last rolling backup: {new Date(rollingStatus.lastRunAt).toLocaleString()}
@@ -569,6 +574,13 @@ export function EncryptedBackupCard() {
                     Merge Records
                   </Button>
                 </div>
+
+                {restoreMode === "replace" && (
+                  <p className="text-xs text-content-neutral-600">
+                    BillFlow saves an encrypted copy of this workspace before replacing it.
+                    The safety copy uses the same passphrase as the backup you’re restoring.
+                  </p>
+                )}
 
                 <label className="block space-y-1">
                   <span className="text-xs font-semibold text-content-neutral-700">
