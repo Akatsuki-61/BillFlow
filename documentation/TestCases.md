@@ -1,207 +1,274 @@
-# BillFlow manual system test cases
+# BillFlow quality assurance test cases
 
-**EER4189 Software Design in Group · Team 61 · Final project mentor review**
+**EER4189 Software Design in Group · Team 61**
 
-BillFlow supports Chethaka Lakshitha’s freelance work alongside his day job. The test run follows a website build from deposit to delivery and month-end reconciliation. A second workspace covers software consulting billed after delivery. The clients, vendors, amounts, credentials, and attachments below are fictional test data.
+**Document revision** 1.1 · 2 December 2026
 
-## Test setup
+## Test objective
 
-- Use a disposable BillFlow installation or an empty test workspace with room for two profiles. Run `TC-01` through `TC-10` in order. For a retest, reproduce the case’s starting state in a clean workspace to avoid duplicate records and inflated totals.
-- Run the financial cases on the same local calendar day. **D** is the day of the test run. Use D for invoice issue dates, client payment dates, vendor payout dates, and current-month expenses. **P** is the last calendar day of the previous month. Use D + 7 calendar days for the website invoice due date. Record the actual dates on the run sheet.
-- Prepare two local sample PDFs or PNGs. Put `DEMO-ADV-01`, D, and `LKR 50,000.00` on `advance-slip`. Put `Cloud Hosting`, D, and `LKR 3,200.00` on `hosting-receipt`. Use a temporary invoice export folder. Keep delivery and billing contacts as test values and complete handoffs inside BillFlow.
-- Start with the build’s default Overview layout, or add the Gross Invoiced, Collected, Outstanding, Profit after Costs or Net Profit, and Cash Flow widgets. Record the BillFlow version and channel shown by the build, the OS, and the tester. Repeat the run on each platform for which results will be reported.
-- Compare each observed result with the expected result. Record **Pass**, **Fail**, or **Blocked**, with a screenshot, file, or short observation and any defect ID. All cases start as **Not run**.
+Verify that Chethaka Lakshitha can manage website development and software consulting alongside his day job. The cases cover separate workspaces, billing before and after delivery, contractor payments, and month-end reconciliation. All client, vendor, credential, and transaction data below are fictional.
 
-## Coverage and traceability
+## Test environment and execution
 
-The requirement IDs refer to Team 61’s *Business Project Proposal & Software Requirements Specification*, §3.1, pp. 16–18. The cases use the current desktop workflow. The SRS describes an invoice-save task prompt, a three-column board, and payout posting to OPEX. The current workflow offers task creation after the advance, uses four board stages, and accounts for paid contractor costs through the payout ledger. The SRS Appendix B labels profit as `REQ-ANA-04`. Section 3.1.12 assigns profit to `REQ-ANA-03` and overdue invoice tracking to `REQ-ANA-04`.
+- Use a disposable BillFlow test installation with two free profile slots and no existing records in the test profiles. Record the exact release, channel, build, OS, tester, and date for each run. Repeat the run on each platform for which results will be reported.
+- Use **D** for the date of execution and **P** for the last calendar day of the preceding month. Run the financial steps on the same local calendar day. Record D and P in the run details. Leave the default invoice terms at Net 7.
+- Prepare two local PDF or PNG fixtures. Put `DEMO-ADV-01`, D, and `LKR 50,000.00` on `advance-slip`. Put `Cloud Hosting`, D, and `LKR 3,200.00` on `hosting-receipt`. Use a temporary invoice export folder and perform handoffs inside BillFlow with the supplied test links.
+- Run the cases in ID order. The prerequisites identify the records each case needs. For a standalone run or retest, recreate those records in a clean test workspace with the same inputs. Keep shared records until their dependent cases are complete. After saving the evidence, reset the disposable workspace and clear its temporary exports.
+- For each executed step, record the observed message, state, count, or amount in **Actual result** and assign its **Result**. Use the same case and step IDs on screenshots, exported files, and defect reports. Record one overall result per case in the execution record.
 
-| ID | Scenario | SRS or current project scope |
-| --- | --- | --- |
-| TC-01 | Separate web development and consulting workspaces | `REQ-ADM-02` for default currency. Profile isolation and access are covered by `AGENTS.md`, Workflow D. |
-| TC-02 | Set up a website client and reusable service rates | `REQ-CLI-01`, `REQ-CAT-01` |
-| TC-03 | Issue a website invoice with a 50% deposit and export its PDF | `REQ-CAT-02`, `REQ-INV-01`, `REQ-INV-02`, `REQ-INV-03`, `REQ-INV-04`, `REQ-PDF-01`, `REQ-PDF-02`, `REQ-PDF-03` |
-| TC-04 | Record the deposit and create the linked tasks | `REQ-INV-03`, `REQ-INV-07`, `REQ-TSK-01`, `REQ-TSK-05` |
-| TC-05 | Delegate a deliverable and settle the contractor in two installments | `REQ-OUT-01`, `REQ-OUT-02`, `REQ-OUT-04`, `REQ-OUT-05`, `REQ-OUT-06` |
-| TC-06 | Hand over the website and collect the final balance | `REQ-TSK-03`, `REQ-TSK-04`, `REQ-SUB-01`, `REQ-SUB-03`, `REQ-INV-07` |
-| TC-07 | Bill finished consulting work in one USD invoice | `REQ-INV-01`, `REQ-TSK-05`. Task-first billing is covered by `AGENTS.md`, Workflow B. |
-| TC-08 | Track hosting and software expenses by month | `REQ-EXP-01` |
-| TC-09 | Reconcile monthly revenue, costs, and profit | `REQ-ANA-01`, `REQ-ANA-02`, `REQ-ANA-03` |
-| TC-10 | Capture a follow-up job offline and reopen the workspace | Local AI and local persistence in `AGENTS.md`, §§1, 3, and 5. |
+| Result | Apply when |
+| --- | --- |
+| Pass | Every required outcome was observed. A deliberate invalid input passes when BillFlow rejects it as specified. |
+| Fail | An observed result differs from an expected result. Record the difference and link a defect ID. |
+| On Hold | A missing prerequisite or environment issue blocks a case before a verdict can be reached. Record the blocker. |
+| Not Executed | The case is planned and execution has yet to start. |
+| Not Applicable | The case falls outside the scope of that build or platform. Record the reason. |
 
-## Manual test cases
+## Test case index and requirement references
 
-### TC-01 · Separate web development and consulting workspaces
+Use the IDs in Design Documentation, the updated requirements traceability matrix, and the Test Results section. The UI group focuses on visible controls and workflows. The Functional group focuses on business rules, data isolation, and persistence. Severity indicates the expected impact if the feature fails.
 
-**Scenario.** Chethaka keeps fixed-price website projects and software consulting in separate workspaces.
+| Test case ID | Feature description | Test case type | Severity | Requirement reference |
+| --- | --- | --- | --- | --- |
+| [TC-01](#tc-01) | Separate web development and consulting workspaces | Functional · access and isolation | High | `REQ-ADM-02` for currency. Project specification, Workflow D, for profile isolation and access. |
+| [TC-02](#tc-02) | Validate the client form and enter reusable web development rates | UI · input validation | Medium | `REQ-CLI-01`, `REQ-CAT-01` |
+| [TC-03](#tc-03) | Issue an itemized website invoice with a 50% deposit and export its PDF | Functional · calculation and export | High | `REQ-CAT-02`, `REQ-INV-01`, `REQ-INV-02`, `REQ-INV-03`, `REQ-INV-04`, `REQ-PDF-01`, `REQ-PDF-02`, `REQ-PDF-03` |
+| [TC-04](#tc-04) | Reject an overpayment and record a deposit that creates linked tasks | Functional · boundary and state transition | High | `REQ-INV-03`, `REQ-INV-07`, `REQ-TSK-01`, `REQ-TSK-05` |
+| [TC-05](#tc-05) | Outsource a deliverable and settle the work order in two payouts | Functional · payout and balance | High | `REQ-OUT-01`, `REQ-OUT-02`, `REQ-OUT-04`, `REQ-OUT-05`, `REQ-OUT-06` |
+| [TC-06](#tc-06) | Hand over the website through Kanban and record the final payment | UI · workflow and state transition | High | `REQ-TSK-03`, `REQ-TSK-04`, `REQ-SUB-01`, `REQ-SUB-03`, `REQ-INV-07` |
+| [TC-07](#tc-07) | Bill completed consulting tasks on one USD invoice | Functional · batch billing | High | `REQ-INV-01`, `REQ-TSK-05`. Project specification, Workflow B, for task-first billing. |
+| [TC-08](#tc-08) | Record expenses with a receipt and check the month boundary | Functional · period grouping | High | `REQ-EXP-01` |
+| [TC-09](#tc-09) | Reconcile monthly revenue, costs, and profit | Functional · financial reconciliation | High | `REQ-ANA-01`, `REQ-ANA-02`, `REQ-ANA-03` |
+| [TC-10](#tc-10) | Capture a follow-up job offline and verify saved data after restart | Functional · offline operation and persistence | Medium | Project specification, §§1, 3, and 5, for local AI and storage. |
 
-**Precondition and data.** At least two profile slots are free. Use `Web Design & Development` with default currency LKR and `Software Consulting` with default currency USD. Use the test password `ConsultDemo27` for Consulting.
+**Traceability note.** The IDs identify requirements exercised, including partial checks, and come from §3.1 of the proposal SRS. The current desktop workflow offers task creation after the advance, uses four board stages, records delivery and payment state separately, and records contractor payouts in a separate ledger. The proposal describes an invoice-save task prompt, three stages, a parent invoice submission status, and payout posting to OPEX. TC-05 checks the delivery deadline on the work order and the financial details on its voucher. Appendix B assigns profit calculation to `REQ-ANA-04`. The detailed requirement in §3.1.12 assigns profit to `REQ-ANA-03` and overdue invoice tracking to `REQ-ANA-04`. Carry these discrepancies into the SRS review.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | From the profile picker, choose **Add Profile**. Complete onboarding for `Web Design & Development`, choose LKR, and open BillFlow. Skip optional integrations. | The web workspace opens. A new invoice with no client selected defaults to LKR. Close it without saving. |
-| 2 | Use **Switch Profile** to add `Software Consulting`. Set USD and enable password protection. If needed, set the password from profile access settings after creation. In Consulting, add client `Harbor Systems` with `billing@harbor.example.com` and USD. | Consulting opens in USD. Its Clients list contains `Harbor Systems`. |
-| 3 | Switch back to Web Design & Development and search for `Harbor Systems` in **Clients**. | The client search returns no match. The web workspace still defaults to LKR. |
-| 4 | Switch to Software Consulting. Try `ConsultDemo28`, then unlock with `ConsultDemo27`. | The wrong password leaves the workspace locked. The correct password opens Consulting and `Harbor Systems` is still there. |
+## Test case specifications
 
-**Evidence.** Capture the failed unlock and the client search in each profile. Omit the entered passwords from screenshots.
+### TC-01
 
-### TC-02 · Set up a website client and reusable service rates
+**Feature description.** Separate web development and consulting workspaces. Verify profile-specific currencies, data isolation, and password checks.
 
-**Scenario.** A local café commissions a responsive website and a booking form.
+**Prerequisites.** BillFlow is installed and the profile picker has at least two free slots.
 
-**Precondition and data.** Use the Web Design & Development profile. Client `Palm Grove Café`, contact `Maya Silva`, currency LKR, delivery folder `https://drive.google.com/drive/folders/billflow-qa-palm-grove`. Use the test email in the steps below.
+**Input data.** `Web Design & Development` with LKR and no password. `Software Consulting` with USD and password `ConsultDemo27`. Incorrect password `ConsultDemo28`. Consulting client `Harbor Systems`, `billing@harbor.example.com`, USD.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Open **Clients → Add Client**. Fill the client fields, enter `billing@` as the email, and try to save. | BillFlow flags the email and the client is not saved. |
-| 2 | Change the email to `billing@palmgrove.example.com`, save, and reopen the client from the list. | Exactly one matching client appears. The saved contact, LKR currency, and delivery folder match the input. |
-| 3 | In **Catalog → New Item**, create `Café Website Build` at LKR 80,000 per project and `Booking Form Integration` at LKR 20,000 per project. Reopen both items. | Both service rates are saved in LKR and available for selection in a new invoice. |
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | From the picker, select **Add Profile**, complete onboarding for Web Design & Development, skip optional integrations, and open **Invoices → New Invoice** without a client selected. Close the form. | The web workspace opens and the invoice form defaults to LKR. Closing the form creates no invoice. | | |
+| 2 | Select **Switch Profile → Add Profile**. Set up Software Consulting with USD and enable a password. Unlock it, check the new invoice currency before choosing a client, and close the form. Add Harbor Systems in **Clients**. | The Consulting invoice form defaults to USD. Its client list has one Harbor Systems record. | | |
+| 3 | Return to Web Design & Development. Search for Harbor Systems in **Clients**. | The web profile opens and its client search returns no match. | | |
+| 4 | Select Software Consulting and submit the incorrect password. | BillFlow displays an unlock error and keeps the Consulting workspace closed. | | |
+| 5 | Submit the correct password and open **Clients**. | Consulting unlocks and the Harbor Systems record is available. | | |
 
-**Evidence.** Capture the rejected email, saved client, and two catalog items.
+**Postcondition and evidence.** Keep both profiles and Harbor Systems for later cases. Capture the unlock error and client search results without showing the password.
 
-### TC-03 · Issue a website invoice with a 50% deposit and export its PDF
+### TC-02
 
-**Scenario.** Chethaka sends the café an itemized invoice before beginning the website build.
+**Feature description.** Validate the client form and add the two catalog services a café requests for its website.
 
-**Precondition and data.** Use the client and two rates from TC-02. Use quantity 1 per item, zero tax and discount, a 50% advance, and internal note `QA internal estimate`. Keep the client delivery link on the invoice. Use a local export directory.
+**Prerequisites.** The Web Design & Development profile from TC-01 is active. The café and services do not yet exist in this profile.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Open **Invoices → New Invoice**, select `Palm Grove Café`, and add both catalog rates. Check the dates, price summary, and advance before submitting. | The currency is LKR. The due date is D + 7. The lines are LKR 80,000 and LKR 20,000. The total is LKR 100,000, the advance is LKR 50,000, and LKR 50,000 is due after the advance. |
-| 2 | Choose **Create Invoice & Export PDF**. Record the assigned invoice code. | One invoice is saved. It is unpaid, with LKR 0 received and LKR 100,000 still outstanding before the first payment. |
-| 3 | Open the saved PDF from the invoice after export completes. Find the document in the export folder and select text in the PDF. | The PDF opens locally. It shows the assigned code, billing details, dates, both line items, LKR 100,000 total, and LKR 50,000 advance. Invoice text is selectable. The internal estimate and private delivery link are absent. |
-| 4 | In **Clients**, attempt to delete the fictional café record after the invoice is issued. Return to the invoice list after the warning. | BillFlow rejects deletion because the client has a linked invoice. Both records remain available under their original names and codes. |
+**Input data.** Client `Palm Grove Café`, contact `Maya Silva`, LKR, and delivery folder `https://drive.google.com/drive/folders/billflow-qa-palm-grove`. Malformed email `billing@` and valid test email `billing@palmgrove.example.com`. Catalog rates `Café Website Build` at LKR 80,000 and `Booking Form Integration` at LKR 20,000, both per project.
 
-**Evidence.** Save the exported PDF and a screenshot of the saved invoice. Use the same invoice code in TC-04 through TC-06.
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Clients → Add Client**. Fill the fields with the café details and malformed email, then choose **Save Client**. | The email field is flagged and the form remains open. The café is not saved. | | |
+| 2 | Correct the email and save. Find and reopen the café in the client list. | Exactly one café record appears. The saved contact, email, currency, and delivery link match the input. | | |
+| 3 | In **Catalog → New Item**, create each service with its stated price and the **/ Project** pricing unit. Reopen both items. | Both catalog entries show the specified prices, LKR currency, and pricing unit. | | |
 
-### TC-04 · Record the deposit and create the linked tasks
+**Postcondition and evidence.** Keep the café and both rates for TC-03. Capture the validation message, saved client, and two rates.
 
-**Scenario.** The café transfers the agreed deposit. Chethaka records the transfer before starting the website work.
+### TC-03
 
-**Precondition and data.** Use the unpaid website invoice from TC-03. Have the local `advance-slip` file ready. Use D and reference `DEMO-ADV-01` for the valid deposit.
+**Feature description.** Issue an itemized website invoice with a 50% deposit and verify the local PDF.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Open **Record Payment**. Enter LKR 100,000.01, one cent above the outstanding balance, and attempt to confirm. | BillFlow rejects the amount. The invoice stays unpaid with LKR 100,000 outstanding and an empty payment history. |
-| 2 | Enter LKR 50,000, add the reference and sample slip, and confirm the payment. | BillFlow offers to create tasks for the invoice after the deposit is recorded. |
-| 3 | Choose **Create Tasks** in the prompt. On **Tasks**, look for both website deliverables. | The board has one `Café Website Build` card and one `Booking Form Integration` card in **To Do**. Both show the invoice reference from TC-03. |
-| 4 | Return to the invoice and open its payment history and deposit slip. | The invoice is **Advance Paid**. Exactly one payment of LKR 50,000 is recorded, LKR 50,000 remains outstanding, and the sample slip opens from the payment’s details. |
+**Prerequisites.** The café and both catalog rates from TC-02 exist in the web profile. A temporary local PDF export folder is configured.
 
-**Evidence.** Capture the overpayment rejection, payment history with the attached slip, and linked cards.
+**Input data.** Quantity 1 for each rate, issue date D, Net 7, 50% advance, zero tax and discount, café delivery link, and internal note `QA internal estimate`.
 
-### TC-05 · Delegate a deliverable and settle the contractor in two installments
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Invoices → New Invoice**, select the café, and insert both services from the catalog. Set the quantities, advance, delivery link, and note. Review the totals and dates. | BillFlow displays LKR 80,000 and LKR 20,000 for the two lines, LKR 100,000 total, LKR 50,000 advance, and LKR 50,000 due after the advance. The due date is D + 7. | | |
+| 2 | Choose **Create Invoice & Export PDF**. Note the assigned code and open the saved invoice. | One invoice is saved in LKR with issue date D and status **Unpaid**. LKR 0 has been received and LKR 100,000 remains outstanding. | | |
+| 3 | When export finishes, locate and open the PDF in the configured folder. Select invoice text and inspect the document. | The PDF contains selectable text, the assigned code, client details, dates, both line items, the LKR 100,000 total, and the LKR 50,000 advance. The internal note and private delivery link are absent. | | |
+| 4 | Attempt to delete the café from **Clients**. Reopen the client and invoice lists after the warning. | BillFlow reports the linked invoice and rejects the deletion. The café and original invoice are still present. | | |
 
-**Scenario.** Chethaka outsources the booking form when his day job leaves limited time for the website project.
+**Postcondition and evidence.** Record the website invoice code for TC-04 through TC-06. Keep the PDF and capture the invoice status and deletion warning.
 
-**Precondition and data.** Use the `Booking Form Integration` card from TC-04. Use vendor `Riverline Software QA`, fee LKR 12,000, delivery deadline D + 3, and two payouts of LKR 5,000 and LKR 7,000 dated D.
+### TC-04
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | From the task, choose **Outsource Task**. Verify the linked task and scope. Select or add the test vendor, set the fee and deadline, and save the work order. | The work order is linked to the booking task, shows the specified vendor, scope, and deadline, and has LKR 12,000 outstanding. |
-| 2 | Open the work order in **Outsourcing** and choose **Download PDF Voucher**. Review the delivered work in BillFlow and set the work order to **Done**. If offered, leave the linked task update off so client handoff can be tested in TC-06. | The voucher identifies the vendor and scope and shows the agreed LKR 12,000 and delivery deadline. The order is complete with LKR 12,000 still payable. |
-| 3 | In **Payouts & receipts**, record LKR 5,000 on D. Reopen the order and record LKR 7,000 on D. | After the first payout, LKR 7,000 is outstanding. After the second, the order is paid in full with LKR 0 outstanding. The ledger contains exactly two active payouts totaling LKR 12,000. |
+**Feature description.** Reject a payment above the outstanding balance, then record the agreed deposit and generate the delivery tasks.
 
-**Evidence.** Keep the voucher and screenshots of the intermediate balance and settled payout ledger.
+**Prerequisites.** The invoice from TC-03 is unpaid with LKR 100,000 outstanding and no linked tasks or payments. The local `advance-slip` fixture is ready.
 
-### TC-06 · Hand over the website and collect the final balance
+**Input data.** Rejected payment LKR 100,000.01. Valid deposit LKR 50,000 dated D with reference `DEMO-ADV-01` and attachment `advance-slip`.
 
-**Scenario.** Chethaka reviews both deliverables, marks them submitted, and records the café’s final transfer.
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Record Payment**, enter LKR 100,000.01, and try to confirm. Check the balance and payment history after the rejection. | BillFlow rejects the amount above the balance. LKR 100,000 remains outstanding and there are zero payment records. | | |
+| 2 | Record LKR 50,000 with the specified date, reference, and attachment. | BillFlow records the deposit and displays **Create tasks for this invoice?**. | | |
+| 3 | Choose **Create Tasks** and open **Tasks**. | Exactly two new cards appear in **To Do**, one for each invoice line. Both display the code from TC-03. | | |
+| 4 | Reopen the invoice and open the slip from its payment details. | The invoice is **Advance Paid**. One payment for LKR 50,000 has the correct reference, LKR 50,000 is outstanding, and the attached slip opens. | | |
 
-**Precondition and data.** Use both linked tasks and the website invoice from TC-04 and TC-05. Use final payment LKR 50,000 on D, reference `DEMO-FINAL-01`, and handover note `Website and booking form reviewed`.
+**Postcondition and evidence.** Keep the advance and two linked tasks. Capture the rejected amount, payment details, and both task cards.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | On **Tasks**, take `Café Website Build` through **In Progress** and **Under Review**, then drag it to **Done**. | The handover dialog opens with the café’s saved delivery folder. The task retains its original invoice reference. |
-| 2 | Check the delivery link in the dialog, enter the test note, and choose **Submit Work & Mark Done**. Complete the same handoff for `Booking Form Integration`. Reopen **Tasks**. | Both cards are in **Done** and the handoff details reflect submission. The invoice still has LKR 50,000 outstanding before settlement. |
-| 3 | On the website invoice, open **Record Payment**, choose **Fill Full Balance**, add the final reference, and confirm. Reopen the payment details. | The invoice is **Paid**. Total payments are LKR 100,000 and the balance is LKR 0. There are exactly two LKR 50,000 payments with distinct references, and the deposit slip remains attached to the first payment. |
+### TC-05
 
-**Evidence.** Capture the handover dialog with the test link, completed cards, and final payment history.
+**Feature description.** Outsource the café booking form and verify the partial and settled payout balances.
 
-### TC-07 · Bill finished consulting work in one USD invoice
+**Prerequisites.** The `Booking Form Integration` task from TC-04 is linked to the website invoice and has no existing work order.
 
-**Scenario.** Chethaka bills an overseas client for a software architecture review and follow-up consultation once both are complete.
+**Input data.** Vendor `Riverline Software QA`, service `Booking form development`, fee LKR 12,000, delivery deadline D + 3, and payouts of LKR 5,000 and LKR 7,000 dated D.
 
-**Precondition and data.** Use Software Consulting and client `Harbor Systems` from TC-01. Use `API Architecture Review` at USD 180 and `Deployment Advisory Session` at USD 120. Use quantity 1 for each, with zero tax, discount, and advance.
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Choose **Outsource Task** on the booking form card. Check the task and scope, add or select the vendor, set LKR 12,000 and D + 3, then choose **Save Work Order**. | One work order is linked to the booking form task. Its vendor, scope, and deadline match the input. LKR 12,000 remains payable. | | |
+| 2 | Open the work order in **Outsourcing** and choose **Download PDF Voucher**. Inspect the file. | The voucher shows a payable reference, the vendor, the scope, the agreed fee of LKR 12,000, and LKR 12,000 outstanding. | | |
+| 3 | Open **Review**, choose **Completed**, uncheck **Update original task in Kanban board after review**, and select **Save Review**. | The work order is complete with LKR 12,000 still payable. The booking form task remains available for client handoff in TC-06. | | |
+| 4 | In **Payouts & receipts**, record an installment of LKR 5,000 dated D. | The ledger shows one payout of LKR 5,000 and an outstanding balance of LKR 7,000. | | |
+| 5 | Record a second payout of LKR 7,000 dated D. Reopen the work order. | The order is paid in full with zero outstanding. Exactly two active payouts total LKR 12,000. | | |
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Create both standalone cards in **Tasks → New Task**, assign both to `Harbor Systems`, and move them to **Done**. Complete any handoff prompt in BillFlow. | Both cards are completed and eligible for invoicing. Neither has an assigned invoice code. |
-| 2 | Use **Batch Invoice** in **Done**, select both cards, choose **Create Invoice (2)**, and enter the stated rates. Turn off the upfront deposit and save the invoice. | One unpaid USD 300 invoice contains exactly the two consulting deliverables. Both cards show its assigned invoice code. |
-| 3 | In a fresh invoice, open **Import Completed Tasks** and look for the two tasks. Cancel the form, switch to Web Design & Development, and look for the Consulting invoice. | The two billed tasks are unavailable for a second import. The USD invoice appears only in Software Consulting. |
+**Postcondition and evidence.** Keep the settled work order for reconciliation. Save the voucher and capture the intermediate balance and final payout ledger.
 
-**Evidence.** Capture the USD invoice, linked tasks, and completed-task import list or its empty state.
+### TC-06
 
-### TC-08 · Track hosting and software expenses by month
+**Feature description.** Hand over the website through the Kanban board and record the café’s final transfer.
 
-**Scenario.** Chethaka logs his freelance operating costs and keeps the hosting receipt for month-end review.
+**Prerequisites.** Both tasks from TC-04 are ready for handoff. The contractor work order from TC-05 is settled and the website invoice still has LKR 50,000 outstanding.
 
-**Precondition and data.** Use Web Design & Development and LKR. Have the local `hosting-receipt` file ready. Use an expenses ledger with no earlier test entries.
+**Input data.** Café delivery folder from TC-02, handover note `Website and booking form reviewed`, final payment LKR 50,000 dated D, reference `DEMO-FINAL-01`.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | In **Expenses → Log Expense**, save `Cloud Hosting` for LKR 3,200 under Hosting on D, with the sample receipt. Open the saved receipt from the Expenses row. | The expense shows the correct date, merchant, category, and amount. The attachment opens and displays LKR 3,200. |
-| 2 | Save `Developer Tools` for LKR 4,800 under Software on D, and `Backup Storage` for LKR 2,500 under Hosting on P. | Three operating expenses are listed and their amounts sum to LKR 10,500 across both months. |
-| 3 | Check the two months in **Monthly Spending**. | The current month shows LKR 8,000 and the previous month shows LKR 2,500. The booking-form contractor payouts appear in their own ledger and are excluded from these operating-expense amounts. |
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Move the website card from **To Do** to **In Progress**, then to **Under Review**. | The card appears in the selected column after each move and retains its invoice code. | | |
+| 2 | Drag the website card to **Done**. | The submission dialog opens and displays the café’s saved delivery link. | | |
+| 3 | Enter the handover note and choose **Submit Work & Mark Done**. Perform the handoff for the booking form card and reopen **Tasks**. | Both cards are in **Done** and retain the invoice code. The handover information is saved and LKR 50,000 remains outstanding on the invoice. | | |
+| 4 | Open **Record Payment** on the invoice, choose **Fill Full Balance**, enter the specified date and reference, and confirm. Reopen the payment details. | The invoice is **Paid** with LKR 100,000 received and LKR 0 outstanding. The two LKR 50,000 payments have distinct references. The deposit slip remains attached to the first payment. | | |
 
-**Evidence.** Capture the three rows, the hosting receipt, and the two monthly values.
+**Postcondition and evidence.** Keep the settled invoice and completed cards. Capture the handoff dialog, completed cards, and both payment records.
 
-### TC-09 · Reconcile monthly revenue, costs, and profit
+### TC-07
 
-**Scenario.** Chethaka reviews the month’s website income and checks that hosting, software, and contractor costs are counted once.
+**Feature description.** Bill two completed consulting tasks to an overseas client and verify that they cannot be billed again.
 
-**Precondition and data.** Complete TC-03 through TC-08. In Web Design & Development, the only issued invoice is LKR 100,000, the two client payments total LKR 100,000, the two contractor payouts total LKR 12,000, and operating expenses total LKR 8,000 on D plus LKR 2,500 on P.
+**Prerequisites.** The Software Consulting profile is active and contains Harbor Systems from TC-01. Neither consulting task exists yet.
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Open **Overview** in Web Design & Development and set **Reporting period** to **Monthly**. Compare the headline figures against the invoice and payment history. | LKR 100,000 gross invoiced, LKR 100,000 collected, and LKR 0 outstanding. The USD 300 consulting invoice is absent from the web workspace figures. |
-| 2 | Compare **Profit after costs** or **Net Profit** with an independent calculation. In the **Cash flow** widget, select the current month and compare cash costs against both ledgers. | Monthly profit is **LKR 80,000** (`100,000 − 12,000 − 8,000`). Current-month cash costs are LKR 20,000. The contractor cost contributes once in each respective calculation. |
-| 3 | Change **Reporting period** to **All Time** and check the profit again. | Gross invoiced remains LKR 100,000. Profit is **LKR 77,500** (`100,000 − 12,000 − 10,500`), LKR 2,500 lower because P is included. |
+**Input data.** `API Architecture Review` at USD 180 and `Deployment Advisory Session` at USD 120. Quantity 1 per line. Zero tax, discount, and advance.
 
-**Evidence.** Capture the monthly and all-time Overview figures and record the independent calculations.
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Use **Tasks → New Task** to create both cards for Harbor Systems. Move them to **Done** and complete any in-app handoff. | Both cards appear in **Done** with no invoice reference and are selectable for batch invoicing. | | |
+| 2 | Choose **Batch Invoice** in **Done**. Select both cards and choose **Create Invoice (2)**. Set the stated rates, turn off the advance, and save. | One unpaid USD 300 invoice contains exactly the two consulting line items. Both cards display the new invoice code. | | |
+| 3 | Start a new invoice and check **Import Completed Tasks** for the two cards. Cancel the form. Switch to the web profile and search for the Consulting invoice by code. | Neither task is available for a second import. The Web Design & Development profile contains no matching invoice. | | |
 
-### TC-10 · Capture a follow-up job offline and reopen the workspace
+**Postcondition and evidence.** Keep the Consulting invoice unpaid. Capture its code, linked cards, and the completed-task import list or empty state.
 
-**Scenario.** Chethaka prepares an invoice for a follow-up website request while working offline.
+### TC-08
 
-**Precondition and data.** Use Web Design & Development after TC-09. Use a test machine that can be disconnected during the case. Select **Standard Offline AI** in Smart Capture. Replace `<due date>` with D + 14 in the form `December 16, 2026`.
+**Feature description.** Record monthly operating expenses, retain a supporting receipt, and check which month receives the previous month’s last-day expense.
 
-> From Maya Silva, Palm Grove Café (billing@palmgrove.example.com). Please send us an invoice for the following work, due by <due date>.
+**Prerequisites.** The web profile has no operating expense entries. The local `hosting-receipt` fixture is ready. The booking form payouts from TC-05 are available in Outsourcing for comparison.
+
+| Input data | Category | Date | Amount | Attachment |
+| --- | --- | --- | --- | --- |
+| Cloud Hosting | Hosting | D | LKR 3,200 | `hosting-receipt` |
+| Developer Tools | Software | D | LKR 4,800 | |
+| Backup Storage | Hosting | P | LKR 2,500 | |
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | In **Expenses → Log Expense**, save Cloud Hosting using the inputs above. Open the attachment from the saved expense. | The expense shows the correct merchant, date, category, and amount. The receipt opens and shows LKR 3,200. | | |
+| 2 | Save Developer Tools and Backup Storage with their stated dates and categories. Reopen the expense list. | Three operating expenses are listed. Their LKR amounts total 10,500 across both months. | | |
+| 3 | Inspect the two bars in **Monthly Spending**. Compare with the entries in the Expenses and Outsourcing ledgers. | The current month shows LKR 8,000. The previous month shows LKR 2,500. The two contractor payouts appear in Outsourcing and contribute zero to **Monthly Spending**. | | |
+
+**Postcondition and evidence.** Keep all three expenses for TC-09. Capture the expenses, the open receipt, and the monthly values.
+
+### TC-09
+
+**Feature description.** Reconcile the web workspace’s billed revenue, collections, contractor costs, and operating costs.
+
+**Prerequisites.** TC-03 through TC-08 have supplied one paid website invoice, one settled contractor work order, and three operating expenses in the web profile. The Consulting invoice is in its own workspace. The Overview layout shows **Gross invoiced**, **Collected**, **Outstanding**, **Profit after costs** or **Net Profit**, and **Cash flow**.
+
+**Input data.** LKR 100,000 billed and collected, LKR 12,000 contractor fee and payouts, LKR 8,000 in operating expenses on D, and LKR 2,500 in operating expenses on P. Start in the web profile.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | In **Overview**, set **Reporting period** to **Monthly**. Compare the invoice and payment history with the figures shown. | Gross invoiced is LKR 100,000, collections are LKR 100,000, and outstanding is LKR 0. The USD 300 Consulting invoice contributes zero. | | |
+| 2 | Calculate `100,000 − 12,000 − 8,000` and compare with the profit widget. Select the current month in **Cash flow** and view its expenses. | Profit is **LKR 80,000**. Current-month cash costs are **LKR 20,000**. The LKR 12,000 contractor cost contributes once to each calculation. | | |
+| 3 | Set **Reporting period** to **All Time** and compare profit with `100,000 − 12,000 − 10,500`. | Gross invoiced remains LKR 100,000. Profit is **LKR 77,500**, LKR 2,500 below the monthly figure because the expense on P is included. | | |
+
+**Postcondition and evidence.** The underlying ledgers retain the same records. Capture the monthly and all-time figures and save the independent calculations.
+
+### TC-10
+
+**Feature description.** Prepare a follow-up invoice with Smart Capture while offline and verify the saved workspace after restarting BillFlow.
+
+**Prerequisites.** Complete TC-09 before adding this invoice so it cannot affect its totals. The web profile is active, **Standard Offline AI** is selected, and the test machine can be disconnected temporarily.
+
+**Input data.** Replace `[due date]` with D + 14 written as a calendar date, for example `December 16, 2026` when D is 2 December 2026. Use this message, zero advance, tax, and discount.
+
+> From Maya Silva, Palm Grove Café (billing@palmgrove.example.com). Please send us an invoice for the following work, due by [due date].
 >
 > 1. Seasonal menu page redesign - LKR 18,000
 >
 > Delivery folder https://drive.google.com/drive/folders/billflow-qa-palm-grove
 
-| Step | Action | Expected result |
-| --- | --- | --- |
-| 1 | Disconnect the test machine from the internet. Open **Smart Capture**, paste the message, and choose **Extract**. | BillFlow completes extraction while offline. It identifies the café, the single deliverable, LKR 18,000, and the supplied due date. The suggested destination is a new invoice. |
-| 2 | Choose **Create invoice** in Smart Capture. Compare the prefilled client, line item, currency, amount, and due date before saving. Turn off the advance, keep tax and discount at zero, save, and note the new code. | The form opens for review with the extracted values. After saving, the second website invoice totals LKR 18,000 and is unpaid. |
-| 3 | Quit BillFlow completely, confirm any quit dialog, and reopen while still offline. Reopen the new invoice and spot-check the earlier invoice, linked tasks, and hosting receipt. Restore the test machine’s connection after collecting evidence. | The LKR 18,000 invoice retains its code and due date. The earlier LKR 100,000 invoice remains paid, its two tasks remain in **Done**, and the local hosting receipt still opens. |
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Disconnect the test machine from the internet. Open **Smart Capture**, paste the message, and choose **Extract**. | Extraction completes offline. BillFlow identifies the café, one deliverable, the LKR 18,000 amount, and the supplied due date. It suggests creating an invoice. | | |
+| 2 | Choose **Create invoice** in Smart Capture and inspect the prefilled values. Turn off the advance and save the invoice. Record the new code. | The form contains the extracted client, item, LKR amount, and date. One new unpaid invoice is saved for LKR 18,000. | | |
+| 3 | Quit BillFlow fully and reopen it while still offline. Inspect the new invoice, original website invoice, linked cards, and hosting receipt. | The LKR 18,000 invoice retains its code and due date. The original LKR 100,000 invoice remains paid, both linked cards remain in **Done**, and the hosting receipt opens. | | |
 
-**Evidence.** Capture the offline extraction and the saved invoice after restart. Record which previously saved records were checked.
+**Postcondition and evidence.** Restore the test machine’s connection. Capture the offline extraction, reopened invoice, and selected persistence checks before resetting the test workspace.
 
-## Execution record
+## Test results record
 
-**Tested by** __________  **Reviewed by** __________  **Run date (D)** __________  **Prior-month date (P)** __________
+### Revision and execution details
 
-**BillFlow version / channel / build** __________  **OS / architecture** __________  **Workspace** __________
+| Field | Entry |
+| --- | --- |
+| Revision history | Initial test cases on `main` at `df80f82`. Revision 1.1 applies the university sample format. |
+| Prepared for | Team 61 |
+| Reviewed by / date | |
+| Run ID / tested by | |
+| Run date D / prior-month date P | |
+| Release / channel / build or commit | |
+| OS version / architecture | |
+| Test workspace / evidence location | |
 
-| Case | Status | Actual result and evidence reference | Defect ID or blocker |
-| --- | --- | --- | --- |
-| TC-01 | Not run | | |
-| TC-02 | Not run | | |
-| TC-03 | Not run | | |
-| TC-04 | Not run | | |
-| TC-05 | Not run | | |
-| TC-06 | Not run | | |
-| TC-07 | Not run | | |
-| TC-08 | Not run | | |
-| TC-09 | Not run | | |
-| TC-10 | Not run | | |
+### Test execution summary
 
-## References for verification
+Update the counts from the case results for each run. The figures below describe the current manual test design, before execution.
 
+| Functional group | Pass | Fail | On Hold | Not Executed | Not Applicable | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UI | 0 | 0 | 0 | 2 | 0 | 2 |
+| Functional | 0 | 0 | 0 | 8 | 0 | 8 |
+| **Total** | **0** | **0** | **0** | **10** | **0** | **10** |
+
+| Test case ID | Test result | Actual result summary / evidence | Comments or blocker | Defect ID |
+| --- | --- | --- | --- | --- |
+| TC-01 | Not Executed | | | |
+| TC-02 | Not Executed | | | |
+| TC-03 | Not Executed | | | |
+| TC-04 | Not Executed | | | |
+| TC-05 | Not Executed | | | |
+| TC-06 | Not Executed | | | |
+| TC-07 | Not Executed | | | |
+| TC-08 | Not Executed | | | |
+| TC-09 | Not Executed | | | |
+| TC-10 | Not Executed | | | |
+
+For each defect, record its ID, case and step, build and OS, steps to reproduce, expected and actual results, and evidence. Record severity as the functional impact and priority as the urgency of the fix. Link the retest to its run.
+
+**Final report use.** The current OULMS guidance lists test cases under the two-page **Design Documentation** section and provides one page for **Test Results**. Use the test-case IDs and coverage in the design section. Populate the results summary and supporting evidence from the manual run for the results section.
+
+## References
+
+- OUSL EER4189. *Milestone 6 Final Report Submission*, current OULMS screenshots of report structure and submission guidance.
+- OUSL course samples. `PrisTrack_QualityAssuranceTestcaseDocument.xls` and `PrisTrack_QualityAssuranceTestResultsDocument.xls`. Revision and Execution History and the UI and Functional tabs.
+- OUSL workshop. *Software Testing and Test Case Writing*, 00:32:52–00:35:43 (test design techniques), 00:44:08–00:51:55 (case fields), and 01:07:56–01:24:33 (repeatability, peer review, and defects).
+- OUSL session. *EEY4189 Session on Design Document Diagrams*, 00:00:06–00:03:29 (sample documents and status values) and 01:25:17–01:25:47 (case design and execution evidence).
 - Team 61. *EER4189 Business Project Proposal & Software Requirements Specification*. §§3.1 and 6.2, pp. 16–18 and 29.
-- Team 61. *Project Progress Presentation: Speaker Notes and Guide*. Slides 4, 6, and 9, and the demo narration.
-- BillFlow [system specification and workflows](../AGENTS.md).
-- Related automated checks include [onboarding](../tests/electron/onboarding.spec.ts), [desktop workflows](../tests/electron/desktop.spec.ts), [invoice and task synchronization](../electron/test/direct-workflow-loop.test.ts), [contractor payouts and financial totals](../electron/test/outsourcing_and_analytics.test.ts), and [Smart Capture extraction](../electron/test/ai-entity-parser.test.ts). Record the results of the manual run in the table above.
+- BillFlow [project specification and workflows](../AGENTS.md). Related automated checks cover [onboarding](../tests/electron/onboarding.spec.ts), [desktop workflows](../tests/electron/desktop.spec.ts), [invoice and task synchronization](../electron/test/direct-workflow-loop.test.ts), [contractor payouts and financial totals](../electron/test/outsourcing_and_analytics.test.ts), and [Smart Capture extraction](../electron/test/ai-entity-parser.test.ts).
