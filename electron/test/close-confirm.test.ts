@@ -29,6 +29,7 @@ describe("desktop quit confirmation", () => {
       first.controller.handleWindowClose(event);
       await tick();
       expect(event.preventDefault).toHaveBeenCalledOnce();
+      expect(first.confirm).toHaveBeenCalledWith("window-close");
       expect(first.quitApp).toHaveBeenCalledOnce();
       expect(readQuitPreferences(file)).toEqual({ "window-close": true, "quit-command": false });
 
@@ -37,6 +38,7 @@ describe("desktop quit confirmation", () => {
       second.controller.handleBeforeQuit(closeEvent());
       await tick();
       expect(second.confirm).toHaveBeenCalledOnce();
+      expect(second.confirm).toHaveBeenCalledWith("quit-command");
       expect(second.quitApp).toHaveBeenCalledOnce();
 
       const lastClose = fixture("win32", file);

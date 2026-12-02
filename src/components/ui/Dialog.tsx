@@ -14,11 +14,13 @@ export function Dialog({
   onClose,
   width = 620,
   compact = false,
+  backdropClassName = "",
 }: {
   children: ReactNode;
   onClose: () => void;
   width?: number;
   compact?: boolean;
+  backdropClassName?: string;
 }) {
   useEffect(() => {
     if (openDialogs++ === 0) {
@@ -34,7 +36,7 @@ export function Dialog({
   return createPortal(
     <MotionSurface
       kind="dialog"
-      className="app-dialog-backdrop app-no-drag"
+      className={`app-dialog-backdrop app-no-drag${backdropClassName ? ` ${backdropClassName}` : ""}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();

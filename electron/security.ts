@@ -17,6 +17,8 @@ const bootstrapChannels = new Set([
   "profiles:completeOnboarding",
   "theme:initial",
   "theme:set",
+  "app:quit-confirm-ack",
+  "app:quit-confirm-response",
 ]);
 
 const allowedMailtoParams = new Set(["subject", "body", "cc", "bcc"]);

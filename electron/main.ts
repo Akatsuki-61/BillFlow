@@ -23,6 +23,7 @@ import {
   createCloseConfirmController,
   readQuitPreferences,
   saveQuitPreference,
+  type QuitSource,
 } from "./close-confirm";
 import {
   cachedDocumentCsp,
@@ -49,6 +50,7 @@ import {
   screen,
   session,
 } from "electron";
+import crypto from "node:crypto";
 import path from "path";
 import fs from "fs";
 import { pathToFileURL } from "url";
@@ -145,29 +147,122 @@ let startupRecoveryActive = false;
 let applicationResetQueued = false;
 const rendererCrashTimestamps: number[] = [];
 const quitPreferencesPath = () => path.join(app.getPath("userData"), "quit-preferences.json");
+
+type QuitConfirmResult = { confirmed: boolean; remember: boolean };
+
+let pendingQuitConfirm: {
+  requestId: string;
+  clearAckTimer: () => void;
+  settle: (result: QuitConfirmResult) => void;
+} | null = null;
+
+async function showNativeQuitConfirmDialog(): Promise<QuitConfirmResult> {
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    title: "Quit BillFlow?",
+    message: "Are you sure you want to quit BillFlow?",
+    buttons: ["Yes", "No"],
+    defaultId: 1,
+    cancelId: 1,
+    checkboxLabel: "Don’t ask again for this way of quitting",
+    noLink: true,
+  };
+  const window = mainWindow;
+  const answer =
+    window && !window.isDestroyed() && window.isVisible()
+      ? await dialog.showMessageBox(window, options)
+      : await dialog.showMessageBox(options);
+  return { confirmed: answer.response === 0, remember: answer.checkboxChecked };
+}
+
+function requestRendererQuitConfirm(
+  source: QuitSource,
+): Promise<QuitConfirmResult> {
+  const win = mainWindow;
+  const isDev = !app.isPackaged && process.env.TEST_PROD_BUILD !== "1";
+  const devOrigin = isDev ? "http://127.0.0.1:3000" : null;
+  if (
+    !win ||
+    win.isDestroyed() ||
+    win.webContents.isDestroyed() ||
+    win.webContents.isLoading() ||
+    !isTrustedDocument(win.webContents.getURL(), devOrigin)
+  ) {
+    return showNativeQuitConfirmDialog();
+  }
+
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+
+  return new Promise<QuitConfirmResult>((resolve) => {
+    const requestId = crypto.randomUUID();
+    let settled = false;
+    let ackTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      ackTimer = null;
+      fallbackToNative();
+    }, 1500);
+
+    const clearAckTimer = () => {
+      if (ackTimer) {
+        clearTimeout(ackTimer);
+        ackTimer = null;
+      }
+    };
+
+    const cleanup = () => {
+      clearAckTimer();
+      if (pendingQuitConfirm?.requestId === requestId) {
+        pendingQuitConfirm = null;
+      }
+      if (!win.isDestroyed()) {
+        win.removeListener("closed", onAbort);
+        if (!win.webContents.isDestroyed()) {
+          win.webContents.removeListener("render-process-gone", onAbort);
+          win.webContents.removeListener("did-start-navigation", onNavigate);
+        }
+      }
+    };
+
+    const settle = (result: QuitConfirmResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const fallbackToNative = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      void showNativeQuitConfirmDialog().then(resolve);
+    };
+
+    const onAbort = () => fallbackToNative();
+    const onNavigate = (
+      _event: Electron.Event,
+      _url: string,
+      isInPlace: boolean,
+      isMainFrame: boolean,
+    ) => {
+      if (isMainFrame && !isInPlace) fallbackToNative();
+    };
+
+    pendingQuitConfirm = { requestId, clearAckTimer, settle };
+    win.once("closed", onAbort);
+    win.webContents.once("render-process-gone", onAbort);
+    win.webContents.on("did-start-navigation", onNavigate);
+    win.webContents.send("app:quit-confirm-request", { requestId, source });
+  });
+}
+
 const closeConfirmController = createCloseConfirmController({
   platform: process.platform,
   isAutomated: () => Boolean(testProfile) && process.env.BILLFLOW_VERIFY_HIDDEN === "1",
   isSuppressed: (source) => readQuitPreferences(quitPreferencesPath())[source] === true,
   remember: (source) => saveQuitPreference(quitPreferencesPath(), source),
   quitApp: () => app.quit(),
-  confirm: async () => {
-    const options: Electron.MessageBoxOptions = {
-      type: "question",
-      title: "Quit BillFlow?",
-      message: "Are you sure you want to quit BillFlow?",
-      buttons: ["Yes", "No"],
-      defaultId: 1,
-      cancelId: 1,
-      checkboxLabel: "Don’t ask again for this way of quitting",
-      noLink: true,
-    };
-    const window = mainWindow;
-    const answer = window && !window.isDestroyed() && window.isVisible()
-      ? await dialog.showMessageBox(window, options)
-      : await dialog.showMessageBox(options);
-    return { confirmed: answer.response === 0, remember: answer.checkboxChecked };
-  },
+  confirm: (source) => requestRendererQuitConfirm(source),
 });
 
 function quitWithoutPrompt() {
@@ -622,6 +717,30 @@ if (gotSingleInstanceLock) {
       registerCalendarHandlers(broadcastDataChanged);
       registerAiHandlers(() => mainWindow);
       registerUpdateHandlers(() => mainWindow, quitWithoutPrompt);
+      ipcMain.on("app:quit-confirm-ack", (_event, requestId: unknown) => {
+        if (
+          typeof requestId === "string" &&
+          pendingQuitConfirm?.requestId === requestId
+        ) {
+          pendingQuitConfirm.clearAckTimer();
+        }
+      });
+      ipcMain.on("app:quit-confirm-response", (_event, payload: unknown) => {
+        if (!payload || typeof payload !== "object") return;
+        const { requestId, confirmed, remember } = payload as {
+          requestId?: unknown;
+          confirmed?: unknown;
+          remember?: unknown;
+        };
+        if (
+          typeof requestId === "string" &&
+          typeof confirmed === "boolean" &&
+          typeof remember === "boolean" &&
+          pendingQuitConfirm?.requestId === requestId
+        ) {
+          pendingQuitConfirm.settle({ confirmed, remember });
+        }
+      });
       // Register production static file protocol
       const outDir = app.isPackaged
         ? path.join(app.getAppPath(), "out")

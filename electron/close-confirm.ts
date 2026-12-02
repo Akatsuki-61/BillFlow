@@ -30,7 +30,7 @@ export function createCloseConfirmController(deps: {
   isAutomated: () => boolean;
   isSuppressed: (source: QuitSource) => boolean;
   remember: (source: QuitSource) => void;
-  confirm: () => Promise<{ confirmed: boolean; remember: boolean }>;
+  confirm: (source: QuitSource) => Promise<{ confirmed: boolean; remember: boolean }>;
   quitApp: () => void;
 }) {
   let quitting = false;
@@ -52,7 +52,7 @@ export function createCloseConfirmController(deps: {
 
     pending = true;
     try {
-      const result = await deps.confirm();
+      const result = await deps.confirm(source);
       if (!result.confirmed || quitting) return;
       if (result.remember) {
         try { deps.remember(source); } catch (error) {
