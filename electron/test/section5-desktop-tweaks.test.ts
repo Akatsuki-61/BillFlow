@@ -43,6 +43,21 @@ function registeredHandler(channel: string) {
   return pair[1] as (...args: unknown[]) => unknown;
 }
 
+function tryCreateFileSymlink(target: string, linkPath: string): boolean {
+  try {
+    fs.symlinkSync(target, linkPath);
+    return true;
+  } catch (err) {
+    if (
+      process.platform === "win32" &&
+      (err as NodeJS.ErrnoException).code === "EPERM"
+    ) {
+      return false;
+    }
+    throw err;
+  }
+}
+
 describe("Section 5 high-ROI desktop tweaks", () => {
   let dir: string;
 
@@ -196,14 +211,16 @@ describe("Section 5 high-ROI desktop tweaks", () => {
     const badFile = path.join(dir, "bad-receipt.png");
     fs.writeFileSync(badFile, Buffer.from("not-an-image"));
     const symlinkPng = path.join(dir, "symlink-slip.png");
-    fs.symlinkSync(validPng, symlinkPng);
+    const hasSymlinkPng = tryCreateFileSymlink(validPng, symlinkPng);
 
     expect(() => stagePathHandler(ev, "relative/receipt.png")).toThrow(
       /Invalid receipt file path/,
     );
-    expect(() => stagePathHandler(ev, symlinkPng)).toThrow(
-      /Receipt must be a file/,
-    );
+    if (hasSymlinkPng) {
+      expect(() => stagePathHandler(ev, symlinkPng)).toThrow(
+        /Receipt must be a file/,
+      );
+    }
     expect(() => stagePathHandler(ev, badFile)).toThrow(
       /Select a PDF, PNG, JPEG or WebP/,
     );
@@ -248,7 +265,7 @@ describe("Section 5 high-ROI desktop tweaks", () => {
     const nonJson = path.join(dir, "backup.txt");
     fs.writeFileSync(nonJson, JSON.stringify(exported), "utf8");
     const symlinkBackup = path.join(dir, "link-backup.json");
-    fs.symlinkSync(backupJson, symlinkBackup);
+    const hasSymlinkBackup = tryCreateFileSymlink(backupJson, symlinkBackup);
 
     resetWorkspace();
     expect(getDb().select().from(clients).all()).toHaveLength(0);
@@ -261,9 +278,11 @@ describe("Section 5 high-ROI desktop tweaks", () => {
     expect(() => stageBackupHandler(ev, nonJson, "replace")).toThrow(
       /Drop a local BillFlow backup file/,
     );
-    expect(() => stageBackupHandler(ev, symlinkBackup, "replace")).toThrow(
-      /regular file/,
-    );
+    if (hasSymlinkBackup) {
+      expect(() => stageBackupHandler(ev, symlinkBackup, "replace")).toThrow(
+        /regular file/,
+      );
+    }
 
     const staged = stageBackupHandler(ev, backupJson, "replace") as {
       token: string;
