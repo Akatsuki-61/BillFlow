@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState, type PointerEvent } from "react";
 import { ImageUpload } from "@/components/ui/ImageUpload";
 import { Button } from "@/components/ui/Workspace";
@@ -32,12 +33,17 @@ export function SignatureEditor({
 
   return (
     <div className="space-y-3">
-      <ImageUpload
-        label="Invoice signature"
-        signature
-        value={value}
-        onChange={onChange}
-      />
+      <p className="text-xs font-medium">Invoice signature</p>
+      {value && (
+        <Image
+          src={value}
+          alt="Invoice signature"
+          width={168}
+          height={48}
+          unoptimized
+          className="rounded border border-line-neutral-200 bg-white object-contain"
+        />
+      )}
       <canvas
         ref={canvas}
         width={640}
@@ -68,29 +74,39 @@ export function SignatureEditor({
         onPointerCancel={stop}
         onLostPointerCapture={stop}
       />
-      <div className="flex gap-2">
-        <Button
-          variant="secondary"
-          size="small"
-          disabled={!hasInk}
-          onClick={() => onChange(canvas.current!.toDataURL("image/png"))}
-        >
-          Use drawing
-        </Button>
-        <Button
-          variant="ghost"
-          size="small"
-          disabled={!hasInk}
-          onClick={() => {
-            const element = canvas.current!;
-            element
-              .getContext("2d")!
-              .clearRect(0, 0, element.width, element.height);
-            setHasInk(false);
-          }}
-        >
-          Clear drawing
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            size="small"
+            disabled={!hasInk}
+            onClick={() => onChange(canvas.current!.toDataURL("image/png"))}
+          >
+            Use drawing
+          </Button>
+          <Button
+            variant="ghost"
+            size="small"
+            disabled={!hasInk}
+            onClick={() => {
+              const element = canvas.current!;
+              element
+                .getContext("2d")!
+                .clearRect(0, 0, element.width, element.height);
+              setHasInk(false);
+            }}
+          >
+            Clear drawing
+          </Button>
+        </div>
+        <ImageUpload
+          label="Invoice signature"
+          signature
+          hideLabel
+          showPreview={false}
+          value={value}
+          onChange={onChange}
+        />
       </div>
     </div>
   );

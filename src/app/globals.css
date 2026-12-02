@@ -1853,12 +1853,17 @@ input[type="checkbox"] {
   grid-template-columns: 236px minmax(0, 1fr);
   align-items: start;
   gap: 40px;
-  padding-top: 12px;
+  padding-top: 4px;
   padding-bottom: 48px;
 }
 .settings-sidebar {
   position: sticky;
   top: 20px;
+}
+.settings-sidebar .workspace-header {
+  min-height: auto;
+  padding-block: 0;
+  margin-bottom: 20px;
 }
 .settings-nav-label {
   display: block;
