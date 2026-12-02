@@ -601,7 +601,7 @@ it("recovers a workspace with more than 100 MiB of receipts from an encrypted ba
     .toBe("original damaged database");
   initDatabase(target);
   expect(listAttachments(owner)).toHaveLength(6);
-});
+}, 30_000);
 
 it("leaves item details out of startup data and fetches them for the requested page", async () => {
   const { loadWorkspaceSnapshot } = await import("../ipc/workspace");

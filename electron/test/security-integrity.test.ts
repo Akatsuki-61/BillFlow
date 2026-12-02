@@ -279,7 +279,11 @@ it("rejects protocol authority, encoded sibling traversal and escaping symlinks"
   fs.writeFileSync(path.join(root, "invoices", "index.html"), "inv-html");
   fs.writeFileSync(path.join(root, "invoices", "index.txt"), "inv-rsc");
   fs.writeFileSync(path.join(sibling, "secret.txt"), "synthetic");
-  fs.symlinkSync(sibling, path.join(root, "escape"));
+  fs.symlinkSync(
+    sibling,
+    path.join(root, "escape"),
+    process.platform === "win32" ? "junction" : undefined,
+  );
   expect(resolveStaticFile(root, "app://billflow/index.html")).toBe(
     fs.realpathSync(path.join(root, "index.html")),
   );

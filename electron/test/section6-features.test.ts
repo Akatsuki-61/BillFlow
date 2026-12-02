@@ -226,7 +226,11 @@ describe("Section 6 high-impact features", () => {
     const realBackupDir = path.join(dir, "rolling-backups");
     fs.mkdirSync(realBackupDir, { recursive: true });
     const symlinkBackupDir = path.join(dir, "rolling-symlink");
-    fs.symlinkSync(realBackupDir, symlinkBackupDir);
+    fs.symlinkSync(
+      realBackupDir,
+      symlinkBackupDir,
+      process.platform === "win32" ? "junction" : undefined,
+    );
     updateSettings({ rollingBackupDirectory: symlinkBackupDir });
     setRollingBackupPassphrase("vault-passphrase-99");
     await expect(runRollingEncryptedBackup({ force: true })).rejects.toThrow(

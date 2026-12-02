@@ -205,6 +205,12 @@ describe("GitHub Releases App Updater", () => {
                           "https://github.com/Akatsuki-61/BillFlow/releases/download/v0.4.0-dev.1/BillFlow-0.4.0%20(dev%201)-arm64.dmg",
                         size: 165_000_000,
                       },
+                      {
+                        name: "BillFlow-Setup-0.4.0 (dev 1)-x64.exe",
+                        browser_download_url:
+                          "https://github.com/Akatsuki-61/BillFlow/releases/download/v0.4.0-dev.1/BillFlow-Setup-0.4.0%20(dev%201)-x64.exe",
+                        size: 179_000_000,
+                      },
                     ],
                   },
                 ]
