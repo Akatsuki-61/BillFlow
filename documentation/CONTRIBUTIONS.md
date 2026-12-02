@@ -240,18 +240,19 @@ The earlier test counts above describe their original milestone; the current ver
 | **Nov 27** | Nipun | `main` / Members | Merged `Nipun` into `main` via fast-forward (`7f88f3c`), updated `README.md`, `CHANGELOG.md`, `CONTRIBUTIONS.md`, and `AGENTS.md`, and fast-forwarded `Nipun`, `Binuka`, `Lahiru`, and `Sandika` to `main` while keeping `UI-Rework` frozen at `3db5ae9`. |
 | **Nov 28** | Nipun | `main` / `Nipun` | Eliminated blank route-switch flashes (non-zero `.motion-page` settle, idle route prefetching, immutable static protocol caching, clean Suspense fallbacks), added staggered `listRowTransition` animations to Outsourcing Work Orders & Vendors (`aa61012`), prepared `v0.3.1` (`bundleVersion` `5`), fast-forwarded `Nipun` to `main`, refreshed the `v0.3.1` GitHub release draft, and rebuilt the signed macOS Apple Silicon `.dmg` (`UI-Rework` untouched at `3db5ae9`). |
 | **Nov 30** | Lahiru / Nipun | `Lahiru` / `main` | Added the in-app themed Exit Confirmation Dialog (`ExitConfirmDialog.tsx`, `electron/close-confirm.ts`, `electron/test/close-confirm.test.ts`) and Analytics/Outsourcing/Sidebar/AI Settings UI fixes (`0885a34`..`0087928`), added prompt-open ack cancellation and same-document SPA navigation guards (`45bb8d4`), merged `Lahiru` into `main` (`dd96a02`), and organized `CHANGELOG.md`, `CONTRIBUTIONS.md`, and `TestCases.md` under `documentation/` (`UI-Rework` untouched at `3db5ae9`). |
+| **Dec 01–02** | All Members / Nipun | `main` | Added Notification Preferences in Settings and mark-as-read inbox controls (`99dfbd9`, `471cb4c`), replaced UI icons with custom Hairline Icons (`ed4b65a`), fixed theme switching (`3b925ab`), landed six desktop audit/privacy/quit-lifecycle fixes (`48af530`..`389bd38`), updated `AGENTS.md` for `main` → `UI-Rework` synchronization (`eab61e6`), added `Stable` / `Dev` update channels to the in-app updater, and prepared the `v0.4.0` (`bundleVersion` `6`) release and documentation. |
 
 ---
 
 ## Test & Build Verification
 
-The November 30 integration on `main` (building on `v0.3.1`) passed the following verification checks:
+The December 02 `v0.4.0` integration on `main` passed the following verification checks:
 
-- **Vitest:** **345 passing tests across 46 test files**, including SQLite integrity/security (`54` tests), exit confirmation lifecycle & SPA navigation (`13` tests in `electron/test/close-confirm.test.ts`), task-to-invoice workflows, Section 6 workflows (quotes, recurring retainers, project margin, encrypted backups), GitHub Releases updater & macOS menu bar tests (`electron/test/updater.test.ts`, `electron/test/menu_and_charts.test.ts`), and real offline `tesseract.js` PNG OCR + ONNX semantic extraction (`electron/test/ai-entity-parser.test.ts`, `electron/test/ai-ipc.test.ts`, `electron/test/ai-document-scanners.test.ts`).
-- **TypeScript & Lint:** `npx tsc --noEmit` (0 errors) and `npx eslint src/ electron/` (0 errors, 0 warnings).
+- **Vitest:** **352 passing tests across 49 test files**, including SQLite integrity/security (`54` tests), exit confirmation lifecycle & SPA navigation (`electron/test/close-confirm.test.ts`), task-to-invoice workflows, Section 6 workflows (quotes, recurring retainers, project margin, encrypted backups), GitHub Releases updater with Stable/Dev channel switching (`8` tests in `electron/test/updater.test.ts`), macOS menu bar tests (`electron/test/menu_and_charts.test.ts`), and real offline `tesseract.js` PNG OCR + ONNX semantic extraction (`electron/test/ai-entity-parser.test.ts`, `electron/test/ai-ipc.test.ts`, `electron/test/ai-document-scanners.test.ts`).
+- **TypeScript:** `npx tsc --noEmit` (0 errors).
 - **Cross-Platform Installers Verified:**
-  - **macOS Apple Silicon (`.dmg`):** `BillFlow-0.3.1-arm64.dmg` (`CFBundleShortVersionString = 0.3.1`, `CFBundleVersion = 5`, verified via `codesign --verify --deep --strict`).
-  - **Windows 64-bit (`.exe`):** `BillFlow Setup 0.3.0.exe` verified on Windows (`v0.3.1` pending Windows build).
+  - **macOS Apple Silicon (`.dmg`):** `BillFlow-0.4.0-arm64.dmg` (`CFBundleShortVersionString = 0.4.0`, `CFBundleVersion = 6`, verified via `codesign --verify --deep --strict`).
+  - **Windows 64-bit (`.exe`):** `BillFlow Setup 0.3.0.exe` verified on Windows (`v0.4.0` pending Windows build).
 - **Earlier Milestone Checks:** On November 20, Playwright passed **7 packaged Electron desktop scenarios** on macOS Apple Silicon covering keyboard navigation, guided onboarding restart resume, and unavailable permission fallback. The November 19 build was also verified with isolated app data for project margins, proposal conversion, recurring invoice generation, financial digest, and encrypted backups.
 
 For the product overview and freelance workflow specification, see [README.md](../README.md), [CHANGELOG.md](CHANGELOG.md), and [TestCases.md](TestCases.md).

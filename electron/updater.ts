@@ -6,9 +6,16 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { app, BrowserWindow, shell } from "electron";
 import { version as packageVersion } from "../package.json";
+import { atomicWrite } from "./atomic-write";
 import { ipcMain } from "./security";
+import {
+  formatDisplayVersion,
+  isDevVersion,
+  parseDevVersionParts,
+} from "../src/lib/version";
 import type {
   AppUpdateAsset,
+  AppUpdateChannel,
   AppUpdateStatus,
 } from "../src/types/updates";
 
@@ -16,6 +23,7 @@ export const GITHUB_REPO_OWNER = "Akatsuki-61";
 export const GITHUB_REPO_NAME = "BillFlow";
 export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases`;
 export const GITHUB_LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases/latest`;
+export const GITHUB_RELEASES_LIST_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/releases?per_page=20`;
 
 const ALLOWED_DOWNLOAD_HOST_SUFFIXES = [
   "github.com",
@@ -51,7 +59,58 @@ export function getInstalledVersion(): string {
 }
 
 export function normalizeVersion(raw: string): string {
-  return raw.trim().replace(/^v/i, "");
+  const trimmed = raw.trim().replace(/^v/i, "");
+  const parsedDev = parseDevVersionParts(trimmed);
+  if (parsedDev.devNumber !== null) {
+    return `${parsedDev.base}-dev.${parsedDev.devNumber}`;
+  }
+  return trimmed;
+}
+
+export function getDefaultUpdateChannel(
+  version: string = getInstalledVersion(),
+): AppUpdateChannel {
+  return isDevVersion(version) ? "dev" : "stable";
+}
+
+export function normalizeUpdateChannel(raw: unknown): AppUpdateChannel | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === "stable" || cleaned === "dev") return cleaned;
+  return null;
+}
+
+function getUpdateChannelConfigPath(): string {
+  let root = os.tmpdir();
+  try {
+    if (app && typeof app.getPath === "function") {
+      root = app.getPath("userData");
+    }
+  } catch {
+    // Fallback for test environments without Electron app.getPath
+  }
+  return path.join(root, "update-channel.json");
+}
+
+function readSavedUpdateChannel(): AppUpdateChannel | null {
+  try {
+    const filePath = getUpdateChannelConfigPath();
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as { channel?: unknown };
+    return normalizeUpdateChannel(parsed?.channel);
+  } catch {
+    return null;
+  }
+}
+
+function persistUpdateChannel(channel: AppUpdateChannel): void {
+  try {
+    const filePath = getUpdateChannelConfigPath();
+    atomicWrite(filePath, JSON.stringify({ channel }), 0o600);
+  } catch {
+    // Non-fatal in test or read-only sandboxes
+  }
 }
 
 function parseSemver(raw: string): {
@@ -283,6 +342,8 @@ fi
 
 let updateStatus: AppUpdateStatus = {
   state: "idle",
+  channel: readSavedUpdateChannel() ?? getDefaultUpdateChannel(),
+  isChannelSwitch: false,
   currentVersion: getInstalledVersion(),
   latestVersion: null,
   releaseName: null,
@@ -322,7 +383,68 @@ export function getUpdateStatus(): AppUpdateStatus {
   };
 }
 
-export async function checkForUpdates(): Promise<AppUpdateStatus> {
+export function setUpdateChannel(rawChannel: AppUpdateChannel): AppUpdateStatus {
+  const channel = normalizeUpdateChannel(rawChannel);
+  if (!channel) {
+    throw new Error("Invalid update channel. Expected 'stable' or 'dev'.");
+  }
+  if (
+    updateStatus.state === "downloading" ||
+    updateStatus.state === "installing"
+  ) {
+    return getUpdateStatus();
+  }
+  persistUpdateChannel(channel);
+  if (updateStatus.channel === channel) {
+    return getUpdateStatus();
+  }
+  return setStatus({
+    state: "idle",
+    channel,
+    isChannelSwitch: false,
+    latestVersion: null,
+    releaseName: null,
+    releaseNotes: null,
+    releaseUrl: GITHUB_RELEASES_PAGE_URL,
+    publishedAt: null,
+    asset: null,
+    downloadedFilePath: null,
+    downloadProgress: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    message: "",
+    error: null,
+  });
+}
+
+function selectTargetRelease(
+  channel: AppUpdateChannel,
+  releases: readonly GitHubReleasePayload[],
+): GitHubReleasePayload | null {
+  const published = releases.filter((release) => !release.draft);
+  if (channel === "dev") {
+    const devReleases = published.filter((release) => {
+      const tag = normalizeVersion(release.tag_name || release.name || "");
+      return Boolean(release.prerelease) || isDevVersion(tag);
+    });
+    if (devReleases.length === 0) return null;
+    return [...devReleases].sort((a, b) => {
+      const va = normalizeVersion(a.tag_name || a.name || "");
+      const vb = normalizeVersion(b.tag_name || b.name || "");
+      const semverDiff = compareSemver(vb, va);
+      if (semverDiff !== 0) return semverDiff;
+      const ta = Date.parse(a.published_at || "") || 0;
+      const tb = Date.parse(b.published_at || "") || 0;
+      return tb - ta;
+    })[0];
+  }
+
+  return published.find((release) => !release.prerelease) ?? null;
+}
+
+export async function checkForUpdates(
+  requestedChannel?: AppUpdateChannel,
+): Promise<AppUpdateStatus> {
   if (
     updateStatus.state === "downloading" ||
     updateStatus.state === "installing"
@@ -330,15 +452,42 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
     return getUpdateStatus();
   }
 
+  const parsedOverride =
+    requestedChannel !== undefined
+      ? normalizeUpdateChannel(requestedChannel)
+      : null;
+  if (requestedChannel !== undefined && !parsedOverride) {
+    throw new Error("Invalid update channel. Expected 'stable' or 'dev'.");
+  }
+
+  const previousChannel = updateStatus.channel;
+  const channel =
+    parsedOverride ??
+    updateStatus.channel ??
+    readSavedUpdateChannel() ??
+    getDefaultUpdateChannel();
+  if (parsedOverride) {
+    persistUpdateChannel(parsedOverride);
+  }
+
   const currentVersion = getInstalledVersion();
   setStatus({
     state: "checking",
+    channel,
+    isChannelSwitch: false,
     error: null,
-    message: "Checking GitHub Releases for updates…",
+    message:
+      channel === "dev"
+        ? "Checking GitHub Releases for UI-Rework Dev builds…"
+        : "Checking GitHub Releases for updates…",
   });
 
   try {
-    const response = await fetch(GITHUB_LATEST_RELEASE_API_URL, {
+    const endpoint =
+      channel === "dev"
+        ? GITHUB_RELEASES_LIST_API_URL
+        : GITHUB_LATEST_RELEASE_API_URL;
+    const response = await fetch(endpoint, {
       method: "GET",
       headers: {
         Accept: "application/vnd.github+json",
@@ -353,6 +502,8 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
       // Repository has no published (non-draft) GitHub release yet
       return setStatus({
         state: "up-to-date",
+        channel,
+        isChannelSwitch: false,
         latestVersion: currentVersion,
         releaseName: null,
         releaseNotes: null,
@@ -377,14 +528,54 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
       );
     }
 
-    const release = (await response.json()) as GitHubReleasePayload;
-    const rawTag = release.tag_name || release.name || "";
-    const latestVersion = normalizeVersion(rawTag);
-    const releaseUrl = release.html_url || GITHUB_RELEASES_PAGE_URL;
+    const payload = (await response.json()) as
+      | GitHubReleasePayload
+      | GitHubReleasePayload[];
+    const release = Array.isArray(payload)
+      ? selectTargetRelease(channel, payload)
+      : payload;
 
-    if (!latestVersion || compareSemver(latestVersion, currentVersion) <= 0) {
+    if (!release) {
       return setStatus({
         state: "up-to-date",
+        channel,
+        isChannelSwitch: false,
+        latestVersion: currentVersion,
+        releaseName: null,
+        releaseNotes: null,
+        releaseUrl: GITHUB_RELEASES_PAGE_URL,
+        publishedAt: null,
+        asset: null,
+        downloadedFilePath: null,
+        downloadProgress: 0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        message:
+          channel === "dev"
+            ? "No UI-Rework Dev builds published yet — you are up to date."
+            : "Your application is up to date.",
+        error: null,
+        lastCheckedAt: checkedAt,
+      });
+    }
+
+    const rawTag = release.tag_name || release.name || "";
+    const latestVersion = normalizeVersion(rawTag);
+    const displayLatest = latestVersion
+      ? formatDisplayVersion(latestVersion)
+      : formatDisplayVersion(currentVersion);
+    const releaseUrl = release.html_url || GITHUB_RELEASES_PAGE_URL;
+    const isChannelSwitch = isDevVersion(currentVersion) !== (channel === "dev");
+    const isUpdateAvailable = Boolean(
+      latestVersion &&
+        (isChannelSwitch || compareSemver(latestVersion, currentVersion) > 0),
+    );
+
+    if (!isUpdateAvailable) {
+      return setStatus({
+        state: "up-to-date",
+        channel,
+        isChannelSwitch: false,
         latestVersion: latestVersion || currentVersion,
         releaseName: release.name || null,
         releaseNotes: release.body || null,
@@ -402,7 +593,9 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
     }
 
     const asset = selectReleaseAsset(release.assets || []);
+    const sameChannelAsCache = previousChannel === channel;
     const existingDownloaded =
+      sameChannelAsCache &&
       asset &&
       updateStatus.downloadedFilePath &&
       fs.existsSync(updateStatus.downloadedFilePath) &&
@@ -416,8 +609,10 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
     if (existingDownloaded) {
       return setStatus({
         state: "downloaded",
+        channel,
+        isChannelSwitch,
         latestVersion,
-        releaseName: release.name || `BillFlow v${latestVersion}`,
+        releaseName: release.name || `BillFlow v${displayLatest}`,
         releaseNotes: release.body || null,
         releaseUrl,
         publishedAt: release.published_at || null,
@@ -426,16 +621,24 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
         downloadProgress: 100,
         downloadedBytes: asset?.sizeBytes ?? 0,
         totalBytes: asset?.sizeBytes ?? 0,
-        message: `BillFlow v${latestVersion} is downloaded and ready to install.`,
+        message: `BillFlow v${displayLatest} is downloaded and ready to install.`,
         error: null,
         lastCheckedAt: checkedAt,
       });
     }
 
+    const availabilityMessage = isChannelSwitch
+      ? `Switch to ${channel === "dev" ? "UI-Rework Dev" : "Stable"} channel: BillFlow v${displayLatest}`
+      : asset
+        ? `BillFlow v${displayLatest} is available.`
+        : `BillFlow v${displayLatest} is available on GitHub Releases.`;
+
     return setStatus({
       state: "update-available",
+      channel,
+      isChannelSwitch,
       latestVersion,
-      releaseName: release.name || `BillFlow v${latestVersion}`,
+      releaseName: release.name || `BillFlow v${displayLatest}`,
       releaseNotes: release.body || null,
       releaseUrl,
       publishedAt: release.published_at || null,
@@ -444,9 +647,7 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
       downloadProgress: 0,
       downloadedBytes: 0,
       totalBytes: asset?.sizeBytes ?? 0,
-      message: asset
-        ? `BillFlow v${latestVersion} is available.`
-        : `BillFlow v${latestVersion} is available on GitHub Releases.`,
+      message: availabilityMessage,
       error: null,
       lastCheckedAt: checkedAt,
     });
@@ -457,6 +658,7 @@ export async function checkForUpdates(): Promise<AppUpdateStatus> {
         : "Could not check for updates. Verify your internet connection.";
     return setStatus({
       state: "error",
+      channel,
       error: msg,
       message: "Update check failed.",
       lastCheckedAt: new Date().toISOString(),
@@ -846,7 +1048,13 @@ export function registerUpdateHandlers(
   ipcMain.handle("updates:status", (): AppUpdateStatus => getUpdateStatus());
   ipcMain.handle(
     "updates:check",
-    async (): Promise<AppUpdateStatus> => checkForUpdates(),
+    async (_event, channel?: AppUpdateChannel): Promise<AppUpdateStatus> =>
+      checkForUpdates(channel),
+  );
+  ipcMain.handle(
+    "updates:setChannel",
+    (_event, channel: AppUpdateChannel): AppUpdateStatus =>
+      setUpdateChannel(channel),
   );
   ipcMain.handle(
     "updates:download",

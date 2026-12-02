@@ -494,7 +494,8 @@ export interface BillFlowAPI extends WorkflowAPI {
   };
   updates?: {
     status: () => Promise<AppUpdateStatus>;
-    check: () => Promise<AppUpdateStatus>;
+    check: (channel?: "stable" | "dev") => Promise<AppUpdateStatus>;
+    setChannel: (channel: "stable" | "dev") => Promise<AppUpdateStatus>;
     download: () => Promise<AppUpdateStatus>;
     cancel: () => Promise<AppUpdateStatus>;
     install: () => Promise<{

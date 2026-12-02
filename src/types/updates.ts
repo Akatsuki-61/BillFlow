@@ -1,3 +1,5 @@
+export type AppUpdateChannel = "stable" | "dev";
+
 export type AppUpdateState =
   | "idle"
   | "checking"
@@ -16,6 +18,8 @@ export interface AppUpdateAsset {
 
 export interface AppUpdateStatus {
   state: AppUpdateState;
+  channel: AppUpdateChannel;
+  isChannelSwitch?: boolean;
   currentVersion: string;
   latestVersion: string | null;
   releaseName: string | null;

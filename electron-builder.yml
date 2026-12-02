@@ -74,7 +74,7 @@ win:
     - "!node_modules/onnxruntime-node/bin/napi-v6/win32/!(${arch})/**/*"
     - "!node_modules/onnxruntime-node/script/**/*"
   icon: build/icon.ico
-  artifactName: "BillFlow-Setup-0.3.1 (dev 1)-${arch}.${ext}"
+  artifactName: "BillFlow-Setup-0.4.0 (dev 1)-${arch}.${ext}"
   target:
     - target: nsis
       arch:
@@ -89,8 +89,8 @@ nsis:
   shortcutName: BillFlow
   include: build/installer.nsh
 mac:
-  bundleVersion: "5"
-  bundleShortVersion: "0.3.1 (dev 1)"
+  bundleVersion: "6"
+  bundleShortVersion: "0.4.0 (dev 1)"
   entitlements: build/entitlements.mac.plist
   extendInfo:
     NSAppleEventsUsageDescription: "BillFlow uses Apple Calendar automation when you choose to connect Calendar."
@@ -118,8 +118,8 @@ mac:
   category: public.app-category.finance
 dmg:
   sign: true
-  artifactName: "BillFlow-0.3.1 (dev 1)-${arch}.${ext}"
-  title: "BillFlow 0.3.1 (dev 1)"
+  artifactName: "BillFlow-0.4.0 (dev 1)-${arch}.${ext}"
+  title: "BillFlow 0.4.0 (dev 1)"
   icon: build/icon.icns
   background: build/dmg-background.png
   iconSize: 128

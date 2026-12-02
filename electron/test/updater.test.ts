@@ -1,13 +1,18 @@
+import fs from "node:fs";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   buildMacUpdateScript,
   checkForUpdates,
   compareSemver,
+  getDefaultUpdateChannel,
+  getInstalledVersion,
   normalizeVersion,
   selectReleaseAsset,
+  setUpdateChannel,
   validateGitHubAssetUrl,
   type GitHubReleaseAssetPayload,
 } from "../updater";
+import { formatDisplayVersion, isDevVersion } from "../../src/lib/version";
 
 vi.mock("electron", () => ({
   app: {
@@ -51,10 +56,14 @@ const SAMPLE_ASSETS: GitHubReleaseAssetPayload[] = [
 describe("GitHub Releases App Updater", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    fs.rmSync("/tmp/update-channel.json", { force: true });
+    setUpdateChannel(getDefaultUpdateChannel());
   });
 
-  it("compares semantic versions accurately across tags and prereleases", () => {
+  it("compares semantic versions accurately across tags, prereleases, and dev labels", () => {
     expect(normalizeVersion("v0.3.0")).toBe("0.3.0");
+    expect(normalizeVersion("0.4.0 (dev 1)")).toBe("0.4.0-dev.1");
+    expect(formatDisplayVersion("0.4.0-dev.1")).toBe("0.4.0 (dev 1)");
     expect(compareSemver("0.3.1", "0.3.0")).toBeGreaterThan(0);
     expect(compareSemver("v1.0.0", "0.9.9")).toBeGreaterThan(0);
     expect(compareSemver("0.3.0", "v0.3.0")).toBe(0);
@@ -65,6 +74,8 @@ describe("GitHub Releases App Updater", () => {
     expect(compareSemver("0.3.1 (dev 2)", "0.3.1 (dev 1)")).toBeGreaterThan(0);
     expect(compareSemver("0.3.1 (dev 1)", "0.3.1-dev.1")).toBe(0);
     expect(compareSemver("0.3.0", "0.3.1 (dev 1)")).toBeLessThan(0);
+    expect(compareSemver("0.4.0 (dev 2)", "0.4.0-dev.1")).toBeGreaterThan(0);
+    expect(compareSemver("0.4.0 (dev 1)", "0.4.0-dev.1")).toBe(0);
   });
 
   it("selects the right GitHub release installer asset per platform and CPU arch", () => {
@@ -99,30 +110,37 @@ describe("GitHub Releases App Updater", () => {
   });
 
   it("reports up-to-date cleanly when GitHub has no published release yet (404) or matching version", async () => {
+    const installed = getInstalledVersion();
+    const activeChannel = getDefaultUpdateChannel(installed);
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("Not Found", { status: 404 })),
     );
-    const noRelease = await checkForUpdates();
+    const noRelease = await checkForUpdates(activeChannel);
     expect(noRelease.state).toBe("up-to-date");
     expect(noRelease.message).toMatch(/up to date/i);
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            tag_name: "v0.3.0",
-            name: "BillFlow v0.3.0",
-            body: "Current release",
-            html_url: "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.3.0",
-            assets: SAMPLE_ASSETS,
-          }),
+      vi.fn(async () => {
+        const currentRelease = {
+          tag_name: `v${normalizeVersion(installed)}`,
+          name: `BillFlow v${formatDisplayVersion(installed)}`,
+          body: "Current release",
+          html_url: `https://github.com/Akatsuki-61/BillFlow/releases/tag/v${normalizeVersion(installed)}`,
+          prerelease: isDevVersion(installed),
+          assets: SAMPLE_ASSETS,
+        };
+        return new Response(
+          JSON.stringify(
+            activeChannel === "dev" ? [currentRelease] : currentRelease,
+          ),
           { status: 200 },
-        ),
-      ),
+        );
+      }),
     );
-    const sameVersion = await checkForUpdates();
+    const sameVersion = await checkForUpdates(activeChannel);
     expect(sameVersion.state).toBe("up-to-date");
     expect(sameVersion.message).toMatch(/up to date/i);
   });
@@ -133,10 +151,10 @@ describe("GitHub Releases App Updater", () => {
       vi.fn(async () =>
         new Response(
           JSON.stringify({
-            tag_name: "v0.4.0",
-            name: "BillFlow v0.4.0",
+            tag_name: "v0.5.0",
+            name: "BillFlow v0.5.0",
             body: "- Faster AI\n- In-app updater",
-            html_url: "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.4.0",
+            html_url: "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.5.0",
             published_at: "2026-12-01T00:00:00Z",
             assets: SAMPLE_ASSETS,
           }),
@@ -144,10 +162,71 @@ describe("GitHub Releases App Updater", () => {
         ),
       ),
     );
-    const res = await checkForUpdates();
+    const res = await checkForUpdates("stable");
     expect(res.state).toBe("update-available");
-    expect(res.latestVersion).toBe("0.4.0");
+    expect(res.latestVersion).toBe("0.5.0");
     expect(res.releaseNotes).toContain("In-app updater");
+    expect(res.asset).not.toBeNull();
+  });
+
+  it("supports switching between Stable and Dev update channels", async () => {
+    const installed = getInstalledVersion();
+    const targetChannel = isDevVersion(installed) ? "stable" : "dev";
+
+    const switched = setUpdateChannel(targetChannel);
+    expect(switched.channel).toBe(targetChannel);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify(
+            targetChannel === "dev"
+              ? [
+                  {
+                    tag_name: "v0.4.0-dev.9",
+                    name: "Draft Dev Build",
+                    draft: true,
+                    prerelease: true,
+                    assets: SAMPLE_ASSETS,
+                  },
+                  {
+                    tag_name: "v0.4.0-dev.1",
+                    name: "BillFlow 0.4.0 (dev 1)",
+                    body: "UI-Rework preview build",
+                    html_url:
+                      "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.4.0-dev.1",
+                    published_at: "2026-12-02T00:00:00Z",
+                    prerelease: true,
+                    assets: [
+                      {
+                        name: "BillFlow-0.4.0 (dev 1)-arm64.dmg",
+                        browser_download_url:
+                          "https://github.com/Akatsuki-61/BillFlow/releases/download/v0.4.0-dev.1/BillFlow-0.4.0%20(dev%201)-arm64.dmg",
+                        size: 165_000_000,
+                      },
+                    ],
+                  },
+                ]
+              : {
+                  tag_name: "v0.4.0",
+                  name: "BillFlow v0.4.0",
+                  body: "Stable production release",
+                  html_url:
+                    "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.4.0",
+                  published_at: "2026-12-02T00:00:00Z",
+                  assets: SAMPLE_ASSETS,
+                },
+          ),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const res = await checkForUpdates();
+    expect(res.channel).toBe(targetChannel);
+    expect(res.state).toBe("update-available");
+    expect(res.isChannelSwitch).toBe(true);
     expect(res.asset).not.toBeNull();
   });
 

@@ -10,10 +10,17 @@ import React, {
   useState,
 } from "react";
 import packageJson from "../../package.json";
-import type { AppUpdateStatus } from "@/types/updates";
+import { isDevVersion } from "@/lib/version";
+import type { AppUpdateChannel, AppUpdateStatus } from "@/types/updates";
+
+const DEFAULT_CHANNEL: AppUpdateChannel = isDevVersion(packageJson.version)
+  ? "dev"
+  : "stable";
 
 const FALLBACK_STATUS: AppUpdateStatus = {
   state: "idle",
+  channel: DEFAULT_CHANNEL,
+  isChannelSwitch: false,
   currentVersion: packageJson.version,
   latestVersion: null,
   releaseName: null,
@@ -36,7 +43,11 @@ interface UpdateContextValue {
   status: AppUpdateStatus;
   openUpdateDialog: (autoCheck?: boolean) => void;
   closeUpdateDialog: () => void;
-  checkForUpdates: () => Promise<AppUpdateStatus>;
+  checkForUpdates: (channel?: AppUpdateChannel) => Promise<AppUpdateStatus>;
+  setChannel: (
+    channel: AppUpdateChannel,
+    autoCheck?: boolean,
+  ) => Promise<AppUpdateStatus>;
   downloadUpdate: () => Promise<AppUpdateStatus>;
   cancelDownload: () => Promise<AppUpdateStatus>;
   installUpdate: () => Promise<void>;
@@ -54,43 +65,100 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     statusRef.current = status;
   }, [status]);
 
-  const checkForUpdates = useCallback(async (): Promise<AppUpdateStatus> => {
-    const api = window.billflow?.updates;
-    if (!api) {
-      const previewStatus: AppUpdateStatus = {
-        ...FALLBACK_STATUS,
-        state: "up-to-date",
-        latestVersion: FALLBACK_STATUS.currentVersion,
-        message: "Your application is up to date.",
-        lastCheckedAt: new Date().toISOString(),
-      };
-      setStatus(previewStatus);
-      return previewStatus;
-    }
-    setStatus((prev) => ({
-      ...prev,
-      state: "checking",
-      error: null,
-      message: "Checking GitHub Releases for updates…",
-    }));
-    try {
-      const next = await api.check();
-      setStatus(next);
-      return next;
-    } catch (err) {
-      const failed: AppUpdateStatus = {
-        ...statusRef.current,
-        state: "error",
-        error:
-          err instanceof Error
-            ? err.message
-            : "Could not check for updates right now.",
-        message: "Update check failed.",
-      };
-      setStatus(failed);
-      return failed;
-    }
-  }, []);
+  const checkForUpdates = useCallback(
+    async (channel?: AppUpdateChannel): Promise<AppUpdateStatus> => {
+      const targetChannel = channel ?? statusRef.current.channel ?? DEFAULT_CHANNEL;
+      const api = window.billflow?.updates;
+      if (!api) {
+        const previewStatus: AppUpdateStatus = {
+          ...statusRef.current,
+          channel: targetChannel,
+          isChannelSwitch: false,
+          state: "up-to-date",
+          latestVersion: FALLBACK_STATUS.currentVersion,
+          message: "Your application is up to date.",
+          lastCheckedAt: new Date().toISOString(),
+        };
+        setStatus(previewStatus);
+        return previewStatus;
+      }
+      setStatus((prev) => ({
+        ...prev,
+        channel: targetChannel,
+        state: "checking",
+        error: null,
+        message:
+          targetChannel === "dev"
+            ? "Checking GitHub Releases for UI-Rework Dev builds…"
+            : "Checking GitHub Releases for updates…",
+      }));
+      try {
+        const next = await api.check(channel);
+        setStatus(next);
+        return next;
+      } catch (err) {
+        const failed: AppUpdateStatus = {
+          ...statusRef.current,
+          channel: targetChannel,
+          state: "error",
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not check for updates right now.",
+          message: "Update check failed.",
+        };
+        setStatus(failed);
+        return failed;
+      }
+    },
+    [],
+  );
+
+  const setChannel = useCallback(
+    async (
+      channel: AppUpdateChannel,
+      autoCheck = true,
+    ): Promise<AppUpdateStatus> => {
+      const api = window.billflow?.updates;
+      if (!api) {
+        const previewNext: AppUpdateStatus = {
+          ...statusRef.current,
+          channel,
+          isChannelSwitch: false,
+        };
+        setStatus(previewNext);
+        if (autoCheck) {
+          return checkForUpdates(channel);
+        }
+        return previewNext;
+      }
+      try {
+        const next = await api.setChannel(channel);
+        setStatus(next);
+        if (
+          autoCheck &&
+          next.state !== "downloading" &&
+          next.state !== "installing"
+        ) {
+          return checkForUpdates(channel);
+        }
+        return next;
+      } catch (err) {
+        const failed: AppUpdateStatus = {
+          ...statusRef.current,
+          state: "error",
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not switch update channel.",
+          message: "Failed to change update channel.",
+        };
+        setStatus(failed);
+        return failed;
+      }
+    },
+    [checkForUpdates],
+  );
 
   const openUpdateDialog = useCallback(
     (autoCheck = true) => {
@@ -216,6 +284,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       openUpdateDialog,
       closeUpdateDialog,
       checkForUpdates,
+      setChannel,
       downloadUpdate,
       cancelDownload,
       installUpdate,
@@ -227,6 +296,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       openUpdateDialog,
       closeUpdateDialog,
       checkForUpdates,
+      setChannel,
       downloadUpdate,
       cancelDownload,
       installUpdate,

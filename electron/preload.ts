@@ -597,7 +597,10 @@ if (process.isMainFrame && trustedDocument)
     },
     updates: {
       status: (): Promise<AppUpdateStatus> => invoke("updates:status"),
-      check: (): Promise<AppUpdateStatus> => invoke("updates:check"),
+      check: (channel?: "stable" | "dev"): Promise<AppUpdateStatus> =>
+        invoke("updates:check", channel),
+      setChannel: (channel: "stable" | "dev"): Promise<AppUpdateStatus> =>
+        invoke("updates:setChannel", channel),
       download: (): Promise<AppUpdateStatus> => invoke("updates:download"),
       cancel: (): Promise<AppUpdateStatus> => invoke("updates:cancel"),
       install: (): Promise<{

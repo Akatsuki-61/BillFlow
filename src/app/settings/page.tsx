@@ -15,6 +15,7 @@ import type { AccentPreference } from "@/lib/theme";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { MAX_BACKUP_BYTES } from "@/lib/backup-limits";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
+import { formatDisplayVersion } from "@/lib/version";
 
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -26,7 +27,6 @@ import {
 } from "@/components/liquid-glass";
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { useGlassAccent } from "@/lib/liquid-glass-theme";
-import { formatDisplayVersion } from "@/lib/version";
 
 import React, {
   useState,
@@ -201,7 +201,24 @@ function SettingsContent() {
     ? (requestedTab as SettingsTab)
     : "profile";
   const { workflow, isElectron, error: dataError } = useData();
-  const { status: updateStatus, openUpdateDialog } = useAppUpdates();
+  const {
+    status: updateStatus,
+    openUpdateDialog,
+    checkForUpdates,
+  } = useAppUpdates();
+  const didPassiveUpdateCheckRef = useRef(false);
+  useEffect(() => {
+    if (didPassiveUpdateCheckRef.current) return;
+    if (!isElectron) return;
+    if (updateStatus.state !== "idle" || updateStatus.lastCheckedAt) return;
+    didPassiveUpdateCheckRef.current = true;
+    void checkForUpdates();
+  }, [
+    isElectron,
+    updateStatus.state,
+    updateStatus.lastCheckedAt,
+    checkForUpdates,
+  ]);
   const isMac = useIsMac();
   const { preference, setPreference, accent, setAccent, ready } = useTheme();
   const { color: glassAccentColor, theme: glassTheme } = useGlassAccent();
@@ -894,10 +911,10 @@ function SettingsContent() {
                   : updateStatus.state === "downloading"
                     ? `Downloading (${updateStatus.downloadProgress}%)…`
                     : updateStatus.state === "downloaded"
-                      ? `v${updateStatus.latestVersion} ready to install`
+                      ? `v${formatDisplayVersion(updateStatus.latestVersion ?? updateStatus.currentVersion)} ready to install`
                       : updateStatus.state === "update-available"
-                        ? `Update v${updateStatus.latestVersion} available`
-                        : "Check for updates"}
+                        ? `Update v${formatDisplayVersion(updateStatus.latestVersion ?? updateStatus.currentVersion)} available`
+                        : `${updateStatus.channel === "dev" ? "Dev channel" : "Stable channel"} · Check for updates`}
               </small>
             </span>
             {updateStatus.state === "update-available" ||

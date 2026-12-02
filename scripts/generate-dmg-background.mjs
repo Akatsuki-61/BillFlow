@@ -11,6 +11,8 @@ const HEIGHT = 440;
 const { version } = JSON.parse(
   await readFile(path.join(root, "package.json"), "utf8"),
 );
+const devMatch = /^(\d+\.\d+\.\d+)-dev\.(\d+)$/i.exec(String(version).trim());
+const displayVersion = devMatch ? `${devMatch[1]} (dev ${devMatch[2]})` : version;
 const font = await readFile(path.join(root, "public/fonts/plusjakartasans.woff2"));
 
 function buildHtml() {
@@ -125,7 +127,7 @@ function buildHtml() {
   <div class="ledger" aria-hidden="true"></div>
   <header>
     <h1>BillFlow</h1>
-    <p class="version">Version ${version}</p>
+    <p class="version">Version ${displayVersion}</p>
   </header>
   <div class="arrow" aria-hidden="true"></div>
   <p class="instructions">Drag <strong>BillFlow</strong> to <strong>Applications</strong></p>

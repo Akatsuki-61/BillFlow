@@ -8,10 +8,7 @@ import {
 import path from "path";
 import fs from "fs";
 import { version as packageVersion } from "../package.json";
-import {
-  formatDisplayVersion,
-  parseDevVersionParts,
-} from "../src/lib/version";
+import { formatDisplayVersion, parseDevVersionParts } from "../src/lib/version";
 import { isWorkspaceUnlocked } from "./workspace-session";
 
 export function getAboutIconPath(): string | undefined {

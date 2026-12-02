@@ -10,6 +10,32 @@ for (const directory of ["public/brand", "build", "build/tray", "src/app"]) {
   await mkdir(path.join(root, directory), { recursive: true });
 }
 
+async function cropOpaqueBounds(buffer) {
+  const { data, info } = await sharp(buffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let left = info.width,
+    top = info.height,
+    right = -1,
+    bottom = -1;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (data[(y * info.width + x) * info.channels + info.channels - 1] === 0)
+        continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) throw new Error("Empty image buffer while cropping icon bounds");
+  return sharp(buffer)
+    .extract({ left, top, width: right - left + 1, height: bottom - top + 1 })
+    .png()
+    .toBuffer();
+}
+
 async function artwork(filename) {
   const input = path.join(source, filename);
   const { data, info } = await sharp(input)
@@ -37,6 +63,32 @@ async function artwork(filename) {
     .toBuffer();
 }
 
+/**
+ * Generates the UI-Rework Dev monochrome app icon by converting the macOS
+ * squircle silhouette to pure black (#000000, preserving anti-aliased alpha)
+ * and compositing the pure-white BillFlow center emblem on top.
+ */
+async function monochromeDevShape() {
+  const shapeInput = path.join(source, "BillFlow-Logo-App-Shape.png");
+  const whiteInput = path.join(source, "BillFlow-Logo-White-Icon.png");
+  const { data, info } = await sharp(shapeInput)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 0;
+    data[i + 1] = 0;
+    data[i + 2] = 0;
+  }
+  const blackShape = await sharp(data, {
+    raw: { width: info.width, height: info.height, channels: 4 },
+  })
+    .composite([{ input: whiteInput, top: 0, left: 0 }])
+    .png()
+    .toBuffer();
+  return cropOpaqueBounds(blackShape);
+}
+
 async function square(input, size, fraction) {
   const inner = Math.round(size * fraction);
   const before = Math.floor((size - inner) / 2);
@@ -56,8 +108,8 @@ async function square(input, size, fraction) {
 
 const colored = await artwork("BillFlow-Logo-Colored-Icon.png");
 const white = await artwork("BillFlow-Logo-White-Icon.png");
-const shaped = await artwork("BillFlow-Logo-App-Shape.png");
-const appIcon = await square(shaped, 1024, 0.88);
+const devMonochrome = await monochromeDevShape();
+const appIcon = await square(devMonochrome, 1024, 0.88);
 await writeFile(
   path.join(root, "public/brand/logo-color.png"),
   await square(colored, 128, 0.94),
@@ -70,7 +122,7 @@ await writeFile(
   path.join(root, "build/icon.png"),
   await sharp(appIcon)
     .resize(512, 512)
-    .png({ compressionLevel: 9, palette: true, quality: 92 })
+    .png({ compressionLevel: 9 })
     .toBuffer(),
 );
 
