@@ -2,24 +2,35 @@
 
 Notable changes between BillFlow desktop releases.
 
-## Unreleased (post-v0.3.1)
+## v0.4.0 (2026-12-02)
+
+Feature and reliability release introducing Stable / Dev update channels, the custom Hairline Icons suite, notification preferences and inbox read controls, six desktop release audit and quit-lifecycle fixes, and the themed in-app Exit Confirmation dialog.
 
 ### What's New
 
+- **Update Channels (`Stable` & `Dev`) in In-App Updater:**
+  - Added a persistent **Update channel** switcher (**Stable** vs. **Dev (`UI-Rework`)**) inside `UpdateDialog.tsx`, persisted across launches in `userData/update-channel.json`.
+  - Enabled cross-channel switching (for example migrating from Stable `0.3.0`/`0.4.0` to `0.4.0 (dev 1)` pre-releases or back to Stable), formatted `(dev N)` version badges via `src/lib/version.ts`, and added passive update checking when opening **Settings**.
+- **Custom Hairline Icons Suite:**
+  - Replaced standard UI icons across views, navigation bars, cards, and dialogs with BillFlow's custom crisp Hairline Icons set (`src/components/icons/`).
+- **Notification Preferences & Inbox Controls:**
+  - Added **Notification preferences** controls under **Settings → Appearance**, added **Mark as read** and **Mark all as read** buttons in the notification popover, hardened OS alert delivery and route allowlists, and synced preferences cleanly.
 - **In-App Exit Confirmation Dialog:**
-  - Added a themed in-app exit confirmation dialog (`ExitConfirmDialog.tsx`, `electron/close-confirm.ts`) when closing an unlocked workspace, replacing abrupt window closes while preserving clean Electron shutdown (`app.quit()` and `will-quit` teardown for SQLite WAL checkpoints, AI/PDF resource disposal, and tray cleanup).
+  - Added a themed in-app exit confirmation dialog (`ExitConfirmDialog.tsx`, `electron/close-confirm.ts`) when closing an unlocked workspace, preserving clean Electron shutdown (`app.quit()` and `will-quit` teardown for SQLite WAL checkpoints, AI/PDF resource disposal, and tray cleanup).
   - Wired renderer readiness and prompt-open acknowledgments (`window:close-confirm-ready`, `window:close-confirm-ack`), automatic bypass for programmatic quits (in-app updater, full application reset, startup errors, automated E2E tests) and locked/onboarding screens, minimized-window restore/focus before prompting, and same-document SPA navigation guards.
 
 ### Changed & Improved
 
+- **Desktop Audit, Privacy & Quit-Lifecycle Fixes:**
+  - Resolved six desktop release audit issues (`48af530`), improved everyday workflow privacy and desktop loading (`2db29c2`), separated close-vs-quit confirmations and released idle Enhanced AI memory cleanly (`fb6b616`), ensured quitting completes reliably after a saved confirmation choice (`389bd38`), and fixed color theme switching (`3b925ab`).
 - **Analytics Widgets (`Payments` & `Gross Volume`):** Fixed card padding, hid the dashboard-only 3-dot overflow menu on `/analytics`, and added `Open Invoices` footer links to match other Analytics cards (`WidgetRenderer.tsx`, `ZentraCharts.tsx`).
 - **Outsourcing View Polish:** Aligned the vendor Archive/Restore button with `<Button size="small">`, stabilized vendor status badge widths (`min-width: 78px`), and fixed the search icon focus jump by using CSS `translate` (`OutsourcingView.tsx`, `outsourcing.css`).
 - **Search Popover & AI Settings Polish:** Highlighted top-bar search keyboard hints (`↑ ↓`, `Enter`, `Esc`) with the active profile accent color (`Sidebar.tsx`) and aligned Local Ollama URL/Model inputs with the `Detect Models` / `Use Ollama` buttons (`AiSettingsPanel.tsx`).
-- **Documentation Organization:** Moved `CHANGELOG.md` and `CONTRIBUTIONS.md` into `documentation/` alongside the new `documentation/TestCases.md` QA test suite and updated links across `README.md`.
+- **Documentation & Branch Workflow:** Organized `CHANGELOG.md`, `CONTRIBUTIONS.md`, and `TestCases.md` under `documentation/` and updated `AGENTS.md` with strict one-way isolation and `main` → `UI-Rework` sync rules.
 
 ### Testing
 
-- Expanded automated verification to **345 Vitest tests across 46 test files**, adding `electron/test/close-confirm.test.ts` (13 unit tests covering exit confirmation, fallback acknowledgment, programmatic/locked bypasses, and SPA vs. full-document navigations).
+- Verified **352 Vitest tests passing across 49 test files** alongside `npx tsc --noEmit` (0 errors), adding unit tests for `Stable` / `Dev` update channel switching and `(dev N)` semver parsing in `electron/test/updater.test.ts`.
 
 ## v0.3.1 (2026-11-28)
 

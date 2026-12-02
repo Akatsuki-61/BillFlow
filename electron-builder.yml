@@ -89,7 +89,7 @@ nsis:
   shortcutName: BillFlow
   include: build/installer.nsh
 mac:
-  bundleVersion: "5"
+  bundleVersion: "6"
   entitlements: build/entitlements.mac.plist
   extendInfo:
     NSAppleEventsUsageDescription: "BillFlow uses Apple Calendar automation when you choose to connect Calendar."

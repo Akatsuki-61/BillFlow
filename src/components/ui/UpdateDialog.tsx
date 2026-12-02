@@ -14,9 +14,19 @@ import {
 } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import { Button } from "@/components/ui/Workspace";
+import { Button, SegmentedControl } from "@/components/ui/Workspace";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
+import { formatDisplayVersion } from "@/lib/version";
+import type { AppUpdateChannel } from "@/types/updates";
+
+const UPDATE_CHANNEL_OPTIONS: readonly {
+  value: AppUpdateChannel;
+  label: string;
+}[] = [
+  { value: "stable", label: "Stable" },
+  { value: "dev", label: "Dev (UI-Rework)" },
+];
 
 function formatSize(bytes: number): string {
   if (!bytes || bytes <= 0) return "";
@@ -29,6 +39,7 @@ export function UpdateDialog() {
     status,
     closeUpdateDialog,
     checkForUpdates,
+    setChannel,
     downloadUpdate,
     cancelDownload,
     installUpdate,
@@ -44,16 +55,25 @@ export function UpdateDialog() {
   const isInstalling = status.state === "installing";
   const isError = status.state === "error";
 
+  const displayCurrent = formatDisplayVersion(status.currentVersion);
+  const displayLatest = status.latestVersion
+    ? formatDisplayVersion(status.latestVersion)
+    : null;
+  const channelLabel =
+    status.channel === "dev" ? "Dev (UI-Rework)" : "Stable";
+
   const title = isChecking
     ? "Checking for Updates"
     : isUpToDate
       ? "You're Up to Date"
       : isAvailable
-        ? `Update Available`
+        ? status.isChannelSwitch
+          ? `Switch to ${channelLabel}`
+          : "Update Available"
         : isDownloading
-          ? `Downloading Update`
+          ? "Downloading Update"
           : isDownloaded
-            ? `Ready to Install`
+            ? "Ready to Install"
             : isInstalling
               ? "Installing Update"
               : isError
@@ -61,13 +81,13 @@ export function UpdateDialog() {
                 : "Software Update";
 
   const subtitle =
-    isAvailable && status.latestVersion
-      ? `BillFlow v${status.latestVersion} is ready to download (currently v${status.currentVersion}).`
-      : isDownloading && status.latestVersion
-        ? `Downloading BillFlow v${status.latestVersion} from GitHub Releases.`
-        : isDownloaded && status.latestVersion
-          ? `BillFlow v${status.latestVersion} has been verified and is ready to install.`
-          : `Installed version: BillFlow v${status.currentVersion}`;
+    isAvailable && displayLatest
+      ? `BillFlow v${displayLatest} is ready to download (currently v${displayCurrent}).`
+      : isDownloading && displayLatest
+        ? `Downloading BillFlow v${displayLatest} from GitHub Releases.`
+        : isDownloaded && displayLatest
+          ? `BillFlow v${displayLatest} has been verified and is ready to install.`
+          : `Installed version: BillFlow v${displayCurrent}`;
 
   const iconToneClass =
     isUpToDate || isDownloaded
@@ -106,12 +126,50 @@ export function UpdateDialog() {
           </div>
 
           <div className="app-dialog-body space-y-4">
+            <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-content-neutral-900">
+                  Update channel
+                </p>
+                <p className="text-[11.5px] text-content-neutral-500">
+                  {status.channel === "dev"
+                    ? "Preview UI-Rework builds from GitHub pre-releases."
+                    : "Verified production releases from main."}
+                </p>
+              </div>
+              <div
+                className={
+                  isDownloading || isInstalling
+                    ? "pointer-events-none opacity-60"
+                    : undefined
+                }
+              >
+                <SegmentedControl<AppUpdateChannel>
+                  label="Update channel"
+                  value={status.channel}
+                  options={UPDATE_CHANNEL_OPTIONS}
+                  onChange={(nextChannel) => {
+                    if (
+                      nextChannel === status.channel ||
+                      isDownloading ||
+                      isInstalling
+                    ) {
+                      return;
+                    }
+                    void setChannel(nextChannel, true);
+                  }}
+                />
+              </div>
+            </div>
+
             {/* Checking state */}
             {isChecking && (
               <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 px-4 py-4 text-[13px] text-content-neutral-600 flex items-center gap-3">
                 <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" />
                 <span>
-                  Contacting GitHub Releases for the latest BillFlow build…
+                  {status.channel === "dev"
+                    ? "Contacting GitHub Releases for the latest UI-Rework Dev build…"
+                    : "Contacting GitHub Releases for the latest BillFlow build…"}
                 </span>
               </div>
             )}
@@ -120,13 +178,13 @@ export function UpdateDialog() {
             {isUpToDate && (
               <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 p-4 space-y-3">
                 <p className="text-[13px] text-content-neutral-700 leading-relaxed">
-                  Your application is up to date. You&apos;re running the latest
-                  release of BillFlow.
+                  {status.message ||
+                    "Your application is up to date. You're running the latest release of BillFlow."}
                 </p>
                 <div className="pt-2.5 border-t border-line-neutral-200/70 flex items-center justify-between gap-3 text-xs text-content-neutral-500">
-                  <span>Current version</span>
+                  <span>Current version ({channelLabel})</span>
                   <span className="font-mono font-medium text-content-neutral-800 tabular-nums">
-                    v{status.currentVersion}
+                    v{displayCurrent}
                   </span>
                 </div>
               </div>
@@ -136,9 +194,16 @@ export function UpdateDialog() {
             {isAvailable && (
               <div className="space-y-3.5">
                 <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-content-neutral-900 tabular-nums">
-                    v{status.currentVersion} → v{status.latestVersion}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-content-neutral-900 tabular-nums">
+                      v{displayCurrent} → v{displayLatest}
+                    </span>
+                    {status.isChannelSwitch && (
+                      <span className="rounded-full bg-accent/12 text-accent px-2 py-0.5 text-[11px] font-medium">
+                        {channelLabel}
+                      </span>
+                    )}
+                  </div>
                   {status.asset && status.asset.sizeBytes > 0 && (
                     <span className="text-content-neutral-500 tabular-nums">
                       {status.asset.name} · {formatSize(status.asset.sizeBytes)}
@@ -197,7 +262,7 @@ export function UpdateDialog() {
               <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-4 space-y-1.5 text-[13px] text-content-neutral-800 leading-relaxed">
                 <p className="font-medium text-content-neutral-950">
                   {status.message ||
-                    `BillFlow v${status.latestVersion} is ready to install.`}
+                    `BillFlow v${displayLatest ?? displayCurrent} is ready to install.`}
                 </p>
                 <p className="text-xs text-content-neutral-600">
                   {isMac

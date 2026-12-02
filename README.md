@@ -3,11 +3,17 @@
   <h1>BillFlow</h1>
   <p>Local-first desktop workspace for client billing, task execution, subcontractor payouts, and profit tracking.</p>
   <p>
-    <a href="package.json"><img src="https://img.shields.io/badge/Version-0.3.1-111827.svg" alt="Version 0.3.1" /></a>
+    <a href="package.json"><img src="https://img.shields.io/badge/Version-0.4.0-111827.svg" alt="Version 0.4.0" /></a>
     <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-44.11-47848F.svg" alt="Electron 44.11" /></a>
     <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16.4-000000.svg" alt="Next.js 16.4" /></a>
     <a href="https://www.sqlite.org/"><img src="https://img.shields.io/badge/SQLite-WAL-003B57.svg" alt="SQLite WAL" /></a>
     <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5-3178C6.svg" alt="TypeScript 5" /></a>
+  </p>
+  <p>
+    <strong>Release Channels:</strong>
+    <strong>Stable (<code>main</code>)</strong> ·
+    <a href="https://github.com/Akatsuki-61/BillFlow/tree/UI-Rework"><strong>Dev Preview — Liquid Glass UI Rework (<code>UI-Rework</code>)</strong></a> ·
+    <a href="https://github.com/Akatsuki-61/BillFlow/releases"><strong>GitHub Releases</strong></a>
   </p>
 </div>
 
@@ -76,14 +82,14 @@ Log business expenses with custom merchant icons, linked invoices, recurring fla
 
 Start with one profile through guided first-run setup and choose whether to enable desktop notifications and grant Apple Calendar access. Each workspace selects its calendars and whether to copy event notes and locations. Create up to 5 isolated local workspaces, switch seamlessly between **Light Mode** and **Dark Mode** with customizable **Profile Accent Presets** and selectable **Inter** or **Elegant Sans** typography, and protect each profile with an optional PIN or password that locks it inside BillFlow. Workspace files are readable by someone who can access them under the same computer account.
 
-Export or restore standard JSON or password-protected AES-256-GCM **encrypted rolling backups** (`.bfbackup`), including tasks, schedules, and managed receipts, with startup SQLite integrity verification (`PRAGMA quick_check`). **Settings → Backup & data** supports clearing the active profile's records or clearing the full application and returning to first-run setup. Check for new GitHub Releases directly from the version button in the bottom-left of **Settings** or from the macOS menu bar (**BillFlow → Check for Updates...**), with built-in release notes, download progress, and installer launch.
+Export or restore standard JSON or password-protected AES-256-GCM **encrypted rolling backups** (`.bfbackup`), including tasks, schedules, and managed receipts, with startup SQLite integrity verification (`PRAGMA quick_check`). **Settings → Backup & data** supports clearing the active profile's records or clearing the full application and returning to first-run setup. Check for new GitHub Releases directly from the version button in the bottom-left of **Settings** or from the macOS menu bar (**BillFlow → Check for Updates...**), switch between **Stable** (`main`) and **Dev (`UI-Rework`)** release channels, and view release notes, download progress, and installer launch controls in one dialog. Configure desktop and in-app **Notification Preferences** under **Settings → Appearance**, mark individual alerts or the full inbox as read, and rely on the themed **Exit Confirmation** dialog when closing an active workspace.
 
 ## System architecture
 
 | Layer | Stack | Role |
 | :--- | :--- | :--- |
-| Desktop shell | Electron 44 | Context-isolated `window.billflow` preload bridge, persistent window bounds, themed exit confirmation, Tray/Dock quick actions, native drag-and-drop, in-app GitHub Releases updater |
-| Interface | Next.js 16 (App Router), React 19 | Static bundle (`output: 'export'`) loaded from loopback static protocol in packaged builds |
+| Desktop shell | Electron 44 | Context-isolated `window.billflow` preload bridge, persistent window bounds, themed exit confirmation, Tray/Dock quick actions, native drag-and-drop, in-app GitHub Releases updater with Stable/Dev channels |
+| Interface | Next.js 16 (App Router), React 19 | Static bundle (`output: 'export'`) loaded from loopback static protocol in packaged builds, custom Hairline Icons suite |
 | Styling and motion | Tailwind CSS v4, Motion | Light/Dark surface tokens, Profile Accent presets, unified 3D keycap controls, vertical notification toast stack, Inter & Elegant Sans typography, reduced-motion support |
 | Database and validation | SQLite (`better-sqlite3`), Drizzle ORM, Zod | WAL journal mode, foreign-key cascades, versioned schema migrations, schema-checked IPC payloads |
 | Documents and analytics | `pdf-lib`, Electron `printToPDF`, Apache ECharts 6 | Local PDF invoices and contractor vouchers, multi-currency financial and turnaround charts |
@@ -172,7 +178,7 @@ different certificate, need to install the new release manually from GitHub.
 | Windows packaged app | `%APPDATA%\BillFlow\billflow.db` |
 | Development (`npm run dev:electron`) | `./.billflow-dev/billflow.db` |
 
-Additional local files stay in the same `userData` directory: SHA-256 receipt attachments under `attachments/`, isolated secondary workspaces under `profiles/<profile-id>/`, theme state in `appearance.json`, local AI tier preference in `ai-config.json`, optional Enhanced Offline AI Pack weights under `models/` (shared across profiles and excluded from profile backups), and automatic `billflow.db.before-upgrade-*.bak` recovery copies created ahead of pending Drizzle migrations. Generated PDFs export to the folder configured in Settings (defaulting to Downloads).
+Additional local files stay in the same `userData` directory: SHA-256 receipt attachments under `attachments/`, isolated secondary workspaces under `profiles/<profile-id>/`, theme state in `appearance.json`, update channel selection in `update-channel.json`, local AI tier preference in `ai-config.json`, optional Enhanced Offline AI Pack weights under `models/` (shared across profiles and excluded from profile backups), and automatic `billflow.db.before-upgrade-*.bak` recovery copies created ahead of pending Drizzle migrations. Generated PDFs export to the folder configured in Settings (defaulting to Downloads).
 
 ## Project background and credits
 
