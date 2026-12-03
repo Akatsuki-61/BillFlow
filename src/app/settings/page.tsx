@@ -2121,7 +2121,7 @@ function SettingsContent() {
               </div>
               <div className="app-dialog-body space-y-3">
                 <label htmlFor="reset-confirmation" className="block text-xs font-medium">
-                  Type <strong className="font-mono">{RESET_CONFIRMATION[resetScope]}</strong> to confirm.
+                  Type <strong className="font-mono text-rose-600 dark:text-rose-400">{RESET_CONFIRMATION[resetScope]}</strong> to confirm.
                 </label>
                 <input
                   id="reset-confirmation"
