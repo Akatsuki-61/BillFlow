@@ -558,7 +558,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search quote code or client..."
-            className="ui-field w-full pl-9 pr-3 text-xs"
+            className="ui-field ui-search-input w-full pl-9 pr-3 text-xs"
           />
         </div>
       </div>
