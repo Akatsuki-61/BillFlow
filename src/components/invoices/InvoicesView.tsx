@@ -1,4 +1,5 @@
 "use client";
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
 import { workspaceDraft } from "@/lib/workspace-drafts";
 import {
@@ -609,7 +610,7 @@ export default function InvoicesView() {
     importedFromQueryRef.current = importTaskIdsParam;
 
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? 14));
+    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     const defaultDueStr = localDateKey(due);
 
     // Pre-populate client from first task with a clientId or clientName
@@ -850,7 +851,7 @@ export default function InvoicesView() {
     setNewStatus("UNPAID");
     setNewCurrency(settings?.defaultCurrency || activeCurrency || "USD");
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? 14));
+    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     setNewDueDate(localDateKey(due));
     setNewLineItems([{ id: "1", description: "", quantity: 1, unitPrice: "" }]);
     setLinkedTaskIds([]);
@@ -932,7 +933,7 @@ export default function InvoicesView() {
       : undefined;
 
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? 14));
+    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     const fallbackDueDate = localDateKey(due);
 
     const mappedItems: LineItemDraft[] =
@@ -1028,7 +1029,7 @@ export default function InvoicesView() {
     const draft = buildDuplicateInvoiceDraft(
       inv,
       clients,
-      settings?.defaultDueDays ?? 14,
+      settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS,
     );
     setClientMode(draft.clientMode);
     setNewClientId(draft.clientId);
@@ -3613,13 +3614,13 @@ export default function InvoicesView() {
                 {/* Notes */}
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
-                    Job Notes & Payment Instructions
+                    Internal Notes
                   </label>
                   <textarea
                     rows={2}
                     value={newNotes}
                     onChange={(e) => setNewNotes(e.target.value)}
-                    placeholder="e.g. Please transfer the 50% advance to start website development."
+                    placeholder="e.g. Estimate assumptions or project reminders"
                     className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
                   />
                 </div>
@@ -3641,19 +3642,24 @@ export default function InvoicesView() {
                     const targetClient = clients.find(
                       (c) => c.id === newClientId,
                     );
+                    const issueDate = new Date();
+                    const defaultDueDate = new Date(issueDate);
+                    defaultDueDate.setDate(
+                      defaultDueDate.getDate() +
+                        (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
+                    );
                     const draftPreview: InvoiceWithClient = {
                       id: "draft-preview",
                       code: newCode || "INV-DRAFT",
                       clientName:
                         targetClient?.name || clientName || "Client Name",
                       clientEmail: targetClient?.email || clientEmail || "",
+                      clientContactPerson: targetClient?.contactPerson || clientContact,
                       clientId: newClientId || null,
                       currency: newCurrency,
                       status: newStatus,
-                      issueDate: new Date().toISOString(),
-                      dueDate:
-                        newDueDate ||
-                        new Date(Date.now() + 14 * 86400000).toISOString(),
+                      issueDate: localDateKey(issueDate),
+                      dueDate: newDueDate || localDateKey(defaultDueDate),
                       amountCents: Math.round(calculatedTotal * 100),
                       advanceCents: requireAdvance
                         ? Math.round(advanceAmountDue * 100)
@@ -4567,13 +4573,13 @@ export default function InvoicesView() {
                   {/* Job Notes */}
                   <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                      Payment Instructions & Job Notes
+                      Internal Notes
                     </label>
                     <textarea
                       rows={2}
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="Bank account details, delivery scope, or client payment terms..."
+                      placeholder="e.g. Estimate assumptions or project reminders"
                       className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
                     />
                   </div>

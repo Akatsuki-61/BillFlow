@@ -9,6 +9,7 @@ export function NoirCrimsonTemplate({
   client,
   settings,
   delivery,
+  publicTerms,
   businessName,
   professionalTitle,
   documentKind,
@@ -17,6 +18,7 @@ export function NoirCrimsonTemplate({
   formatDate,
 }: InvoiceTemplateProps) {
   const labels = getTemplateDocumentLabels(documentKind);
+  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
   const subtotalCents =
     invoice.items && invoice.items.length > 0
       ? invoice.items.reduce(
@@ -127,6 +129,7 @@ export function NoirCrimsonTemplate({
             </span>
           </div>
           <div className="text-[11px] text-zinc-400 mt-1 space-y-0.5 leading-tight">
+            {contactPerson && <div>{contactPerson}</div>}
             {client?.phone && <div>{client.phone}</div>}
             <div>
               {client?.email || invoice.clientEmail || "client@domain.com"}
@@ -376,8 +379,8 @@ export function NoirCrimsonTemplate({
               Terms &amp; Condition.
             </div>
             <p className="text-[10px] text-zinc-400 leading-relaxed max-w-xl mx-auto">
-              {invoice.notes ||
-                "Payment is due within agreed milestone terms. Late payments may be subject to a 5% monthly fee. All intellectual property and source code rights transfer to the client upon receipt of final settlement. Thank you for your partnership."}
+              {publicTerms ||
+                "Payment is due within agreed terms. Thank you for your partnership."}
             </p>
           </div>
         </div>

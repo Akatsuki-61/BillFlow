@@ -36,6 +36,7 @@ describe("member branch database upgrades", () => {
     const databasePath = path.join(directory, "billflow.db");
     const legacy = new Database(databasePath);
     migrate(drizzle(legacy), { migrationsFolder: legacyFolder });
+    legacy.exec("INSERT INTO settings DEFAULT VALUES");
     legacy.prepare("INSERT INTO clients (id, name, contact_person, email) VALUES (?, ?, ?, ?)").run("client", "Website client", "Client", "client@example.com");
     if (branch === "Binuka") {
       legacy.exec("INSERT INTO calendar_events (id, title, start_date, client_id) VALUES ('event', 'Website review', '2026-11-10', 'client')");
@@ -51,6 +52,9 @@ describe("member branch database upgrades", () => {
       expect(sqlite.prepare("SELECT COUNT(*) AS n FROM user_profiles").get()).toEqual({ n: branch === "Nipun" ? 1 : 0 });
       expect(sqlite.prepare("SELECT COUNT(*) AS n FROM calendar_events").get()).toEqual({ n: branch === "Binuka" ? 1 : 0 });
       expect(sqlite.pragma("foreign_key_check")).toEqual([]);
+      expect(sqlite.prepare("SELECT default_due_days FROM settings WHERE id='default'").get()).toEqual({ default_due_days: 14 });
+      const dueDaysColumn = sqlite.pragma("table_info(settings)") as { name: string; dflt_value: string }[];
+      expect(dueDaysColumn.find((column) => column.name === "default_due_days")?.dflt_value).toBe("7");
       closeDatabaseForTesting();
     }
   });

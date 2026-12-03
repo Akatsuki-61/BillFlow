@@ -127,6 +127,13 @@
       "when": 1791259000000,
       "tag": "0017_guided_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1791260000000,
+      "tag": "0018_default_invoice_due_days",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,14 @@ export async function generateInvoicePdfBufferFallback(
 
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const supportedCharacters = new Set(fontRegular.getCharacterSet());
+  const fontText = (text: string, maxLength: number) =>
+    Array.from(text)
+      .slice(0, maxLength)
+      .map((character) =>
+        supportedCharacters.has(character.codePointAt(0)!) ? character : "?",
+      )
+      .join("");
 
   // 1. TOP-LEFT GEOMETRIC ARTWORK (Continuous diagonal ribbons with horizontal charcoal banner)
   page.drawSvgPath("M 140 0 L 215 0 L 146 118 L 71 118 Z", {
@@ -310,6 +318,16 @@ export async function generateInvoicePdfBufferFallback(
     color: cTextPrimary,
   });
   c1Y -= 12;
+  if (data.client.contactPerson) {
+    page.drawText(fontText(data.client.contactPerson, 35), {
+      x: col1X,
+      y: c1Y,
+      size: 8,
+      font: fontRegular,
+      color: cTextMuted,
+    });
+    c1Y -= 11;
+  }
   if (data.client.email) {
     page.drawText(data.client.email.slice(0, 35), {
       x: col1X,
@@ -330,7 +348,7 @@ export async function generateInvoicePdfBufferFallback(
     });
     c1Y -= 11;
   }
-  const delivery = data.deliveryUrl || data.client.driveUrl;
+  const delivery = data.documentKind === "quote" && data.proposalDeliveryUrl;
   if (delivery) {
     page.drawText("Delivery Endpoint:", {
       x: col1X,
@@ -466,9 +484,9 @@ export async function generateInvoicePdfBufferFallback(
   });
 
   const termsText =
-    data.notes ||
+    data.publicTerms ||
     "Payment is due within agreed terms. Delivery milestones proceed upon confirmation of the required advance.";
-  page.drawText(termsText.slice(0, 95), {
+  page.drawText(fontText(termsText, 95), {
     x: margin,
     y: footerY + 8,
     size: 7.5,

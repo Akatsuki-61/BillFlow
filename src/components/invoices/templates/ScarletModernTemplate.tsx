@@ -9,6 +9,7 @@ export function ScarletModernTemplate({
   client,
   settings,
   delivery,
+  publicTerms,
   businessName,
   professionalTitle,
   documentKind,
@@ -17,6 +18,7 @@ export function ScarletModernTemplate({
   formatDate,
 }: InvoiceTemplateProps) {
   const labels = getTemplateDocumentLabels(documentKind);
+  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
   const subtotalCents =
     invoice.items && invoice.items.length > 0
       ? invoice.items.reduce(
@@ -132,10 +134,10 @@ export function ScarletModernTemplate({
             <h2 className="text-lg font-black text-slate-900 tracking-tight">
               {invoice.clientName}
             </h2>
-            {client?.contactPerson && (
+            {contactPerson && (
               <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                {client.contactPerson}
-                {client.contactRole ? `, ${client.contactRole}` : ""}
+                {contactPerson}
+                {client?.contactRole ? `, ${client.contactRole}` : ""}
               </p>
             )}
             {client?.phone && (
@@ -305,7 +307,7 @@ export function ScarletModernTemplate({
               Terms &amp; Conditions:
             </div>
             <p className="text-[10px] text-slate-600 leading-relaxed font-medium">
-              {invoice.notes ||
+              {publicTerms ||
                 "Payment is due within agreed terms. All deliverable milestones, intellectual property, and documentation transfer upon final settlement."}
             </p>
           </div>

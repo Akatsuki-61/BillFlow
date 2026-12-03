@@ -298,10 +298,15 @@ export async function buildInvoicePdfPayloadAndBuffer(
       advanceCents: value.advanceCents,
       amountCents: value.amountCents,
       paidCents: 0,
-      deliveryUrl: value.deliveryUrl || profile.defaultDeliveryUrl,
       paymentUrl: value.paymentUrl,
-      notes: value.notes,
-      client: { name: client.name, email: client.email },
+      publicTerms: profile.defaultNotes,
+      client: {
+        name: client.name,
+        contactPerson: client.contactPerson || undefined,
+        billingAddress: client.billingAddress,
+        email: client.email,
+        phone: client.phone || undefined,
+      },
       business: profile,
     };
     return {
@@ -310,10 +315,13 @@ export async function buildInvoicePdfPayloadAndBuffer(
     };
   }
   if (invoiceId === "sample-preview") {
+    const issueDate = new Date();
+    const dueDate = new Date(issueDate);
+    dueDate.setDate(dueDate.getDate() + profile.defaultDueDays);
     const payload = {
       code: "INV-2026-001",
-      issueDate: localDateKey(new Date()),
-      dueDate: localDateKey(new Date(Date.now() + 14 * 86400000)),
+      issueDate: localDateKey(issueDate),
+      dueDate: localDateKey(dueDate),
       currency: profile.defaultCurrency || "USD",
       status: "ADVANCE_PAID",
       template,
@@ -334,10 +342,12 @@ export async function buildInvoicePdfPayloadAndBuffer(
       paidCents: 4500000,
       discountCents: 1000000,
       taxCents: 0,
-      deliveryUrl: "https://github.com/acme-cloud/web-platform",
-      notes:
-        "Milestone 1 begins upon advance receipt. Full code and deployment upon final settlement.",
-      client: { name: "Acme Cloud Corp", email: "billing@acmecloud.com" },
+      publicTerms: profile.defaultNotes,
+      client: {
+        name: "Acme Cloud Corp",
+        contactPerson: "Sarah Jenkins",
+        email: "billing@acmecloud.com",
+      },
       business: {
         businessName: profile.businessName,
         professionalTitle: profile.professionalTitle,
@@ -369,11 +379,12 @@ export async function buildInvoicePdfPayloadAndBuffer(
     email?: string;
     contactPerson?: string;
     phone?: string;
-    driveUrl?: string | null;
   } = {
     name: client?.name || "Client",
+    contactPerson: client?.contactPerson,
     billingAddress: client?.billingAddress,
     email: client?.email,
+    phone: client?.phone || undefined,
   };
   if (invoice.clientSnapshot) {
     try {
@@ -434,10 +445,18 @@ export async function buildInvoicePdfPayloadAndBuffer(
     advanceCents: invoice.advanceCents,
     amountCents: invoice.amountCents,
     paidCents: invoice.paidCents,
-    deliveryUrl: invoice.deliveryUrl,
     paymentUrl: invoice.paymentUrl,
-    notes: invoice.notes,
-    client: clientSnapshot,
+    publicTerms:
+      businessSnapshot.defaultNotes === undefined
+        ? profile.defaultNotes
+        : businessSnapshot.defaultNotes,
+    client: {
+      name: clientSnapshot.name,
+      contactPerson: clientSnapshot.contactPerson,
+      billingAddress: clientSnapshot.billingAddress,
+      email: clientSnapshot.email,
+      phone: clientSnapshot.phone,
+    },
     business: businessSnapshot,
   });
 
@@ -885,7 +904,7 @@ export function createInvoiceInTx(
       value.newClient?.driveUrl ||
       profile.defaultDeliveryUrl ||
       null;
-    const notes = value.notes || profile.defaultNotes || null;
+    const notes = value.notes || null;
 
     tx.insert(invoices)
       .values({

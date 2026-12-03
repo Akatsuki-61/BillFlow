@@ -1,5 +1,6 @@
 import path from "path";
 import { z } from "zod";
+import { clientEmailSchema } from "../src/lib/client-email";
 import { deliveryLink, minorAmount, recordId } from "./workflow-validation";
 const invoiceDate = z
   .string()
@@ -77,12 +78,7 @@ export const newClientSchema = z.object({
   category: z.string().trim().min(1).max(40).default("Enterprise"),
   contactPerson: z.string().trim().max(120).optional().default(""),
   contactRole: z.string().trim().max(80).optional(),
-  email: z
-    .string()
-    .trim()
-    .min(1, "Email cannot be blank or whitespace only")
-    .refine((val) => val.includes("@"), "Email must contain an '@' sign")
-    .pipe(z.string().email("Please provide a valid email address")),
+  email: clientEmailSchema,
   phone: z.string().trim().max(40).optional(),
   currency: z.enum(["USD", "LKR", "EUR", "GBP", "CAD"]).default("USD"),
   driveUrl: driveUrlSchema.optional().or(z.literal("")),
@@ -99,13 +95,7 @@ export const clientPatchSchema = z.object({
   category: z.string().trim().min(1).max(40).optional(),
   contactPerson: z.string().trim().max(120).optional(),
   contactRole: z.string().trim().max(80).nullable().optional(),
-  email: z
-    .string()
-    .trim()
-    .min(1, "Email cannot be blank or whitespace only")
-    .refine((val) => val.includes("@"), "Email must contain an '@' sign")
-    .pipe(z.string().email("Please provide a valid email address"))
-    .optional(),
+  email: clientEmailSchema.optional(),
   phone: z.string().trim().max(40).nullable().optional(),
   currency: z.enum(["USD", "LKR", "EUR", "GBP", "CAD"]).optional(),
   driveUrl: driveUrlSchema.nullable().optional().or(z.literal("")),

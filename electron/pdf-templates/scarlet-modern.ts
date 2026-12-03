@@ -487,7 +487,7 @@ export function buildInvoiceHtmlScarletModern(data: InvoicePdfPayload): string {
         ${data.client.contactPerson ? `<div class="client-detail">${escapeHtml(data.client.contactPerson)}</div>` : ""}
         ${data.client.phone ? `<div class="client-detail">Phone: ${escapeHtml(data.client.phone)}</div>` : ""}
         ${data.client.email ? `<div class="client-detail">${escapeHtml(data.client.email)}</div>` : ""}
-        ${data.deliveryUrl ? `<div class="delivery-link">Delivery: ${escapeHtml(data.deliveryUrl)}</div>` : ""}
+        ${data.documentKind === "quote" && data.proposalDeliveryUrl ? `<div class="delivery-link">Delivery: ${escapeHtml(data.proposalDeliveryUrl)}</div>` : ""}
       </div>
     </div>
 
@@ -554,7 +554,7 @@ export function buildInvoiceHtmlScarletModern(data: InvoicePdfPayload): string {
     <div class="terms-and-signature">
       <div style="max-width: 600px;">
         <div class="terms-heading">Terms &amp; Conditions:</div>
-        <div class="terms-text">${escapeHtml(data.notes || "Payment is due within agreed terms. All deliverable milestones, intellectual property, and documentation transfer upon final settlement.")}</div>
+        <div class="terms-text">${escapeHtml(data.publicTerms || "Payment is due within agreed terms. All deliverable milestones, intellectual property, and documentation transfer upon final settlement.")}</div>
       </div>
     </div>
   </div>

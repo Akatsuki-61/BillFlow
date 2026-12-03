@@ -1,19 +1,25 @@
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
+import { localDateKey } from "@/lib/visual-metrics";
 import type { Currency, InvoiceWithClient } from "@/types/billing";
 import type { AppSettings } from "@/types/settings";
 
 export function buildSampleInvoice(
   settings?: AppSettings | null,
 ): InvoiceWithClient {
+  const today = new Date();
+  const dueDate = new Date(today);
+  dueDate.setDate(dueDate.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
   return {
     id: "sample-preview",
     code: "INV-2026-001",
     clientName: "Acme Cloud Corp",
+    clientContactPerson: "Sarah Jenkins",
     clientEmail: "billing@acmecloud.com",
     clientId: null,
     currency: (settings?.defaultCurrency as Currency) || "USD",
     status: "ADVANCE_PAID",
-    issueDate: new Date().toISOString(),
-    dueDate: new Date(Date.now() + 14 * 86400000).toISOString(),
+    issueDate: localDateKey(today),
+    dueDate: localDateKey(dueDate),
     amountCents: 9000000,
     advanceCents: 4500000,
     paidCents: 4500000,

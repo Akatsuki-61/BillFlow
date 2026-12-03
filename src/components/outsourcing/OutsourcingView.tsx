@@ -1,5 +1,6 @@
 "use client";
 import { workspaceDraft } from "@/lib/workspace-drafts";
+import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 import {
   useReportingData,
   ReportingGuard,
@@ -561,28 +562,28 @@ export default function OutsourcingView() {
   };
 
   // Submit handler for adding a new client
-  const handleAddClient = async (e: React.FormEvent) => {
+  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const form = e.currentTarget;
     setClientFormErrors({});
     const errors: Record<string, string> = {};
 
     if (!clientName.trim()) {
       errors.name = "Client name cannot be blank or contain only spaces";
     }
-    if (!clientEmail.trim()) {
-      errors.email = "Email cannot be blank or contain only spaces";
-    } else if (!clientEmail.includes("@")) {
-      errors.email =
-        "Email must contain an '@' sign (e.g. alex@fintechlabs.com)";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail.trim())) {
-      errors.email = "Please enter a valid email address with a domain";
-    }
+    const emailError = validateClientEmail(clientEmail);
+    if (emailError) errors.email = emailError;
 
     if (Object.keys(errors).length > 0) {
       setClientFormErrors(errors);
-      showToast("Please fix the validation errors before saving.", "error");
+      requestAnimationFrame(() =>
+        form
+          .querySelector<HTMLInputElement>(errors.name ? '[name="name"]' : '[name="email"]')
+          ?.focus(),
+      );
       return;
     }
+    if (!form.reportValidity()) return;
 
     setIsSubmittingClient(true);
     try {
@@ -606,7 +607,15 @@ export default function OutsourcingView() {
       setIsClientModalOpen(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save client";
-      showToast(msg, "error");
+      const emailError = getClientEmailError(msg);
+      if (emailError) {
+        setClientFormErrors({ email: emailError });
+        requestAnimationFrame(() =>
+          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
+        );
+      } else {
+        showToast(msg, "error");
+      }
     } finally {
       setIsSubmittingClient(false);
     }
@@ -2516,41 +2525,72 @@ export default function OutsourcingView() {
                 <h3 className="outsourcing-modal-title">Add Client Profile</h3>
               </div>
             </div>
-            <form onSubmit={handleAddClient} className="app-dialog-form">
+            <form
+              onSubmit={handleAddClient}
+              noValidate
+              className="app-dialog-form"
+            >
               <div className="app-dialog-body">
                 <div>
-                  <label className="block text-[12px] font-semibold text-text-secondary mb-1">
+                  <label
+                    htmlFor="outsourcing-client-name"
+                    className="block text-[12px] font-semibold text-text-secondary mb-1"
+                  >
                     Client Organization Name{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
                   <input
                     type="text"
+                    id="outsourcing-client-name"
+                    name="name"
+                    required
+                    aria-invalid={Boolean(clientFormErrors.name)}
+                    aria-describedby={clientFormErrors.name ? "outsourcing-client-name-error" : undefined}
                     placeholder="e.g. Apex Global Solutions"
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                     className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus"
                   />
                   {clientFormErrors.name && (
-                    <p className="text-content-rose-600 text-[11px] mt-1">
+                    <p
+                      id="outsourcing-client-name-error"
+                      className="text-content-rose-600 text-[11px] mt-1"
+                    >
                       {clientFormErrors.name}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-semibold text-text-secondary mb-1">
+                  <label
+                    htmlFor="outsourcing-client-email"
+                    className="block text-[12px] font-semibold text-text-secondary mb-1"
+                  >
                     Email Address{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
                   <input
-                    type="text"
+                    type="email"
+                    id="outsourcing-client-email"
+                    name="email"
+                    required
+                    aria-invalid={Boolean(clientFormErrors.email)}
+                    aria-describedby={clientFormErrors.email ? "outsourcing-client-email-error" : undefined}
                     placeholder="alex@fintechlabs.com"
                     value={clientEmail}
-                    onChange={(e) => setClientEmail(e.target.value)}
-                    className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus"
+                    onChange={(e) => {
+                      const email = e.target.value;
+                      setClientEmail(email);
+                      if (clientFormErrors.email && !validateClientEmail(email))
+                        setClientFormErrors((previous) => ({ ...previous, email: "" }));
+                    }}
+                    className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
                   />
                   {clientFormErrors.email && (
-                    <p className="text-content-rose-600 text-[11px] mt-1">
+                    <p
+                      id="outsourcing-client-email-error"
+                      className="text-content-rose-600 text-[11px] mt-1"
+                    >
                       {clientFormErrors.email}
                     </p>
                   )}

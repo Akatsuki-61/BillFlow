@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import React, { useMemo, useState } from "react";
 import {
   CalendarClock,
@@ -93,7 +94,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     settings?.defaultCurrency || "USD",
   );
   const [formDueDays, setFormDueDays] = useState(
-    String(settings?.defaultDueDays ?? 14),
+    String(settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
   );
   const [formAutoStatus, setFormAutoStatus] =
     useState<RecurringAutoStatus>("DRAFT");
@@ -138,7 +139,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     setFormCurrency(
       activeClients[0]?.currency || settings?.defaultCurrency || "USD",
     );
-    setFormDueDays(String(settings?.defaultDueDays ?? 14));
+    setFormDueDays(String(settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     setFormAutoStatus("DRAFT");
     setFormAutoExportPdf(true);
     setFormTemplate(settings?.defaultInvoiceTemplate || "geometric-teal");
@@ -247,6 +248,10 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     const parsedDay = monthlyType
       ? Math.max(1, Math.min(31, Number.parseInt(formDayOfMonth, 10) || 1))
       : null;
+    const parsedDueDays = Number.parseInt(formDueDays, 10);
+    const dueDays = Number.isNaN(parsedDueDays)
+      ? settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS
+      : Math.max(0, Math.min(365, parsedDueDays));
 
     setIsSaving(true);
     try {
@@ -261,7 +266,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
         taxCents,
         advanceCents,
         amountCents: totalCents,
-        dueDays: Math.max(0, Math.min(365, Number.parseInt(formDueDays, 10) || 14)),
+        dueDays,
         autoStatus: formAutoStatus,
         autoExportPdf: formAutoExportPdf,
         template: formTemplate,

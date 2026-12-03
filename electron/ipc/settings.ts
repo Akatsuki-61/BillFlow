@@ -1,3 +1,4 @@
+import { DEFAULT_INVOICE_DUE_DAYS } from "../../src/lib/invoice-terms";
 import { z } from "zod";
 import fs from "node:fs";
 import path from "node:path";
@@ -54,7 +55,7 @@ export function getOrCreateSettings(): AppSettings {
         defaultCurrency: "USD",
         invoicePrefix: "INV-",
         nextInvoiceSeq: 1,
-        defaultDueDays: 14,
+        defaultDueDays: DEFAULT_INVOICE_DUE_DAYS,
         defaultTaxRate: 0,
         defaultNotes:
           "Payment due within specified due date. Thank you for your business.",

@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAiCapture } from "@/context/AiCaptureContext";
@@ -451,7 +452,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const handleOpenConvertModal = (quote: QuoteWithClient) => {
     const today = localDateKey();
     const due = new Date(`${today}T00:00:00Z`);
-    due.setUTCDate(due.getUTCDate() + (settings?.defaultDueDays ?? 14));
+    due.setUTCDate(due.getUTCDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     setConvertTarget(quote);
     setConvertStatus("UNPAID");
     setConvertDueDate(due.toISOString().slice(0, 10));

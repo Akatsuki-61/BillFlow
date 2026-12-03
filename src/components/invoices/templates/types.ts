@@ -25,6 +25,7 @@ export interface InvoiceTemplateProps {
   clients: Client[];
   settings: AppSettings | null;
   delivery: ResolvedDeliveryLink;
+  publicTerms?: string | null;
   businessName: string;
   professionalTitle: string;
   documentKind?: DocumentKind;

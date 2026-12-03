@@ -193,6 +193,8 @@ export default function InvoiceDocumentSheet({
   const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
 
   const delivery = resolveDeliveryUrl(invoice, { clients });
+  const documentDelivery = documentKind === "quote" ? delivery : resolveDeliveryUrl({});
+  const publicTerms = documentKind === "quote" ? invoice.notes : settings?.defaultNotes;
   const client = clients.find((c) => c.id === invoice.clientId);
 
   // Close dropdowns when clicking outside
@@ -263,6 +265,7 @@ export default function InvoiceDocumentSheet({
                 : {
                     newClient: {
                       name: invoice.clientName,
+                      contactPerson: invoice.clientContactPerson || undefined,
                       email: invoice.clientEmail || "draft@billflow.local",
                       currency: invoice.currency,
                     },
@@ -631,7 +634,8 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={delivery}
+            delivery={documentDelivery}
+            publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
@@ -645,7 +649,8 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={delivery}
+            delivery={documentDelivery}
+            publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
@@ -659,7 +664,8 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={delivery}
+            delivery={documentDelivery}
+            publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
@@ -673,7 +679,8 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={delivery}
+            delivery={documentDelivery}
+            publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
@@ -687,7 +694,8 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={delivery}
+            delivery={documentDelivery}
+            publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}

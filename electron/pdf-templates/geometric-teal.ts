@@ -424,9 +424,10 @@ export function buildInvoiceHtmlGeometricTeal(data: InvoicePdfPayload): string {
         ${data.client.billingAddress ? `<div style="white-space:pre-line">${escapeHtml(data.client.billingAddress)}</div>` : ""}
         ${data.paymentUrl ? `<div><a href="${escapeHtml(data.paymentUrl)}">Pay online</a></div>` : ""}
         <div class="col-body">
+          ${data.client.contactPerson ? `<div>${escapeHtml(data.client.contactPerson)}</div>` : ""}
           ${data.client.email ? `<div>${escapeHtml(data.client.email)}</div>` : ""}
           ${data.client.phone ? `<div>${escapeHtml(data.client.phone)}</div>` : ""}
-          ${data.deliveryUrl ? `<div class="delivery-link">${escapeHtml(data.deliveryUrl)}</div>` : ""}
+          ${data.documentKind === "quote" && data.proposalDeliveryUrl ? `<div class="delivery-link">${escapeHtml(data.proposalDeliveryUrl)}</div>` : ""}
         </div>
       </div>
 
@@ -494,7 +495,7 @@ export function buildInvoiceHtmlGeometricTeal(data: InvoicePdfPayload): string {
     <div class="footer-row">
       <div class="terms-block">
         <div class="terms-heading">Terms &amp; Conditions</div>
-        <div class="terms-text">${escapeHtml(data.notes || "Payment is due within agreed terms. Development milestones proceed upon confirmation of the required advance.")}</div>
+        <div class="terms-text">${escapeHtml(data.publicTerms || "Payment is due within agreed terms. Development milestones proceed upon confirmation of the required advance.")}</div>
         <div class="thank-you">Thank you for your business!</div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 "use client";
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
 import { localDateKey } from "@/lib/visual-metrics";
 import { CurrencyRateSettings } from "@/context/ReportingContext";
@@ -159,7 +160,7 @@ function settingsDraft(settings: AppSettings | null): UpdateSettingsInput {
     defaultCurrency: settings?.defaultCurrency ?? "USD",
     invoicePrefix: settings?.invoicePrefix ?? "INV-",
     nextInvoiceSeq: settings?.nextInvoiceSeq ?? 1,
-    defaultDueDays: settings?.defaultDueDays ?? 14,
+    defaultDueDays: settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS,
     defaultTaxRate: settings?.defaultTaxRate ?? 0,
     defaultNotes: settings?.defaultNotes ?? "",
     defaultInvoiceTemplate: settings?.defaultInvoiceTemplate ?? "geometric-teal",
@@ -707,7 +708,7 @@ function SettingsContent() {
     const taxRate = formState.defaultTaxRate ?? 0;
     const taxCents = Math.round((subtotalCents * taxRate) / 100);
     const amountCents = subtotalCents + taxCents;
-    const dueDays = formState.defaultDueDays ?? 14;
+    const dueDays = formState.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS;
     const today = new Date();
     const due = new Date(today);
     due.setDate(due.getDate() + dueDays);
@@ -1531,7 +1532,7 @@ function SettingsContent() {
                         </label>
                         <select
                           id="settings-payment-due-within"
-                          value={String(formState.defaultDueDays ?? 14)}
+                          value={String(formState.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS)}
                           onChange={(e) =>
                             setFormState({
                               ...formState,

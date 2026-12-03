@@ -547,8 +547,8 @@ export function buildQuotePdfPayload(
       advanceCents: quote.advanceCents,
       amountCents: quote.amountCents,
       paidCents: 0,
-      deliveryUrl: quote.deliveryUrl,
-      notes: quote.notes,
+      proposalDeliveryUrl: quote.deliveryUrl,
+      publicTerms: quote.notes,
       client: {
         name: quote.clientName,
         email: quote.clientEmail ?? undefined,

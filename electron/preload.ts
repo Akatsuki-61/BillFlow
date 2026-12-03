@@ -107,7 +107,14 @@ async function invoke(channel: string, ...args: unknown[]) {
   )
     operationEpoch++;
   const epoch = operationEpoch;
-  const result = await ipcRenderer.invoke(channel, ...args);
+  const result = await ipcRenderer
+    .invoke(channel, ...args)
+    .catch((error: unknown) => {
+      const message = (error instanceof Error ? error.message : String(error))
+        .replace(/^Error invoking remote method '[^']+':\s*/, "")
+        .replace(/^(?:(?:AppError|Error):\s*)+/, "");
+      throw new Error(message);
+    });
   if (
     !channel.startsWith("profiles:") &&
     channel !== "theme:set" &&

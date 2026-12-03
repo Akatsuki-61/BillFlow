@@ -9,6 +9,7 @@ export function GeometricTealTemplate({
   client,
   settings,
   delivery,
+  publicTerms,
   businessName,
   professionalTitle,
   documentKind,
@@ -17,6 +18,7 @@ export function GeometricTealTemplate({
   formatDate,
 }: InvoiceTemplateProps) {
   const labels = getTemplateDocumentLabels(documentKind);
+  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
   const subtotalCents =
     invoice.items && invoice.items.length > 0
       ? invoice.items.reduce(
@@ -209,8 +211,8 @@ export function GeometricTealTemplate({
                 <p className="font-bold text-sm text-[#1f262e]">
                   {invoice.clientName}
                 </p>
-                {client?.contactPerson && (
-                  <p className="text-[#718096]">Attn: {client.contactPerson}</p>
+                {contactPerson && (
+                  <p className="text-[#718096]">Attn: {contactPerson}</p>
                 )}
                 {client?.phone && (
                   <p className="text-[#718096]">{client.phone}</p>
@@ -318,7 +320,7 @@ export function GeometricTealTemplate({
               Terms & Conditions
             </h4>
             <p className="text-[11px] text-[#718096] leading-relaxed font-medium">
-              {invoice.notes ||
+              {publicTerms ||
                 "Payment is due within agreed terms. Development milestones proceed upon receipt of the advance."}
             </p>
             <div className="w-64 border-b border-[#E2E8F0] my-2" />

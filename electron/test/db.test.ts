@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { initDatabase, closeDatabaseForTesting, getDb } from "../db";
 import { clients, invoices, vendors } from "../db/schema";
 import { listClientsWithStats } from "../ipc/clients";
-import { getNextInvoiceCode } from "../ipc/invoices";
+import { createInvoice, getNextInvoiceCode } from "../ipc/invoices";
 import { getDashboardSummary } from "../ipc/dashboard";
 import { listVendors } from "../ipc/vendors";
 import { getAnalyticsSummary } from "../ipc/analytics";
@@ -242,6 +242,26 @@ describe("Database & Interconnection Tests", () => {
   });
 
   describe("Settings & Workspace Preferences", () => {
+    it("defaults new invoices to Net 7 and applies a saved payment term", async () => {
+      const { updateSettings } = await import("../ipc/settings");
+      const first = createInvoice({
+        newClient: { name: "Example Ltd", email: "billing@example.com", currency: "USD" },
+        currency: "USD",
+        issueDate: "2026-11-28",
+        amountCents: 10000,
+      });
+      expect(first.dueDate).toBe("2026-12-05");
+
+      updateSettings({ defaultDueDays: 14 });
+      const second = createInvoice({
+        clientId: first.clientId!,
+        issueDate: first.issueDate,
+        amountCents: 10000,
+        currency: "USD",
+      });
+      expect(second.dueDate).toBe("2026-12-12");
+    });
+
     it("validates settings schema and email formatting", async () => {
       const { updateSettingsSchema } = await import("../validation");
       const valid = updateSettingsSchema.safeParse({
@@ -269,6 +289,7 @@ describe("Database & Interconnection Tests", () => {
       expect(initial.defaultCurrency).toBe("USD");
       expect(initial.invoicePrefix).toBe("INV-");
       expect(initial.nextInvoiceSeq).toBe(1);
+      expect(initial.defaultDueDays).toBe(7);
 
       // Update settings
       const updated = updateSettings({

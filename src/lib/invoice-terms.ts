@@ -1,0 +1,1 @@
+export const DEFAULT_INVOICE_DUE_DAYS = 7;

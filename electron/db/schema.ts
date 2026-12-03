@@ -1,3 +1,4 @@
+import { DEFAULT_INVOICE_DUE_DAYS } from "../../src/lib/invoice-terms";
 import {
   sqliteTable,
   text,
@@ -143,7 +144,9 @@ export const settings = sqliteTable("settings", {
     .default("USD"),
   invoicePrefix: text("invoice_prefix").notNull().default("INV-"),
   nextInvoiceSeq: integer("next_invoice_seq").notNull().default(1),
-  defaultDueDays: integer("default_due_days").notNull().default(14),
+  defaultDueDays: integer("default_due_days")
+    .notNull()
+    .default(DEFAULT_INVOICE_DUE_DAYS),
   defaultTaxRate: integer("default_tax_rate").notNull().default(0),
   defaultNotes: text("default_notes"),
   defaultInvoiceTemplate: text("default_invoice_template").default(

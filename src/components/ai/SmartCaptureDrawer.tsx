@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import React, { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -528,7 +529,7 @@ export function SmartCaptureDrawer() {
     setError(null);
     try {
       const due = new Date();
-      due.setDate(due.getDate() + (settings?.defaultDueDays ?? 7));
+      due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
       const dueDate = curatedDraft.dueDate || localDateKey(due);
       const currency =
         curatedDraft.currency ||

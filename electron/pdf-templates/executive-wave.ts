@@ -435,7 +435,7 @@ export function buildInvoiceHtmlExecutiveWave(data: InvoicePdfPayload): string {
         <div class="client-name">${escapeHtml(data.client.name)}</div>
         ${data.client.billingAddress ? `<div style="white-space:pre-line">${escapeHtml(data.client.billingAddress)}</div>` : ""}
         ${data.paymentUrl ? `<div><a href="${escapeHtml(data.paymentUrl)}">Pay online</a></div>` : ""}
-        ${data.client.driveUrl ? `<div class="client-detail">Delivery: ${escapeHtml(data.client.driveUrl)}</div>` : ""}
+        ${data.client.contactPerson ? `<div class="client-detail">${escapeHtml(data.client.contactPerson)}</div>` : ""}
         ${data.client.email ? `<div class="client-detail">${escapeHtml(data.client.email)}</div>` : ""}
         ${data.client.phone ? `<div class="client-detail">${escapeHtml(data.client.phone)}</div>` : ""}
       </div>
@@ -539,7 +539,7 @@ export function buildInvoiceHtmlExecutiveWave(data: InvoicePdfPayload): string {
     <div class="footer-bar">
       <div class="terms-box" style="max-width: 600px;">
         <div class="thank-you-title">Thank you for your business!</div>
-        <div class="terms-desc"><strong>TERMS : </strong>${escapeHtml(data.notes || "Payment is due within agreed terms. Development milestones proceed upon confirmation of the required advance.")}</div>
+        <div class="terms-desc"><strong>TERMS : </strong>${escapeHtml(data.publicTerms || "Payment is due within agreed terms. Development milestones proceed upon confirmation of the required advance.")}</div>
       </div>
     </div>
   </div>

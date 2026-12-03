@@ -51,7 +51,7 @@ describe("buildDuplicateInvoiceDraft", () => {
     const draft = buildDuplicateInvoiceDraft(
       baseInvoice(),
       [{ id: "client-1", archivedAt: null }],
-      7,
+      undefined,
       fixedNow,
     );
 

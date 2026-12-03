@@ -490,6 +490,7 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
         <span class="client-name">${clientName}</span>
       </div>
       <div class="client-details">
+        ${data.client.contactPerson ? `<div>${escapeHtml(data.client.contactPerson)}</div>` : ""}
         ${clientPhone ? `<div>${clientPhone}</div>` : ""}
         <div>${clientEmail}</div>
         <div>Client Account</div>
@@ -543,8 +544,8 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
       <!-- Left: Delivery Link if present -->
       <div>
         ${
-          data.deliveryUrl
-            ? `<div><a class="delivery-pill" href="${escapeHtml(data.deliveryUrl)}">&#x2197; Open Delivery Location</a></div>`
+          data.documentKind === "quote" && data.proposalDeliveryUrl
+            ? `<div><a class="delivery-pill" href="${escapeHtml(data.proposalDeliveryUrl)}">&#x2197; Open Delivery Location</a></div>`
             : ""
         }
       </div>
@@ -614,9 +615,9 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
         <div class="terms-title">Terms &amp; Condition.</div>
         <p class="terms-text">
           ${
-            data.notes
-              ? escapeHtml(data.notes)
-              : "Payment is due within agreed milestone terms. Late payments may be subject to a 5% monthly fee. All intellectual property and source code rights transfer to the client upon receipt of final settlement. Thank you for your partnership."
+            data.publicTerms
+              ? escapeHtml(data.publicTerms)
+              : "Payment is due within agreed terms. Thank you for your partnership."
           }
         </p>
       </div>

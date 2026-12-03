@@ -9,6 +9,7 @@ export function ExecutiveWaveTemplate({
   client,
   settings,
   delivery,
+  publicTerms,
   businessName,
   professionalTitle,
   documentKind,
@@ -17,6 +18,7 @@ export function ExecutiveWaveTemplate({
   formatDate,
 }: InvoiceTemplateProps) {
   const labels = getTemplateDocumentLabels(documentKind);
+  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
   const subtotalCents =
     invoice.items && invoice.items.length > 0
       ? invoice.items.reduce(
@@ -156,9 +158,9 @@ export function ExecutiveWaveTemplate({
             <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">
               {invoice.clientName}
             </h2>
-            {client?.contactPerson && (
+            {contactPerson && (
               <p className="text-xs text-slate-600 mt-1">
-                Attn: {client.contactPerson}
+                Attn: {contactPerson}
               </p>
             )}
             {client?.phone && (
@@ -357,7 +359,7 @@ export function ExecutiveWaveTemplate({
             </h5>
             <p className="text-[10px] text-slate-500 leading-relaxed">
               <strong className="text-slate-700">TERMS: </strong>
-              {invoice.notes ||
+              {publicTerms ||
                 "Payment due within specified due date. All software deliverables and intellectual property transfer upon final settlement."}
             </p>
           </div>

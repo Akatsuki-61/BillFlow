@@ -25,16 +25,15 @@ export interface InvoicePdfPayload {
   advanceCents?: number;
   amountCents: number;
   paidCents?: number;
-  deliveryUrl?: string | null;
   paymentUrl?: string | null;
-  notes?: string | null;
+  proposalDeliveryUrl?: string | null;
+  publicTerms?: string | null;
   client: {
     name: string;
     billingAddress?: string | null;
     email?: string;
     contactPerson?: string;
     phone?: string;
-    driveUrl?: string | null;
   };
   business: {
     businessName?: string | null;

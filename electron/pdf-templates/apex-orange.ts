@@ -479,7 +479,7 @@ export function buildInvoiceHtmlApexOrange(data: InvoicePdfPayload): string {
         ${data.client.contactPerson ? `<div class="client-detail">${escapeHtml(data.client.contactPerson)}</div>` : ""}
         ${data.client.phone ? `<div class="client-detail">Phone: ${escapeHtml(data.client.phone)}</div>` : ""}
         ${data.client.email ? `<div class="client-detail">${escapeHtml(data.client.email)}</div>` : ""}
-        ${data.deliveryUrl ? `<div class="delivery-link">Delivery: ${escapeHtml(data.deliveryUrl)}</div>` : ""}
+        ${data.documentKind === "quote" && data.proposalDeliveryUrl ? `<div class="delivery-link">Delivery: ${escapeHtml(data.proposalDeliveryUrl)}</div>` : ""}
       </div>
     </div>
 
@@ -506,7 +506,7 @@ export function buildInvoiceHtmlApexOrange(data: InvoicePdfPayload): string {
         <div class="terms-heading">Terms &amp; Conditions:</div>
         <div class="terms-item">01. Payment is due within agreed terms. Development proceeds upon confirmation of payment.</div>
         <div class="terms-item">02. All deliverable milestones, intellectual property, and documentation transfer upon settlement.</div>
-        ${data.notes ? `<div class="terms-item">03. ${escapeHtml(data.notes)}</div>` : ""}
+        ${data.publicTerms ? `<div class="terms-item">03. ${escapeHtml(data.publicTerms)}</div>` : ""}
         <div class="terms-thank-you">Thank you for your business with us.</div>
       </div>
 

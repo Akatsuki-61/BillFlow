@@ -9,6 +9,7 @@ import { PhoneField } from "@/components/ui/PhoneField";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { clientBalanceInCurrency } from "@/lib/client-balances";
+import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -300,23 +301,22 @@ function ClientsContent() {
     pushToast(message, type);
   };
 
-  const handleAddClient = async (e: React.FormEvent) => {
+  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const form = e.currentTarget;
     setFormErrors({});
 
     const errors: Record<string, string> = {};
     if (!formData.name.trim()) errors.name = "Client name is required";
-    if (!formData.email.trim()) {
-      errors.email = "Email is required";
-    } else if (!formData.email.includes("@")) {
-      errors.email = "Please enter a valid email address";
-    }
+    const emailError = validateClientEmail(formData.email);
+    if (emailError) errors.email = emailError;
 
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
-      showToast(
-        errors.email || errors.name || "Please resolve form errors",
-        "error",
+      requestAnimationFrame(() =>
+        form
+          .querySelector<HTMLInputElement>(errors.name ? '[name="name"]' : '[name="email"]')
+          ?.focus(),
       );
       return;
     }
@@ -362,7 +362,15 @@ function ClientsContent() {
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to add client";
-      showToast(msg, "error");
+      const emailError = getClientEmailError(msg);
+      if (emailError) {
+        setFormErrors({ email: emailError });
+        requestAnimationFrame(() =>
+          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
+        );
+      } else {
+        showToast(msg, "error");
+      }
     } finally {
       setIsSubmittingClient(false);
     }
@@ -387,24 +395,23 @@ function ClientsContent() {
     setEditingClient(client);
   };
 
-  const handleUpdateClient = async (e: React.FormEvent) => {
+  const handleUpdateClient = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingClient) return;
+    const form = e.currentTarget;
     setEditFormErrors({});
 
     const errors: Record<string, string> = {};
     if (!editFormData.name.trim()) errors.name = "Client name is required";
-    if (!editFormData.email.trim()) {
-      errors.email = "Email is required";
-    } else if (!editFormData.email.includes("@")) {
-      errors.email = "Please enter a valid email address";
-    }
+    const emailError = validateClientEmail(editFormData.email);
+    if (emailError) errors.email = emailError;
 
     if (Object.keys(errors).length > 0) {
       setEditFormErrors(errors);
-      showToast(
-        errors.email || errors.name || "Please resolve form errors",
-        "error",
+      requestAnimationFrame(() =>
+        form
+          .querySelector<HTMLInputElement>(errors.name ? '[name="name"]' : '[name="email"]')
+          ?.focus(),
       );
       return;
     }
@@ -434,7 +441,15 @@ function ClientsContent() {
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to update client";
-      showToast(msg, "error");
+      const emailError = getClientEmailError(msg);
+      if (emailError) {
+        setEditFormErrors({ email: emailError });
+        requestAnimationFrame(() =>
+          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
+        );
+      } else {
+        showToast(msg, "error");
+      }
     } finally {
       setIsSubmittingEdit(false);
     }
@@ -1112,12 +1127,19 @@ function ClientsContent() {
             >
               <div className="app-dialog-body">
                 <div>
-                  <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                  <label
+                    htmlFor="add-client-name"
+                    className="block mb-1.5 text-content-neutral-700 font-semibold"
+                  >
                     Client / Company Name{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
                   <input
                     type="text"
+                    id="add-client-name"
+                    name="name"
+                    aria-invalid={Boolean(formErrors.name)}
+                    aria-describedby={formErrors.name ? "add-client-name-error" : undefined}
                     required
                     value={formData.name}
                     onChange={(e) =>
@@ -1131,7 +1153,10 @@ function ClientsContent() {
                     }`}
                   />
                   {formErrors.name && (
-                    <span className="text-content-rose-600 text-[11px] mt-1 block">
+                    <span
+                      id="add-client-name-error"
+                      className="text-content-rose-600 text-[11px] mt-1 block"
+                    >
                       {formErrors.name}
                     </span>
                   )}
@@ -1220,26 +1245,35 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label
+                      htmlFor="add-client-email"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
                       Email Address{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <input
                       type="email"
+                      id="add-client-email"
+                      name="email"
+                      aria-invalid={Boolean(formErrors.email)}
+                      aria-describedby={formErrors.email ? "add-client-email-error" : undefined}
                       required
                       value={formData.email}
-                      onChange={(e) =>
-                        setFormData({ ...formData, email: e.target.value })
-                      }
+                      onChange={(e) => {
+                        const email = e.target.value;
+                        setFormData({ ...formData, email });
+                        if (formErrors.email && !validateClientEmail(email))
+                          setFormErrors((previous) => ({ ...previous, email: "" }));
+                      }}
                       placeholder="sarah@apexarch.com"
-                      className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                        formErrors.email
-                          ? "border-line-rose-400 bg-surface-rose-50/20"
-                          : "border-line-neutral-200"
-                      }`}
+                      className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
                     />
                     {formErrors.email && (
-                      <span className="text-content-rose-600 text-[11px] mt-1 block">
+                      <span
+                        id="add-client-email-error"
+                        className="text-content-rose-600 text-[11px] mt-1 block"
+                      >
                         {formErrors.email}
                       </span>
                     )}
@@ -1366,12 +1400,19 @@ function ClientsContent() {
               <div className="app-dialog-body">
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label
+                      htmlFor="edit-client-name"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
                       Client Name{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <input
                       type="text"
+                      id="edit-client-name"
+                      name="name"
+                      aria-invalid={Boolean(editFormErrors.name)}
+                      aria-describedby={editFormErrors.name ? "edit-client-name-error" : undefined}
                       required
                       value={editFormData.name}
                       onChange={(e) =>
@@ -1388,7 +1429,10 @@ function ClientsContent() {
                       }`}
                     />
                     {editFormErrors.name && (
-                      <span className="text-content-rose-600 text-[11px] mt-1 block">
+                      <span
+                        id="edit-client-name-error"
+                        className="text-content-rose-600 text-[11px] mt-1 block"
+                      >
                         {editFormErrors.name}
                       </span>
                     )}
@@ -1457,29 +1501,35 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label
+                      htmlFor="edit-client-email"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
                       Email Address{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <input
                       type="email"
+                      id="edit-client-email"
+                      name="email"
+                      aria-invalid={Boolean(editFormErrors.email)}
+                      aria-describedby={editFormErrors.email ? "edit-client-email-error" : undefined}
                       required
                       value={editFormData.email}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          email: e.target.value,
-                        })
-                      }
+                      onChange={(e) => {
+                        const email = e.target.value;
+                        setEditFormData({ ...editFormData, email });
+                        if (editFormErrors.email && !validateClientEmail(email))
+                          setEditFormErrors((previous) => ({ ...previous, email: "" }));
+                      }}
                       placeholder="sarah@apexarch.com"
-                      className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                        editFormErrors.email
-                          ? "border-line-rose-400 bg-surface-rose-50/20"
-                          : "border-line-neutral-200"
-                      }`}
+                      className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
                     />
                     {editFormErrors.email && (
-                      <span className="text-content-rose-600 text-[11px] mt-1 block">
+                      <span
+                        id="edit-client-email-error"
+                        className="text-content-rose-600 text-[11px] mt-1 block"
+                      >
                         {editFormErrors.email}
                       </span>
                     )}

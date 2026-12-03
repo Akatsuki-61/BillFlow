@@ -1,3 +1,4 @@
+import { DEFAULT_INVOICE_DUE_DAYS } from "./invoice-terms";
 import type { Currency, InvoiceStatus, InvoiceWithClient } from "../types/billing";
 import { localDateKey } from "./visual-metrics";
 
@@ -39,7 +40,7 @@ export interface DuplicateInvoiceDraft {
 export function buildDuplicateInvoiceDraft(
   inv: InvoiceWithClient,
   activeClients: readonly { id: string; archivedAt?: string | null }[],
-  defaultDueDays = 14,
+  defaultDueDays = DEFAULT_INVOICE_DUE_DAYS,
   now = new Date(),
 ): DuplicateInvoiceDraft {
   const hasActiveClient = Boolean(
