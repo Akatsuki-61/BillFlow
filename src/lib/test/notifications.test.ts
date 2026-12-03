@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  appendNotificationInbox,
   buildWorkspaceNotifications,
+  clearNotificationInbox,
   DEFAULT_NOTIFICATION_PREFERENCES,
+  getNotificationDeliveryMode,
+  getNotificationInbox,
   getNotificationPreferences,
   getReadNotificationIds,
   getSentOsNotificationIds,
   markAllNotificationsRead,
   markNotificationRead,
   markOsNotificationsSent,
+  NOTIFICATION_MODE_UPDATED_EVENT,
+  setNotificationDeliveryMode,
   setNotificationPreferences,
 } from "@/lib/notifications";
 import type { InvoiceWithClient } from "@/types/billing";
@@ -207,5 +213,64 @@ describe("workspace notifications", () => {
     expect(getSentOsNotificationIds("2026-11-30", "prof-2")).toEqual([
       "other-profile",
     ]);
+  });
+
+  it("defaults notification delivery mode to in-app and persists native toggle changes", () => {
+    expect(getNotificationDeliveryMode()).toBe("in-app");
+    setNotificationDeliveryMode("native");
+    expect(getNotificationDeliveryMode()).toBe("native");
+    setNotificationDeliveryMode("in-app");
+    expect(getNotificationDeliveryMode()).toBe("in-app");
+    expect(NOTIFICATION_MODE_UPDATED_EVENT).toBe("billflow:notification-mode-updated");
+  });
+
+  it("persists native and in-app notifications in the bell inbox without marking alerts read on OS dispatch", () => {
+    const nativeEntry = appendNotificationInbox(
+      {
+        title: "Notification",
+        detail: "Invoice INV-2026-009 saved",
+        variant: "success",
+        deliveredVia: "native",
+        createdAt: "2026-12-03T10:00:00.000Z",
+      },
+      "prof-1",
+    );
+    // Rapid duplicate within 3s is deduplicated
+    const duplicate = appendNotificationInbox(
+      {
+        title: "Notification",
+        detail: "Invoice INV-2026-009 saved",
+        variant: "success",
+        deliveredVia: "native",
+        createdAt: "2026-12-03T10:00:01.000Z",
+      },
+      "prof-1",
+    );
+    expect(duplicate.id).toBe(nativeEntry.id);
+
+    const inAppEntry = appendNotificationInbox(
+      {
+        title: "Alert",
+        detail: "Payment could not be recorded",
+        variant: "error",
+        deliveredVia: "in-app",
+        createdAt: "2026-12-03T10:01:00.000Z",
+      },
+      "prof-1",
+    );
+
+    const inbox = getNotificationInbox("prof-1");
+    expect(inbox.map((item) => item.id)).toEqual([inAppEntry.id, nativeEntry.id]);
+    expect(inbox[1].deliveredVia).toBe("native");
+
+    // OS dispatch dedup never marks alerts or inbox items as read
+    markOsNotificationsSent("2026-12-03", [nativeEntry.id], "prof-1");
+    expect(getReadNotificationIds("prof-1")).toEqual([]);
+
+    markNotificationRead(nativeEntry.id, "prof-1");
+    expect(getReadNotificationIds("prof-1")).toEqual([nativeEntry.id]);
+
+    clearNotificationInbox("prof-1");
+    expect(getNotificationInbox("prof-1")).toEqual([]);
   });
 });

@@ -1,19 +1,17 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink, Phone, Mail, Globe, MapPin } from "@/components/icons";
+import { Phone, Mail, Globe, MapPin } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function NoirCrimsonTemplate({
   invoice,
   client,
   settings,
-  delivery,
   publicTerms,
   businessName,
   professionalTitle,
   documentKind,
-  openExternalLink,
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
@@ -292,22 +290,7 @@ export function NoirCrimsonTemplate({
         </div>
 
         {/* 4. SUMMARY CALCULATION */}
-        <div className="mt-6 flex justify-between items-start">
-          {/* Left: Delivery Link */}
-          <div>
-            {delivery.hasLink && (
-              <button
-                type="button"
-                onClick={() => openExternalLink(delivery.formattedUrl)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#D9383A]/20 border border-[#D9383A]/50 text-[#D9383A] hover:bg-[#D9383A]/30 text-[10px] font-bold transition-colors cursor-pointer"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Open Delivery Location</span>
-              </button>
-            )}
-          </div>
-
-          {/* Right: Calculations */}
+        <div className="mt-6 flex justify-end items-start">
           <div className="w-[46%] text-right space-y-1.5 text-xs">
             <div className="flex justify-between items-center text-zinc-400">
               <span>Sub-Total:</span>

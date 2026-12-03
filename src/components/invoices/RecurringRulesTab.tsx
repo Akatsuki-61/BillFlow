@@ -414,23 +414,23 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                     <span className="text-sm font-bold text-content-neutral-900">
                       {rule.title}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-accent-faint text-accent-deep-solid dark:text-accent border border-border-accent">
+                    <span className="ui-status-pill ui-status-pill--accent">
                       {CADENCE_LABELS[rule.cadence]}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      className={`ui-status-pill ${
                         rule.isActive
-                          ? "bg-surface-emerald-50 text-content-emerald-700 border-line-emerald-200"
-                          : "bg-surface-neutral-100 text-content-neutral-500 border-line-neutral-200"
+                          ? "ui-status-pill--emerald"
+                          : "ui-status-pill--amber"
                       }`}
                     >
                       {rule.isActive ? "Active" : "Paused"}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-neutral-100 text-content-neutral-600">
+                    <span className="ui-status-pill ui-status-pill--neutral">
                       Creates {rule.autoStatus}
                     </span>
                     {rule.autoExportPdf && (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-neutral-100 text-content-neutral-600">
+                      <span className="ui-status-pill ui-status-pill--neutral">
                         Auto-PDF
                       </span>
                     )}

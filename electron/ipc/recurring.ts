@@ -10,7 +10,11 @@ import {
 } from "../../src/lib/recurring-schedule";
 import { ipcMain } from "../security";
 import { captureWorkspace } from "../workspace-session";
-import { desktopNotificationsEnabled } from "../desktop-setup";
+import {
+  desktopNotificationsEnabled,
+  emitNotificationInboxEntry,
+  resolveNotificationIcon,
+} from "../desktop-setup";
 import {
   newRecurringRuleSchema,
   recurringRulePatchSchema,
@@ -317,9 +321,11 @@ function sendRecurringNotification(
       (typeof Notification.isSupported !== "function" ||
         Notification.isSupported())
     ) {
+      const icon = resolveNotificationIcon();
       const note = new Notification({
         title: `Recurring invoice ${invoiceCode} ready`,
         body: `${clientName} · ${title} (${formatCents(amountCents, currency)})`,
+        ...(icon ? { icon } : {}),
       });
       if (navigate && typeof note.on === "function") {
         note.on("click", () => navigate("/invoices"));
@@ -327,6 +333,13 @@ function sendRecurringNotification(
       if (typeof note.show === "function") {
         note.show();
       }
+      emitNotificationInboxEntry({
+        title: `Recurring invoice ${invoiceCode} ready`,
+        detail: `${clientName} · ${title} (${formatCents(amountCents, currency)})`,
+        href: "/invoices",
+        variant: "success",
+        deliveredVia: "native",
+      });
     }
   } catch {
     // Non-fatal in headless / test environments without OS notification center

@@ -547,7 +547,6 @@ export function buildQuotePdfPayload(
       advanceCents: quote.advanceCents,
       amountCents: quote.amountCents,
       paidCents: 0,
-      proposalDeliveryUrl: quote.deliveryUrl,
       publicTerms: quote.notes,
       client: {
         name: quote.clientName,
@@ -556,7 +555,17 @@ export function buildQuotePdfPayload(
         billingAddress: quote.clientBillingAddress,
         contactPerson: quote.clientContactPerson ?? undefined,
       },
-      business: businessSnapshot,
+      business: {
+        businessName: businessSnapshot.businessName,
+        professionalTitle: businessSnapshot.professionalTitle,
+        email: businessSnapshot.email,
+        phone: businessSnapshot.phone,
+        website: businessSnapshot.website,
+        address: businessSnapshot.address,
+        taxId: businessSnapshot.taxId,
+        paymentDetails: businessSnapshot.paymentDetails,
+        signatureData: businessSnapshot.signatureData,
+      },
     },
   };
 }
@@ -565,7 +574,8 @@ function managedQuotePdfPath(quote: QuoteWithClient): string {
   const stem = quote.code.replace(/[^a-zA-Z0-9_-]/g, "_");
   const digest = crypto
     .createHash("sha256")
-    .update(`${getActiveProfileId()}:quote:${quote.id}`)
+    // Earlier managed exports may include the private delivery URL.
+    .update(`proposal-pdf-v2:${getActiveProfileId()}:${quote.id}`)
     .digest("hex")
     .slice(0, 12);
   return path.join(pdfOutputDirectory(), `Proposal-${stem}-${digest}.pdf`);

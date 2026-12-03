@@ -1,19 +1,16 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function GeometricTealTemplate({
   invoice,
   client,
   settings,
-  delivery,
   publicTerms,
   businessName,
   professionalTitle,
   documentKind,
-  openExternalLink,
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
@@ -222,23 +219,6 @@ export function GeometricTealTemplate({
                 )}
               </div>
 
-              {delivery.hasLink && (
-                <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-                  <span className="font-bold text-[#00A887] block mb-1">
-                    Delivery Location
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openExternalLink(delivery.formattedUrl)}
-                    className="text-slate-800 hover:text-[#00A887] font-semibold flex items-center gap-1.5 transition-colors group text-left break-all"
-                  >
-                    <span className="underline decoration-slate-300 group-hover:decoration-[#00A887]">
-                      {delivery.label}
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5 flex-shrink-0 text-[#00A887]" />
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 

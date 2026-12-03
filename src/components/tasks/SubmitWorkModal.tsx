@@ -11,12 +11,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Link2,
-  Send,
-  Building2,
-  Receipt,
-  CheckSquare,
-  FileText,
   MessageCircle,
 } from "@/components/icons";
 import type { TaskItem } from "@/types/tasks";
@@ -201,26 +195,32 @@ export default function SubmitWorkModal({
       .catch(console.error);
   };
 
+  const priorityPillClass =
+    task.priority === "high"
+      ? "ui-status-pill--rose"
+      : task.priority === "medium"
+        ? "ui-status-pill--amber"
+        : "ui-status-pill--neutral";
+
   return (
-    <Dialog onClose={onClose} width={680}>
+    <Dialog onClose={onClose} width={560}>
       {/* Header */}
       <div className="app-dialog-header">
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-accent-faint dark:bg-accent-soft/20 border border-border-accent/60 flex items-center justify-center shrink-0 text-accent">
-            <CheckCircle2 className="w-5 h-5" />
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-accent-faint dark:bg-accent-soft/20 border border-border-accent/60 flex items-center justify-center shrink-0 text-accent">
+            <CheckCircle2 className="w-4.5 h-4.5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <h2 className="text-lg font-newspaper font-semibold text-content-neutral-900 dark:text-content-neutral-100">
-                Submit Work & Complete Deliverable
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-newspaper font-semibold text-content-neutral-900 dark:text-content-neutral-100 leading-tight">
+                Submit Work
               </h2>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-accent-faint dark:bg-accent-soft/25 text-accent border border-border-accent/60">
+              <span className="ui-status-pill ui-status-pill--accent uppercase tracking-wider !text-[10px]">
                 Move to Done
               </span>
             </div>
-            <p className="text-xs text-content-neutral-500">
-              Confirm handover links and final notes before marking this sprint
-              task as completed.
+            <p className="text-xs text-content-neutral-500 mt-1">
+              Add a delivery link and optional note to complete this task.
             </p>
           </div>
         </div>
@@ -228,91 +228,66 @@ export default function SubmitWorkModal({
 
       <form onSubmit={handleSubmit} className="app-dialog-form">
         <div className="app-dialog-body space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-          {/* Deliverable Context Card */}
-          <div className="p-3.5 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-accent">
-                  {task.category}
-                </span>
-                <h3 className="text-sm font-semibold text-content-neutral-900 dark:text-content-neutral-100 leading-snug">
-                  {task.title}
-                </h3>
-              </div>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider bg-surface border border-line-neutral-200 text-content-neutral-600 shrink-0">
-                {task.priority} priority
-              </span>
+          {/* Compact Task Context Row */}
+          <div className="p-3.5 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-sm font-semibold text-content-neutral-900 dark:text-content-neutral-100 leading-snug truncate">
+                {task.title}
+              </h3>
+              <p className="text-xs text-content-neutral-500 truncate">
+                {[
+                  task.category,
+                  clientName,
+                  task.invoiceCode,
+                  task.dueDate ? `Due ${task.dueDate}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             </div>
-
-            <div className="flex items-center gap-4 text-xs text-content-neutral-500 pt-1 border-t border-line-neutral-200/50 flex-wrap">
-              <span className="flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5 text-content-neutral-400" />
-                <span className="font-medium text-content-neutral-700 dark:text-content-neutral-300">
-                  {clientName}
-                </span>
-              </span>
-
-              {task.invoiceCode && (
-                <span className="flex items-center gap-1">
-                  <Receipt className="w-3.5 h-3.5 text-content-neutral-400" />
-                  <span>Invoice: {task.invoiceCode}</span>
-                </span>
-              )}
-
-              {task.dueDate && (
-                <span className="text-[11px] text-content-neutral-400">
-                  Due: {task.dueDate}
-                </span>
-              )}
-
-              {task.isOutsourced && task.outsourcedVendor && (
-                <span className="text-[11px] text-accent bg-accent-faint dark:bg-accent-soft/20 px-2 py-0.5 rounded-md border border-border-accent/60">
-                  Outsourced to {task.outsourcedVendor}
-                </span>
-              )}
-            </div>
+            <span className={`ui-status-pill capitalize shrink-0 ${priorityPillClass}`}>
+              {task.priority}
+            </span>
           </div>
 
-          {/* Delivery Location / Link Input */}
+          {/* Delivery Link */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="submit-work-delivery-url"
-                className="text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300 uppercase tracking-wider flex items-center gap-1.5"
+                className="text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300"
               >
-                <Link2 className="w-3.5 h-3.5 text-accent" />
-                <span>Deliverable Location / Link</span>
+                Delivery Link
               </label>
 
               {resolved.hasLink && (
-                <span className="text-[11px] text-content-neutral-500 italic">
+                <span className="text-[11px] text-content-neutral-400">
+                  From{" "}
                   {resolved.source === "invoice"
-                    ? "Inherited from Invoice"
+                    ? "Invoice"
                     : resolved.source === "client"
-                      ? "Inherited from Client Drive"
-                      : "Direct Task Link"}
+                      ? "Client"
+                      : "Task"}
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <input
-                  id="submit-work-delivery-url"
-                  type="text"
-                  value={deliveryUrlInput}
-                  onChange={(e) => {
-                    setDeliveryUrlInput(e.target.value);
-                    if (urlError) setUrlError(null);
-                  }}
-                  placeholder="https://github.com/..., staging URL, or Google Drive folder"
-                  className={`ui-field w-full px-3.5 text-xs border ${
-                    urlError
-                      ? "border-rose-400 focus:border-rose-500"
-                      : "border-line-neutral-200 focus:border-accent"
-                  } transition-all`}
-                />
-              </div>
+              <input
+                id="submit-work-delivery-url"
+                type="text"
+                value={deliveryUrlInput}
+                onChange={(e) => {
+                  setDeliveryUrlInput(e.target.value);
+                  if (urlError) setUrlError(null);
+                }}
+                placeholder="https://github.com/..., staging URL, or Drive folder"
+                className={`ui-field flex-1 px-3.5 text-xs border ${
+                  urlError
+                    ? "border-rose-400 focus:border-rose-500"
+                    : "border-line-neutral-200 focus:border-accent"
+                } transition-all`}
+              />
 
               {normalizedUrl && (
                 <>
@@ -322,7 +297,7 @@ export default function SubmitWorkModal({
                     size="small"
                     onClick={handleCopyLink}
                     title="Copy delivery link to clipboard"
-                    className="shrink-0 text-xs gap-1"
+                    className="shrink-0"
                   >
                     <IconCrossfade
                       iconKey={copiedLink ? "copied" : "copy"}
@@ -343,7 +318,7 @@ export default function SubmitWorkModal({
                     size="small"
                     onClick={(e) => openExternalLink(normalizedUrl, e)}
                     title="Open deliverable link in browser"
-                    className="shrink-0 text-xs gap-1 text-accent"
+                    className="shrink-0 text-accent"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open</span>
@@ -352,166 +327,111 @@ export default function SubmitWorkModal({
               )}
             </div>
 
-            {urlError ? (
+            {urlError && (
               <p className="text-xs text-rose-500 font-medium">{urlError}</p>
-            ) : (
-              <p className="text-[11px] text-content-neutral-400">
-                Enter or verify the link (e.g. GitHub repo, staging website, or
-                Google Drive folder) where the client can access the finished
-                work.
-              </p>
             )}
           </div>
 
-          {/* Subtasks Completion Check (if task has subtasks) */}
+          {/* Subtasks Completion Check (only when subtasks exist) */}
           {totalSubtasks > 0 && (
-            <div
-              className={`p-3 rounded-xl border transition-colors ${
-                incompleteSubtasks > 0
-                  ? "bg-accent-faint/30 dark:bg-accent-soft/15 border-border-accent/60 dark:border-border-accent/40"
-                  : "bg-surface-neutral-50/80 dark:bg-surface-secondary border-line-neutral-200/80"
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-content-neutral-900 dark:text-content-neutral-100">
-                  <CheckSquare className="w-3.5 h-3.5 text-accent" />
-                  <span>Subtask Checklist</span>
-                </span>
-                <span className="font-medium text-content-neutral-500">
-                  {completedSubtasks} of {totalSubtasks} completed
-                </span>
-              </div>
-
+            <div className="p-3 rounded-xl border border-line-neutral-200/80 bg-surface-neutral-50/70 dark:bg-surface-secondary flex items-center justify-between gap-3">
               {incompleteSubtasks > 0 ? (
-                <label className="flex items-center gap-2 mt-2 cursor-pointer">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-content-neutral-700 dark:text-content-neutral-300">
                   <input
                     type="checkbox"
                     checked={completeAllSubtasks}
                     onChange={(e) => setCompleteAllSubtasks(e.target.checked)}
                     className="w-4 h-4 rounded text-accent focus:ring-accent border-line-neutral-300 accent-accent cursor-pointer"
                   />
-                  <span className="text-xs text-content-neutral-700 dark:text-content-neutral-300">
-                    Mark remaining{" "}
-                    <strong className="text-accent font-semibold">
-                      {incompleteSubtasks} unchecked subtask
-                      {incompleteSubtasks > 1 ? "s" : ""}
-                    </strong>{" "}
-                    as completed
+                  <span>
+                    Mark remaining {incompleteSubtasks} subtask
+                    {incompleteSubtasks > 1 ? "s" : ""} done
                   </span>
                 </label>
               ) : (
-                <p className="text-[11px] text-accent mt-1 flex items-center gap-1 font-medium">
-                  <Check className="w-3 h-3 text-accent" />
-                  All subtasks have been checked off.
-                </p>
+                <span className="text-xs text-accent flex items-center gap-1.5 font-medium">
+                  <Check className="w-3.5 h-3.5 text-accent" />
+                  All {totalSubtasks} subtasks done
+                </span>
               )}
+              <span className="text-[11px] font-medium text-content-neutral-400 tabular-nums shrink-0">
+                {completedSubtasks}/{totalSubtasks}
+              </span>
             </div>
           )}
 
-          {/* Handover & Delivery Notes */}
-          <div>
+          {/* Handover Note */}
+          <div className="space-y-1.5">
             <label
               htmlFor="submit-work-notes"
-              className="block text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+              className="block text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300"
             >
-              <FileText className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Handover Notes / Summary (Optional)</span>
+              Handover Note (optional)
             </label>
             <textarea
               id="submit-work-notes"
               rows={2}
               value={deliveryNotes}
               onChange={(e) => setDeliveryNotes(e.target.value)}
-              placeholder="e.g. Staging build deployed to Vercel. Google Drive documentation folder updated."
+              placeholder="Staging link deployed, final assets uploaded..."
               className="ui-field ui-textarea w-full px-3.5 py-2 text-xs border border-line-neutral-200 focus:outline-none focus:border-accent transition-all resize-none"
             />
-          </div>
-
-          {/* Quick Client Handover Message Box */}
-          <div className="p-3.5 rounded-xl bg-surface-neutral-50 dark:bg-surface-secondary border border-line-neutral-200/70 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300 flex items-center gap-1.5">
-                <Send className="w-3.5 h-3.5 text-accent" />
-                <span>Client Handover Message (WhatsApp / Email)</span>
-              </span>
-
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  onClick={() => void handleSendWhatsApp()}
-                  className="text-xs gap-1 text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/30"
-                  title="Open handover message in WhatsApp"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Send via WhatsApp</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  onClick={handleCopyMessage}
-                  className="text-xs gap-1 text-accent hover:bg-accent-faint"
-                  title="Copy client handover message to clipboard"
-                >
-                  <IconCrossfade
-                    iconKey={copiedMessage ? "copied" : "copy"}
-                    className="w-3 h-3"
-                  >
-                    {copiedMessage ? (
-                      <Check className="w-3 h-3 text-accent success-confirm-pulse rounded-full" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
-                  </IconCrossfade>
-                  <span>
-                    {copiedMessage ? "Copied Message" : "Copy Message"}
-                  </span>
-                </Button>
-              </div>
-            </div>
-
-            <pre className="text-[11px] font-sans whitespace-pre-wrap bg-surface p-2.5 rounded-lg border border-line-neutral-200/80 text-text-placeholder leading-relaxed select-all">
-              {clientHandoverMessage}
-            </pre>
-          </div>
-
-          {/* Workflow Notice */}
-          <div className="p-3 rounded-xl bg-accent-faint/60 dark:bg-accent-soft/20 border border-border-accent/60 dark:border-border-accent/40 flex items-start gap-2.5 text-xs text-content-neutral-400">
-            <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              Moving this task to{" "}
-              <strong className="text-content-neutral-900 dark:text-content-neutral-100 font-semibold">
-                Done
-              </strong>{" "}
-              logs the deliverable completion timestamp in the background.
-              Client invoice payment progress remains separate until the client
-              approves the work and settles the remaining balance.
-            </p>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="app-dialog-footer">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            disabled={saving}
-          >
-            Cancel
-          </Button>
+        <div className="app-dialog-footer !justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={handleCopyMessage}
+              title="Copy client handover message to clipboard"
+            >
+              <IconCrossfade
+                iconKey={copiedMessage ? "copied" : "copy"}
+                className="w-3.5 h-3.5"
+              >
+                {copiedMessage ? (
+                  <Check className="w-3.5 h-3.5 text-accent success-confirm-pulse rounded-full" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </IconCrossfade>
+              <span>{copiedMessage ? "Copied" : "Copy Note"}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={() => void handleSendWhatsApp()}
+              title="Send handover update via WhatsApp"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>WhatsApp</span>
+            </Button>
+          </div>
 
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={saving}
-            className="!bg-accent-solid hover:opacity-90 !text-white gap-1.5 shadow-sm"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Submit Work & Mark Done</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={saving}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Submit Work & Mark Done</span>
+            </Button>
+          </div>
         </div>
       </form>
     </Dialog>

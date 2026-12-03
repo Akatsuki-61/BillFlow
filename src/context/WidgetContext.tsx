@@ -12,6 +12,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { Plus } from "@/components/icons";
+import { appendNotificationInbox } from "@/lib/notifications";
 import {
   WIDGET_CATALOG,
   canPinToDashboard,
@@ -129,14 +130,28 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
    * Dispatches an interactive toast notification with optional action button (e.g. Undo).
    * Automatically clears itself after 4.5 seconds.
    */
-  const showToast = useCallback((msg: string, action?: ToastAction) => {
-    setToastMessage(msg);
-    setToastAction(action || null);
-    setTimeout(() => {
-      setToastMessage((curr) => (curr === msg ? null : curr));
-      setToastAction((curr) => (curr === action ? null : curr));
-    }, 4500);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, action?: ToastAction) => {
+      if (msg.trim()) {
+        appendNotificationInbox(
+          {
+            title: "Dashboard",
+            detail: msg.trim(),
+            variant: "info",
+            deliveredVia: "in-app",
+          },
+          activeProfileScope,
+        );
+      }
+      setToastMessage(msg);
+      setToastAction(action || null);
+      setTimeout(() => {
+        setToastMessage((curr) => (curr === msg ? null : curr));
+        setToastAction((curr) => (curr === action ? null : curr));
+      }, 4500);
+    },
+    [activeProfileScope],
+  );
 
   /**
    * Reverts the most recent dashboard layout mutation (add, remove, drag-drop, or reorder).

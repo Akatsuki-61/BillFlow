@@ -285,7 +285,7 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
     /* PAYMENT METHOD & TOTALS SECTION */
     .summary-section {
       display: flex;
-      justify-content: space-between;
+      justify-content: flex-end;
       align-items: flex-start;
       margin-top: 24px;
       padding: 0 50px;
@@ -310,18 +310,6 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
     .payment-info strong {
       color: #FFFFFF;
       font-weight: 700;
-    }
-    .delivery-pill {
-      display: inline-block;
-      margin-top: 8px;
-      padding: 4px 14px;
-      border-radius: 9999px;
-      background: rgba(217, 56, 58, 0.18);
-      border: 1px solid rgba(217, 56, 58, 0.5);
-      color: #D9383A;
-      font-size: 10px;
-      font-weight: 800;
-      text-decoration: none;
     }
     .summary-divider {
       width: 1.5px;
@@ -541,16 +529,6 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
 
     <!-- 4. SUMMARY CALCULATION -->
     <div class="summary-section">
-      <!-- Left: Delivery Link if present -->
-      <div>
-        ${
-          data.documentKind === "quote" && data.proposalDeliveryUrl
-            ? `<div><a class="delivery-pill" href="${escapeHtml(data.proposalDeliveryUrl)}">&#x2197; Open Delivery Location</a></div>`
-            : ""
-        }
-      </div>
-
-      <!-- Right: Financial Breakdown -->
       <div class="totals-side">
         <div class="calc-row">
           <span>Sub-Total:</span>

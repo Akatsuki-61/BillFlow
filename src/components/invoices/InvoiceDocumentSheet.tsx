@@ -39,7 +39,7 @@ import type {
   NewInvoiceInput,
 } from "@/types/billing";
 import { useSettings, useClients, useInvoices } from "@/lib/data/DataProvider";
-import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
+import { resolveDeliveryUrl } from "@/lib/deliveryUrl";
 import {
   buildInvoiceWhatsAppMessage,
   generateInvoiceEmailLink,
@@ -193,7 +193,6 @@ export default function InvoiceDocumentSheet({
   const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
 
   const delivery = resolveDeliveryUrl(invoice, { clients });
-  const documentDelivery = documentKind === "quote" ? delivery : resolveDeliveryUrl({});
   const publicTerms = documentKind === "quote" ? invoice.notes : settings?.defaultNotes;
   const client = clients.find((c) => c.id === invoice.clientId);
 
@@ -634,12 +633,10 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={documentDelivery}
             publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
-            openExternalLink={openExternalLink}
             formatMoney={formatCents}
             formatDate={formatDateDisplay}
           />
@@ -649,12 +646,10 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={documentDelivery}
             publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
-            openExternalLink={openExternalLink}
             formatMoney={formatCents}
             formatDate={formatDateDisplay}
           />
@@ -664,12 +659,10 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={documentDelivery}
             publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
-            openExternalLink={openExternalLink}
             formatMoney={formatCents}
             formatDate={formatDateDisplay}
           />
@@ -679,12 +672,10 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={documentDelivery}
             publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
-            openExternalLink={openExternalLink}
             formatMoney={formatCents}
             formatDate={formatDateDisplay}
           />
@@ -694,12 +685,10 @@ export default function InvoiceDocumentSheet({
             client={client}
             clients={clients}
             settings={settings}
-            delivery={documentDelivery}
             publicTerms={publicTerms}
             businessName={businessName}
             professionalTitle={professionalTitle}
             documentKind={documentKind}
-            openExternalLink={openExternalLink}
             formatMoney={formatCents}
             formatDate={formatDateDisplay}
           />

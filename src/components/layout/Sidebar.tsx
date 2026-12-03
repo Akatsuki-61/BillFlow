@@ -62,7 +62,10 @@ import {
 } from "@/components/profiles/ProfileAvatarTile";
 import { localDateKey } from "@/lib/visual-metrics";
 import {
+  appendNotificationInbox,
   buildWorkspaceNotifications,
+  clearNotificationInbox,
+  getNotificationInbox,
   getNotificationPreferences,
   getReadNotificationIds,
   getSentOsNotificationIds,
@@ -70,6 +73,7 @@ import {
   markNotificationRead,
   markOsNotificationsSent,
   NOTIFICATIONS_UPDATED_EVENT,
+  type NotificationInboxItem,
   type NotificationPreferences,
 } from "@/lib/notifications";
 
@@ -209,19 +213,37 @@ export default function Sidebar() {
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() =>
     getReadNotificationIds(activeProfile?.id),
   );
+  const [inboxItems, setInboxItems] = useState<NotificationInboxItem[]>(() =>
+    getNotificationInbox(activeProfile?.id),
+  );
 
   useEffect(() => {
     const syncNotificationState = () => {
       setNotificationPrefs(getNotificationPreferences(activeProfile?.id));
       setReadNotificationIds(getReadNotificationIds(activeProfile?.id));
+      setInboxItems(getNotificationInbox(activeProfile?.id));
     };
     syncNotificationState();
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, syncNotificationState);
+    const unsubscribeMainInbox =
+      window.billflow?.integrations?.onNotificationInboxEntry?.((entry) => {
+        appendNotificationInbox(
+          {
+            title: entry.title,
+            detail: entry.detail,
+            href: entry.href,
+            variant: entry.variant ?? "info",
+            deliveredVia: entry.deliveredVia ?? "native",
+          },
+          activeProfile?.id,
+        );
+      });
     return () => {
       window.removeEventListener(
         NOTIFICATIONS_UPDATED_EVENT,
         syncNotificationState,
       );
+      unsubscribeMainInbox?.();
     };
   }, [activeProfile?.id]);
 
@@ -350,6 +372,13 @@ export default function Sidebar() {
     [activeAlerts, readNotificationSet],
   );
 
+  const unreadInboxItems = useMemo(
+    () => inboxItems.filter((item) => !readNotificationSet.has(item.id)),
+    [inboxItems, readNotificationSet],
+  );
+
+  const totalUnreadCount = unreadAlerts.length + unreadInboxItems.length;
+
   const inFlightOsIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -358,7 +387,7 @@ export default function Sidebar() {
       isLocked ||
       isDataLoading ||
       desktopSetup?.permissionsPending ||
-      desktopSetup?.notificationsEnabled === false ||
+      desktopSetup?.notificationsEnabled !== true ||
       !window.billflow?.digest?.notify
     ) {
       return;
@@ -870,7 +899,7 @@ export default function Sidebar() {
                 className="relative w-[42px] h-[42px] rounded-full border border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright flex items-center justify-center text-content-neutral-900 cursor-pointer"
               >
                 <Bell className="w-[17px] h-[17px]" strokeWidth={1.6} />
-                {unreadAlerts.length > 0 && (
+                {totalUnreadCount > 0 && (
                   <span className="absolute top-[10px] right-[11px] w-[7px] h-[7px] rounded-full bg-[#ff4d2a] ring-[1.5px] ring-canvas" />
                 )}
               </button>
@@ -890,15 +919,18 @@ export default function Sidebar() {
                           Activity
                         </span>
                         <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
-                          {unreadAlerts.length} unread
+                          {totalUnreadCount} unread
                         </span>
                       </div>
-                      {unreadAlerts.length > 0 && (
+                      {totalUnreadCount > 0 && (
                         <button
                           type="button"
                           onClick={() => {
                             const next = markAllNotificationsRead(
-                              activeAlerts.map((a) => a.id),
+                              [
+                                ...activeAlerts.map((a) => a.id),
+                                ...inboxItems.map((i) => i.id),
+                              ],
                               activeProfile?.id,
                             );
                             setReadNotificationIds(next);
@@ -911,7 +943,7 @@ export default function Sidebar() {
                       )}
                     </div>
 
-                    <div className="pt-2.5 space-y-2 max-h-[320px] overflow-y-auto">
+                    <div className="pt-2.5 space-y-2 max-h-[380px] overflow-y-auto">
                       {activeAlerts.map((alert) => {
                         const isRead = readNotificationSet.has(alert.id);
                         return (
@@ -976,7 +1008,125 @@ export default function Sidebar() {
                         );
                       })}
 
-                      {activeAlerts.length === 0 && (
+                      {inboxItems.length > 0 && (
+                        <div
+                          className={
+                            activeAlerts.length > 0
+                              ? "pt-2 mt-2 border-t border-line-neutral-100 space-y-2"
+                              : "space-y-2"
+                          }
+                        >
+                          <div className="flex items-center justify-between px-0.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+                              Recent notifications
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearNotificationInbox(activeProfile?.id);
+                                setInboxItems([]);
+                              }}
+                              className="text-[11px] font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                          {inboxItems.map((item) => {
+                            const isRead = readNotificationSet.has(item.id);
+                            const timeLabel = (() => {
+                              const ms = Date.parse(item.createdAt);
+                              return Number.isFinite(ms)
+                                ? new Date(ms).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
+                                : "";
+                            })();
+                            const content = (
+                              <div className="min-w-0 flex-1 text-left">
+                                <div className="flex items-center gap-1.5">
+                                  {!isRead && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+                                    />
+                                  )}
+                                  <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
+                                    {item.title}
+                                  </p>
+                                  <span
+                                    className={`ui-status-pill !py-0 !px-1.5 !text-[9.5px] ${
+                                      item.deliveredVia === "native"
+                                        ? "ui-status-pill--blue"
+                                        : "ui-status-pill--neutral"
+                                    }`}
+                                  >
+                                    {item.deliveredVia === "native"
+                                      ? "Native"
+                                      : "In-app"}
+                                  </span>
+                                </div>
+                                <p className="text-[11.5px] text-content-neutral-600 line-clamp-2">
+                                  {item.detail}
+                                </p>
+                              </div>
+                            );
+                            return (
+                              <div
+                                key={item.id}
+                                className={`w-full rounded-[12px] p-2.5 transition-colors ${
+                                  isRead
+                                    ? "bg-surface-neutral-50/50 opacity-65"
+                                    : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  {item.href ? (
+                                    <Link
+                                      href={item.href}
+                                      onClick={() => setNotificationsOpen(false)}
+                                      className="min-w-0 flex-1 text-left"
+                                    >
+                                      {content}
+                                    </Link>
+                                  ) : (
+                                    content
+                                  )}
+                                  {timeLabel && (
+                                    <span className="text-[10.5px] tabular-nums text-content-neutral-400 shrink-0">
+                                      {timeLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                {!isRead && (
+                                  <div className="mt-1.5 flex justify-end">
+                                    <button
+                                      type="button"
+                                      title="Mark as read"
+                                      aria-label={`Mark ${item.detail} as read`}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        const next = markNotificationRead(
+                                          item.id,
+                                          activeProfile?.id,
+                                        );
+                                        setReadNotificationIds(next);
+                                      }}
+                                      className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      <span>Mark as read</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeAlerts.length === 0 && inboxItems.length === 0 && (
                         <div className="py-6 text-center text-[12.5px] text-content-neutral-500">
                           No workspace alerts.
                         </div>

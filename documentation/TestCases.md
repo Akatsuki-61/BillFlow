@@ -2,7 +2,7 @@
 
 **EER4189 Software Design in Group · Team 61**
 
-**Document revision** 1.1 · 2 December 2026
+**Document revision** 1.2 · 3 December 2026
 
 ## Test objective
 
@@ -40,6 +40,16 @@ Use the IDs in Design Documentation, the updated requirements traceability matri
 | [TC-08](#tc-08) | Record expenses with a receipt and check the month boundary | Functional · period grouping | High | `REQ-EXP-01` |
 | [TC-09](#tc-09) | Reconcile monthly revenue, costs, and profit | Functional · financial reconciliation | High | `REQ-ANA-01`, `REQ-ANA-02`, `REQ-ANA-03` |
 | [TC-10](#tc-10) | Capture a follow-up job offline and verify saved data after restart | Functional · offline operation and persistence | Medium | Project specification, §§1, 3, and 5, for local AI and storage. |
+| [TC-11](#tc-11) | Create a formal proposal, export PDF, approve, and convert to invoice | Functional · proposals and conversion | High | Project specification §1; `REQ-INV-01`, `REQ-PDF-01` |
+| [TC-12](#tc-12) | Configure a monthly recurring retainer, generate on demand, and pause | Functional · recurring billing | High | Project specification §1; `REQ-INV-01` |
+| [TC-13](#tc-13) | Apply discount and tax, then correct and reverse a partial payment | Functional · tax, discount, and payment audit | High | `REQ-INV-02`, `REQ-INV-03`, `REQ-INV-07` |
+| [TC-14](#tc-14) | Move an unpaid invoice to Trash, verify exclusion, and restore it | Functional · soft delete and recovery | Medium | `REQ-INV-01`, `REQ-ANA-01` |
+| [TC-15](#tc-15) | Detect a past-due invoice, export overdue CSV, and settle in full | Functional · overdue tracking and settlement | High | `REQ-ANA-04`, `REQ-INV-07` |
+| [TC-16](#tc-16) | Export a consolidated Client Account Statement PDF and verify balances | Functional · client statement export | Medium | `REQ-CLI-01`, `REQ-PDF-01` |
+| [TC-17](#tc-17) | View the December calendar schedule and create, edit, and delete an event | UI · scheduling and calendar controls | Medium | Project specification §1 (Local Calendar Integration) |
+| [TC-18](#tc-18) | Route offline Smart Capture extraction directly to Kanban To Do tasks | Functional · AI capture to Kanban tasks | Medium | Project specification §§1, 3 (Local AI Suite) |
+| [TC-19](#tc-19) | Switch workspace Light/Dark theme and verify Executive Wave PDF template | UI · theming and document branding | Medium | Project specification §§4, 5 (Milestone 6 PDF templates & theme) |
+| [TC-20](#tc-20) | Validate backup passphrase rules, create `.bfbackup`, verify preflight, and export CSV | Functional · encrypted backup and CSV export | High | Project specification §5 (Safe Persistence & Backups) |
 
 **Traceability note.** The IDs identify requirements exercised, including partial checks, and come from §3.1 of the proposal SRS. The current desktop workflow offers task creation after the advance, uses four board stages, records delivery and payment state separately, and records contractor payouts in a separate ledger. The proposal describes an invoice-save task prompt, three stages, a parent invoice submission status, and payout posting to OPEX. TC-05 checks the delivery deadline on the work order and the financial details on its voucher. Appendix B assigns profit calculation to `REQ-ANA-04`. The detailed requirement in §3.1.12 assigns profit to `REQ-ANA-03` and overdue invoice tracking to `REQ-ANA-04`. Carry these discrepancies into the SRS review.
 
@@ -222,13 +232,176 @@ Use the IDs in Design Documentation, the updated requirements traceability matri
 
 **Postcondition and evidence.** Restore the test machine’s connection. Capture the offline extraction, reopened invoice, and selected persistence checks before resetting the test workspace.
 
+### TC-11
+
+**Feature description.** Create a formal Proposal/Quote for Palm Grove Café, export its PDF, approve it, and convert it into an unpaid invoice.
+
+**Prerequisites.** Web Design & Development profile is active and contains Palm Grove Café. Home/Overview baseline `Billed Invoices` is recorded.
+
+**Input data.** Client `Palm Grove Café`, Title `SEO Audit & Analytics Proposal`, Item `SEO Audit & Analytics Setup` (`LKR 25,000`, qty 1), Valid Until `D + 14`, Deposit `0%`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Invoices → Proposals & Quotes → New Proposal**, select `Palm Grove Café`, enter the proposal details and save. Check **Overview** `Billed Invoices`. | Proposal is created with a `QT-` code and `Draft` status; **Overview** `Billed Invoices` does not increase while still a quote. | | |
+| 2 | Export/Open the Proposal PDF and inspect its selectable text. | PDF contains selectable text with the `QT-` code, client details, line item, and `LKR 25,000`, with private delivery URL absent. | | |
+| 3 | Change quote status to **Approved** and click **Convert to Invoice → Convert Now** (`Unpaid`). | A new unpaid `LKR 25,000` invoice appears in **Invoices** and the quote becomes **Converted**. | | |
+
+**Postcondition and evidence.** Keep the converted invoice for downstream ledger checks. Capture the created proposal, exported PDF, and converted invoice.
+
+### TC-12
+
+**Feature description.** Create a monthly recurring retainer rule, generate an invoice on demand, and pause the rule.
+
+**Prerequisites.** Web Design & Development profile is active with Palm Grove Café.
+
+**Input data.** Rule title `Monthly Café Website Retainer`, Client `Palm Grove Café`, Cadence `Monthly`, Next Run Date `D`, Due Within `7` days, Item `Hosting & Security Retainer` (`LKR 15,000`), Auto Status `Unpaid (Issued)`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Invoices → Recurring Retainers → Add Recurring Rule**, enter the inputs, and click **Create Schedule**. | Rule is saved as **Active** with `Monthly` cadence and `Next run: D`. | | |
+| 2 | Click **Generate Now** on the rule, inspect **Invoices**, and return to **Recurring Retainers**. | Generates an unpaid `LKR 15,000` invoice for `Palm Grove Café` and advances `Next run` by 1 month. | | |
+| 3 | Click **Pause rule** on the recurring rule. | Rule status updates to **Paused**. | | |
+
+**Postcondition and evidence.** Keep the generated invoice and paused rule. Capture the active rule and paused state after generation.
+
+### TC-13
+
+**Feature description.** Create an invoice with fixed discount and percentage tax, record a partial payment, correct it, and reverse it while preserving audit history.
+
+**Prerequisites.** Web Design & Development profile is active with Palm Grove Café.
+
+**Input data.** Item `Performance Optimization` (`LKR 40,000`, qty 1), `Discount (LKR)` `4,000`, `Tax Rate (%)` `15`, 50% advance unchecked. Partial payment `LKR 20,000` dated `D` (`DEMO-CORR-01`). Correction `LKR 15,000`, reason `Bank fee adjusted deposit`. Reversal reason `Duplicate test entry`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Invoices → New Invoice**, enter the line item, discount, and tax, uncheck 50% advance, verify totals, and save. | Subtotal `40,000`, Discount `-4,000`, Tax (15% of `36,000`) `+5,400`, Final Total `41,400`; saved as **Unpaid**. | | |
+| 2 | Record partial payment of `LKR 20,000` (`DEMO-CORR-01`, `D`). | Payment recorded; remaining balance drops by `LKR 20,000`. | | |
+| 3 | Open **Payments & Receipts**, click **Correct payment**, set `15,000` and reason `Bank fee adjusted deposit`, and save. | Active payment updates to `LKR 15,000`; original `LKR 20,000` remains in history marked **Corrected**. | | |
+| 4 | Click **Reverse payment** on the `15,000` entry with reason `Duplicate test entry` and confirm. | Paid amount returns to `LKR 0`, full `LKR 41,400` balance is restored, status returns to **Unpaid**, and audit history stays visible. | | |
+
+**Postcondition and evidence.** Keep the unpaid invoice and audit trail. Capture the tax/discount totals, corrected payment, and reversed audit history.
+
+### TC-14
+
+**Feature description.** Move an unpaid invoice to Invoice Trash, verify exclusion from active register and Overview totals, and restore it.
+
+**Prerequisites.** Unpaid `INV-2026-002` (`LKR 18,000`, Palm Grove Café) exists in active **Invoices**.
+
+**Input data.** `INV-2026-002` (`LKR 18,000`).
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Record **Home / Overview** `Billed Invoices` and `Outstanding` totals. | Baseline totals recorded. | | |
+| 2 | In **Invoices**, choose **Actions → Move to Trash** on `INV-2026-002` and confirm. Check **Invoices** and **Overview**. | `INV-2026-002` is removed from active **Invoices** and **Overview** `Billed Invoices` / `Outstanding` drop by `LKR 18,000`. | | |
+| 3 | Open **Invoices → Trash** and click **Restore** on `INV-2026-002`. | Trash lists `INV-2026-002` with today's trash date; **Restore** removes it from Trash. | | |
+| 4 | Close Trash and inspect active **Invoices**. | `INV-2026-002` (`LKR 18,000`, **Unpaid**) is restored in active **Invoices**. | | |
+
+**Postcondition and evidence.** Keep `INV-2026-002` restored. Capture Trash dialog, reduced Overview, and restored invoice list.
+
+### TC-15
+
+**Feature description.** Flag a past-due invoice, inspect it in the Overdue Summary & Export Engine, export CSV, and clear overdue status via full payment.
+
+**Prerequisites.** Web Design & Development profile is active with Palm Grove Café.
+
+**Input data.** Item `Emergency SSL Renewal` (`LKR 10,000`, qty 1), past-due Due Date (`2026-11-10`, 23 days before `D`), advance unchecked. Settlement `LKR 10,000`, date `D`, ref `DEMO-OVERDUE-01`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Create the invoice and set its Due Date to `2026-11-10` (past due). | Invoice is saved with `Nov 10, 2026` due date. | | |
+| 2 | Open **Invoice Tools → Overdue summary and CSV**. | Overdue Summary shows `1 past due`, `Rs. 10,000.00` overdue balance, and `23 days` delinquency. | | |
+| 3 | Click **Export CSV (.csv)** and inspect the exported CSV file. | CSV exports containing the invoice code, `23` days overdue, and `10000.00` balance. | | |
+| 4 | Close dialog and record full payment (**Fill Full Balance**, `DEMO-OVERDUE-01`). | Invoice updates to **Paid** (`100 % paid`). | | |
+
+**Postcondition and evidence.** Keep the settled invoice. Capture the Overdue Summary dialog, CSV export, and Paid status.
+
+### TC-16
+
+**Feature description.** Export a consolidated Client Account Statement PDF for Palm Grove Café and verify selectable ledger totals.
+
+**Prerequisites.** Palm Grove Café has invoices and payments recorded in Web Design & Development.
+
+**Input data.** Client `Palm Grove Café`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Clients**, click **Ledger** on `Palm Grove Café`, and click **Export Statement PDF**. | Statement PDF exports cleanly without error. | | |
+| 2 | Extract selectable text and visually inspect the exported PDF. | PDF includes `Palm Grove Café`, all 6 invoices, accurate invoiced/paid/outstanding totals, active payment references, and zero private URL leaks. | | |
+
+**Postcondition and evidence.** Save the exported statement PDF and screenshot.
+
+### TC-17
+
+**Feature description.** Inspect the December 2026 schedule in Calendar and create, edit, and delete a local calendar event.
+
+**Prerequisites.** Web Design & Development profile is active on **Tasks → Calendar**.
+
+**Input data.** Event `Palm Grove Launch Review`, Date `2026-12-03`, `10:00 AM` to `11:00 AM`. Edited title `Palm Grove Launch Review (Final)`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Tasks → Calendar** and verify `December 2026` grid and workbench render cleanly. | Calendar grid and Calendar Tasks & Events workbench render without layout issues. | | |
+| 2 | Click **Schedule Event**, enter `Palm Grove Launch Review`, and click **Create Event**. | Event appears in calendar grid and Events list (`Events 1`). | | |
+| 3 | Click **Edit calendar event**, rename to `Palm Grove Launch Review (Final)`, and click **Update Event**. | Updated event title appears in calendar grid and Events list. | | |
+| 4 | Click **Delete calendar event** on `Palm Grove Launch Review (Final)`. | Event is removed and counter returns to `Events 0`. | | |
+
+**Postcondition and evidence.** Calendar retains `Events 0`. Capture created, edited, and deleted states.
+
+### TC-18
+
+**Feature description.** Extract client action items offline with Smart Capture and route them directly to Kanban To Do cards without creating an invoice.
+
+**Prerequisites.** Web Design & Development profile is active with Standard Offline AI selected.
+
+**Input data.** `From Maya Silva, Palm Grove Café. Please tackle these two tasks for our website this week: 1. Compress hero banner photos for mobile speed. 2. Add WhatsApp chat widget to contact page.`
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Smart Capture**, paste the message, and click **Extract**. | Offline extraction identifies `Palm Grove Café` and both deliverables. | | |
+| 2 | Select **Tasks** destination (removing any extra catalog suggestion) and click **Add 2 tasks**. | Both cards appear in **Tasks → To Do** for `Palm Grove Café`; invoice count does not change. | | |
+
+**Postcondition and evidence.** Keep both new To Do cards. Capture Smart Capture extraction and updated To Do board.
+
+### TC-19
+
+**Feature description.** Toggle workspace Light/Dark theme and switch Invoice PDF Template in Settings, then verify the new template on an exported PDF.
+
+**Prerequisites.** Web Design & Development profile is active; `INV-2026-001` exists.
+
+**Input data.** Theme `System` -> `Light` -> `System`; Template `Geometric Teal` -> `Executive Wave` -> `Geometric Teal`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Settings → Appearance**, switch theme to **Light**, and inspect **Settings** and **Invoices**. | UI switches cleanly to Light mode with legible contrast. | | |
+| 2 | Open **Settings → Invoice preferences**, select **Executive Wave**, open **View invoice design INV-2026-001**, click **Save as PDF**, and inspect the PDF. | Exported PDF renders the **Executive Wave** layout cleanly with `Maya Silva`, accurate totals, and no private URL leakage. | | |
+| 3 | Restore **System** theme and **Geometric Teal** default template. | Original preferences restored cleanly. | | |
+
+**Postcondition and evidence.** Capture Light mode screenshots and the Executive Wave PDF.
+
+### TC-20
+
+**Feature description.** Validate passphrase rules in Encrypted Backup, create a `.bfbackup` archive, run preflight decryption with wrong and right passphrases, and export workspace CSV.
+
+**Prerequisites.** Web Design & Development profile is active with workspace records.
+
+**Input data.** Mismatched passphrases `BillFlowQA2026!` / `BillFlowQA2026?`, valid passphrase `BillFlowQA2026!`, wrong preflight passphrase `WrongPass2026!`.
+
+| Step | Test description | Expected result | Actual result | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Open **Settings → Backup & data → Save Encrypted Backup (.bfbackup)**, test mismatched passphrases, and click **Choose Location & Save**. | Rejects mismatch and keeps dialog open without creating a file. | | |
+| 2 | Enter matching `BillFlowQA2026!`, save `.bfbackup`, and inspect file header bytes. | Creates non-empty encrypted `.bfbackup` archive (`BILLFLOW-BACKUP-3`, not plaintext SQLite/JSON). | | |
+| 3 | Click **Restore Encrypted Backup (.bfbackup)**, select the archive, test `WrongPass2026!` then `BillFlowQA2026!` via **Decrypt & Verify**, and click **Cancel**. | Wrong passphrase rejected; right passphrase displays verified client/invoice/receipt counts; **Cancel** preserves live workspace. | | |
+| 4 | Click **Export Workspace CSV** and save the CSV file. | Exports non-empty workspace CSV with current records. | | |
+
+**Postcondition and evidence.** Workspace remains intact. Capture passphrase validation, verified preflight dialog, `.bfbackup` archive, and exported CSV.
+
 ## Test results record
 
 ### Revision and execution details
 
 | Field | Entry |
 | --- | --- |
-| Revision history | Initial test cases on `main` at `df80f82`. Revision 1.1 applies the university sample format. |
+| Revision history | Initial test cases on `main` at `df80f82`. Revision 1.1 applies the university sample format. Revision 1.2 adds TC-11 through TC-20 (`3 December 2026`). |
 | Prepared for | Team 61 |
 | Reviewed by / date | |
 | Run ID / tested by | |
@@ -243,9 +416,9 @@ Update the counts from the case results for each run. The figures below describe
 
 | Functional group | Pass | Fail | On Hold | Not Executed | Not Applicable | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| UI | 0 | 0 | 0 | 2 | 0 | 2 |
-| Functional | 0 | 0 | 0 | 8 | 0 | 8 |
-| **Total** | **0** | **0** | **0** | **10** | **0** | **10** |
+| UI | 0 | 0 | 0 | 4 | 0 | 4 |
+| Functional | 0 | 0 | 0 | 16 | 0 | 16 |
+| **Total** | **0** | **0** | **0** | **20** | **0** | **20** |
 
 | Test case ID | Test result | Actual result summary / evidence | Comments or blocker | Defect ID |
 | --- | --- | --- | --- | --- |
@@ -259,6 +432,16 @@ Update the counts from the case results for each run. The figures below describe
 | TC-08 | Not Executed | | | |
 | TC-09 | Not Executed | | | |
 | TC-10 | Not Executed | | | |
+| TC-11 | Not Executed | | | |
+| TC-12 | Not Executed | | | |
+| TC-13 | Not Executed | | | |
+| TC-14 | Not Executed | | | |
+| TC-15 | Not Executed | | | |
+| TC-16 | Not Executed | | | |
+| TC-17 | Not Executed | | | |
+| TC-18 | Not Executed | | | |
+| TC-19 | Not Executed | | | |
+| TC-20 | Not Executed | | | |
 
 For each defect, record its ID, case and step, build and OS, steps to reproduce, expected and actual results, and evidence. Record severity as the functional impact and priority as the urgency of the fix. Link the retest to its run.
 

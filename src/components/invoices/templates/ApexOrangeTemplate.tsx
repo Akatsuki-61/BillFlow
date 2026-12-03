@@ -1,19 +1,17 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { ExternalLink, Phone, Mail, MapPin } from "@/components/icons";
+import { Phone, Mail, MapPin } from "@/components/icons";
 import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
 
 export function ApexOrangeTemplate({
   invoice,
   client,
   settings,
-  delivery,
   publicTerms,
   businessName,
   professionalTitle,
   documentKind,
-  openExternalLink,
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
@@ -149,19 +147,6 @@ export function ApexOrangeTemplate({
               <p className="text-xs text-slate-600 mt-0.5">
                 {invoice.clientEmail}
               </p>
-            )}
-            {delivery.hasLink && (
-              <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-700 font-medium">
-                <span className="font-bold text-[#F25C05]">Delivery:</span>
-                <button
-                  type="button"
-                  onClick={() => openExternalLink(delivery.formattedUrl)}
-                  className="text-slate-800 hover:text-[#F25C05] hover:underline flex items-center gap-1 truncate max-w-[200px]"
-                >
-                  <span className="truncate">{delivery.label}</span>
-                  <ExternalLink className="w-3 h-3 shrink-0 text-[#F25C05]" />
-                </button>
-              </div>
             )}
           </div>
         </div>

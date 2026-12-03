@@ -423,7 +423,7 @@ export function OverdueSummaryDialog({
                 <h2 className="text-[20px] font-newspaper font-bold text-content-neutral-950 tracking-[-0.02em]">
                   Overdue Invoices Summary & Export Engine
                 </h2>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
+                <span className="ui-status-pill ui-status-pill--rose">
                   {overdueList.length} past due
                 </span>
               </div>
@@ -755,12 +755,12 @@ export function OverdueSummaryDialog({
                   displayedInvoices.map((inv, idx) => {
                     const urgencyBadge =
                       inv.daysOverdue > 60
-                        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-200 dark:border-red-900"
+                        ? "ui-status-pill--red"
                         : inv.daysOverdue > 30
-                          ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border-rose-200 dark:border-rose-900"
+                          ? "ui-status-pill--rose"
                           : inv.daysOverdue > 15
-                            ? "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300 border-orange-200 dark:border-orange-900"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-900";
+                            ? "ui-status-pill--orange"
+                            : "ui-status-pill--amber";
 
                     return (
                       <tr
@@ -794,7 +794,7 @@ export function OverdueSummaryDialog({
                         </td>
                         <td className="py-3 px-3">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${urgencyBadge}`}
+                            className={`ui-status-pill ${urgencyBadge}`}
                           >
                             {inv.daysOverdue}d · {inv.agingBucket}
                           </span>

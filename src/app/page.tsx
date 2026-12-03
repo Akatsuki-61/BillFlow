@@ -269,6 +269,7 @@ export default function DashboardPage() {
       <MotionPresence>
         {toastMessage && (
           <ToastBanner
+            key={toastMessage}
             message={toastMessage}
             action={toastAction}
           />

@@ -1305,10 +1305,10 @@ export default function TasksView({
                             }
                             title="Batch Invoice Completed Tasks"
                             aria-label="Batch Invoice Completed"
-                            className={`px-2 py-1 rounded-full text-[10.5px] font-semibold border transition-all duration-150 flex items-center gap-1 cursor-pointer ${
+                            className={`ui-status-pill ui-status-pill--interactive ${
                               isBatchInvoicingMode
-                                ? "bg-accent text-white border-accent shadow-2xs"
-                                : "bg-surface border-line-neutral-200 text-content-neutral-700 hover:border-accent/50 hover:text-accent"
+                                ? "ui-status-pill--accent"
+                                : "ui-status-pill--neutral hover:text-accent"
                             }`}
                           >
                             <ListChecks className="w-3 h-3" />
@@ -1986,14 +1986,14 @@ export default function TasksView({
                       </td>
                       <td className="py-3.5 px-4">
                         <span
-                          className={`text-xs px-2.5 py-1 rounded-full font-medium capitalize ${
+                          className={`ui-status-pill capitalize ${
                             task.status === "done"
-                              ? "bg-surface-emerald-50 text-content-emerald-700"
+                              ? "ui-status-pill--emerald"
                               : task.status === "in-progress"
-                                ? "bg-surface-blue-50 text-content-blue-700"
+                                ? "ui-status-pill--blue"
                                 : task.status === "review"
-                                  ? "bg-surface-amber-50 text-content-amber-700"
-                                  : "bg-surface-neutral-100 text-content-neutral-700"
+                                  ? "ui-status-pill--amber"
+                                  : "ui-status-pill--neutral"
                           }`}
                         >
                           {task.status.replace("-", " ")}

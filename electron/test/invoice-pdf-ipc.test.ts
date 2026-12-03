@@ -3,15 +3,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { randomUUID } from "crypto";
-import { ipcMain } from "electron";
+import { createHash, randomUUID } from "crypto";
+import { ipcMain, shell } from "electron";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
-import { closeDatabaseForTesting, getSqlite, initDatabase } from "../db";
+import { closeDatabaseForTesting, getActiveProfileId, getSqlite, initDatabase } from "../db";
 import {
   buildInvoicePdfPayloadAndBuffer,
   createInvoice,
   registerInvoiceHandlers,
 } from "../ipc/invoices";
+import {
+  buildQuotePdfPayload,
+  convertQuoteToInvoice,
+  createQuote,
+  exportQuotePdf,
+  openQuotePdf,
+} from "../ipc/quotes";
 import { updateSettings } from "../ipc/settings";
 import { buildInvoiceHtml } from "../pdf-generator";
 
@@ -19,6 +26,7 @@ vi.mock("electron", () => ({
   app: undefined,
   BrowserWindow: undefined,
   ipcMain: { handle: vi.fn() },
+  shell: { openPath: vi.fn().mockResolvedValue("") },
 }));
 
 let directory: string;
@@ -143,24 +151,88 @@ it.each([
   expect(html).not.toContain(privateClientFolder);
 });
 
-it("keeps public scope terms and the proposal link on proposal PDFs", () => {
-  const proposalTerms = "Discovery and design included";
-  const proposalDeliveryUrl = "https://proposal.example.com/scope";
-  const html = buildInvoiceHtml({
-    documentKind: "quote",
-    code: "QUOTE-001",
-    issueDate: "2026-11-04",
+it.each(["client", "workspace", "explicit"] as const)(
+  "keeps a %s delivery link internal across proposal export and conversion",
+  async (source) => {
+    const clientName = "Palm Grove Cafe";
+    const itemDescription = "Website development";
+    const proposalTerms = "Discovery and design included";
+    const privateFolder = "https://private-delivery.test/folder";
+    if (source === "workspace") updateSettings({ defaultDeliveryUrl: privateFolder });
+    const quote = createQuote({
+      code: "QT-2026-001",
+      issueDate: "2026-11-04",
+      currency: "USD",
+      items: [{ description: itemDescription, quantity: 2, unitPriceCents: 12500 }],
+      amountCents: 23750,
+      discountCents: 2500,
+      taxCents: 1250,
+      notes: proposalTerms,
+      deliveryUrl: source === "explicit" ? privateFolder : undefined,
+      newClient: {
+        name: clientName,
+        contactPerson,
+        email: "cafe@example.com",
+        currency: "USD",
+        driveUrl: source === "client" ? privateFolder : undefined,
+      },
+    });
+    expect(quote.deliveryUrl).toBe(privateFolder);
+
+    const publicValues = [
+      "PROPOSAL",
+      quote.code,
+      clientName,
+      contactPerson,
+      itemDescription,
+      "237.50",
+      proposalTerms,
+    ];
+    for (const template of [
+      "geometric-teal", "executive-wave", "scarlet-modern", "apex-orange", "noir-crimson",
+    ]) {
+      const { payload } = buildQuotePdfPayload(quote.id, template);
+      expect(JSON.stringify(payload)).not.toContain(privateFolder);
+      const html = buildInvoiceHtml(payload);
+      for (const value of publicValues) expect(html).toContain(value);
+      expect(html).not.toMatch(/private-delivery\.test|Open Delivery Location|Delivery Endpoint/);
+    }
+
+    const { filePath } = await exportQuotePdf(quote.id);
+    const text = await fallbackPdfText(fs.readFileSync(filePath));
+    for (const value of publicValues) expect(text).toContain(value);
+    expect(text).not.toMatch(/private-delivery\.test|Open Delivery Location|Delivery Endpoint/);
+
+    const converted = convertQuoteToInvoice({ quoteId: quote.id, status: "UNPAID" });
+    expect(converted.quote.deliveryUrl).toBe(privateFolder);
+    expect(converted.invoice.deliveryUrl).toBe(privateFolder);
+    expect(converted.invoice.items?.[0].description).toBe(itemDescription);
+  },
+);
+
+it("opens a regenerated managed proposal PDF when a legacy export exists", async () => {
+  const quote = createQuote({
+    code: "QT-2026-002",
     currency: "USD",
-    status: "DRAFT",
-    items: [],
+    items: [{ description: "Consulting", quantity: 1, unitPriceCents: 10000 }],
     amountCents: 10000,
-    client: { name: "Website client", contactPerson },
-    business: {},
-    publicTerms: proposalTerms,
-    proposalDeliveryUrl,
+    newClient: { name: "Website client", email: "client@example.com", currency: "USD" },
+    deliveryUrl: privateClientFolder,
   });
-  expect(html).toContain(proposalTerms);
-  expect(html).toContain(proposalDeliveryUrl);
+  const oldDigest = createHash("sha256")
+    .update(`${getActiveProfileId()}:quote:${quote.id}`)
+    .digest("hex")
+    .slice(0, 12);
+  const oldPath = path.join(directory, `Proposal-${quote.code}-${oldDigest}.pdf`);
+  fs.writeFileSync(oldPath, privateClientFolder);
+
+  await expect(openQuotePdf(quote.id)).resolves.toEqual({ success: true });
+  const openedPath = vi.mocked(shell.openPath).mock.lastCall?.[0];
+  expect(openedPath).toBeDefined();
+  expect(openedPath).not.toBe(oldPath);
+  const text = await fallbackPdfText(fs.readFileSync(openedPath!));
+  expect(text).toContain(quote.code);
+  expect(text).not.toContain("private-client.test");
 });
 
 it("renders Geometric Teal, Executive Wave, Scarlet Modern, and Apex Orange templates correctly", () => {

@@ -25,6 +25,11 @@ type StatementRow = {
   payments: Array<{ date: string; amount: number; reference?: string }>;
 };
 
+type StatementColumn = {
+  label: string;
+  kind?: "reference" | "wrap" | "number";
+};
+
 const money = (cents: number) =>
   (cents / 100).toLocaleString("en-US", {
     minimumFractionDigits: 2,
@@ -55,12 +60,27 @@ export function statementHtml(
   const heading = kind === "Client" ? "Invoices" : "Work orders";
   const paymentHeading =
     kind === "Client" ? "Payments received" : "Payouts recorded";
-  const table = (headers: string[], rows: string[][], numericColumns = 0) => {
+  const table = (
+    columns: StatementColumn[],
+    rows: string[][],
+  ) => {
     if (!rows.length) return '<p class="empty">No records.</p>';
-    const alignment = (index: number) =>
-      index >= headers.length - numericColumns ? ' class="number"' : "";
-    return `<table><thead><tr>${headers.map((h, index) => `<th scope="col"${alignment(index)}>${escapeHtml(h)}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map((row) => `<tr>${row.map((cell, index) => `<td${alignment(index)}>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const headingRow = columns.map(({ label, kind }) =>
+      `<th scope="col"${kind === "number" ? ' class="number"' : ""}>${escapeHtml(label)}</th>`,
+    ).join("");
+    const bodyRows = rows.map((row) => {
+      const cells = row.map((cell, index) => {
+        const kind = columns[index].kind;
+        const value = escapeHtml(cell);
+        if (kind === "number")
+          return `<td class="number"><span>${value.replaceAll(",", ",<wbr>")}</span></td>`;
+        if (kind === "reference")
+          return `<td class="reference"><span>${value}</span></td>`;
+        return kind === "wrap" ? `<td class="wrap">${value}</td>` : `<td>${value}</td>`;
+      }).join("");
+      return `<tr>${cells}</tr>`;
+    }).join("");
+    return `<table><thead><tr>${headingRow}</tr></thead><tbody>${bodyRows}</tbody></table>`;
   };
   const ordered = [...records].sort(
     (a, b) => a.date.localeCompare(b.date) || a.code.localeCompare(b.code),
@@ -76,9 +96,13 @@ export function statementHtml(
       table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
       thead{display:table-header-group}
       tr{break-inside:avoid}
-      th,td{padding:7px 8px;text-align:left;vertical-align:top;border-bottom:1px solid #d8e2e3;overflow-wrap:anywhere}
+      th,td{padding:7px 8px;text-align:left;vertical-align:top;border-bottom:1px solid #d8e2e3;white-space:nowrap}
       th{background:#eaf3f1;color:#174b44;font-size:9pt}
-      .number{text-align:right;white-space:nowrap}
+      .number{text-align:right}
+      td.reference>span,td.number>span{display:inline-block;inline-size:max-content;white-space:normal}
+      td.reference>span{max-inline-size:17ch;overflow-wrap:anywhere}
+      td.number>span{max-inline-size:13ch}
+      td.wrap{white-space:normal;overflow-wrap:anywhere}
       .empty{font-style:italic}
     </style></head><body>
     <header><p>${escapeHtml(business || "BillFlow")}</p><h1>${kind} statement</h1>
@@ -86,10 +110,10 @@ export function statementHtml(
     <h2>Balances by currency</h2>
     ${table(
       [
-        "Currency",
-        kind === "Client" ? "Invoiced" : "Agreed fees",
-        "Paid",
-        "Outstanding",
+        { label: "Currency" },
+        { label: kind === "Client" ? "Invoiced" : "Agreed fees", kind: "number" },
+        { label: "Paid", kind: "number" },
+        { label: "Outstanding", kind: "number" },
       ],
       [...totals]
         .sort(([a], [b]) => a.localeCompare(b))
@@ -99,18 +123,17 @@ export function statementHtml(
           money(total.paid),
           money(total.balance),
         ]),
-      3,
     )}
     <h2>${heading}</h2>
     ${table(
       [
-        "Reference",
-        kind === "Client" ? "Issue date" : "Payout due",
-        "Description",
-        "Currency",
-        "Amount",
-        "Paid",
-        "Balance",
+        { label: "Reference", kind: "reference" },
+        { label: kind === "Client" ? "Issue date" : "Payout due" },
+        { label: "Description", kind: "wrap" },
+        { label: "Currency" },
+        { label: "Amount", kind: "number" },
+        { label: "Paid", kind: "number" },
+        { label: "Balance", kind: "number" },
       ],
       ordered.map((r) => [
         r.code,
@@ -121,11 +144,16 @@ export function statementHtml(
         money(r.paid),
         money(r.balance),
       ]),
-      3,
     )}
     <h2>${paymentHeading}</h2>
     ${table(
-      ["Reference", "Payment date", "Payment reference", "Currency", "Amount"],
+      [
+        { label: "Reference", kind: "reference" },
+        { label: "Payment date" },
+        { label: "Payment reference", kind: "wrap" },
+        { label: "Currency" },
+        { label: "Amount", kind: "number" },
+      ],
       ordered.flatMap((record) =>
         record.payments.map((p) => [
           record.code,
@@ -135,7 +163,6 @@ export function statementHtml(
           money(p.amount),
         ]),
       ),
-      1,
     )}
     </body></html>`;
 }

@@ -78,6 +78,7 @@ export interface OnboardingProfileSlot {
   role: ProfileRole;
   subtitle: string;
   avatar: ProfileAvatar;
+  photoData?: string | null;
   accent: AccentPreference;
   defaultCurrency: Currency;
   invoicePrefix: string;

@@ -222,6 +222,7 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
 /* Toast feedback notifications always appear on the topmost layer above all modals, overlays, and drawers. */
 [data-motion-surface="toast"] {
   z-index: 9999 !important;
+  animation: none;
 }
 
 @keyframes page-settle {
@@ -316,6 +317,7 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
 :root {
   --sidebar-width: 0px;
   --ui-radius-control: 12px;
+  --ui-radius-status-pill: 8px;
   --ui-radius-card: 26px;
   --ui-shadow: var(--ui-card-shadow);
   --ui-shadow-md:
@@ -476,16 +478,170 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 12px;
-  border-radius: 9999px;
-  background: var(--ui-surface-pure);
-  border: 1px solid var(--ui-card-rim);
-  box-shadow: var(--ui-pill-shadow);
-  font-size: 12.5px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: var(--ui-keycap-bg);
+  border: 1px solid var(--ui-keycap-border);
+  box-shadow: var(--ui-keycap-shadow);
+  font-size: 12px;
   line-height: 16px;
   font-weight: 500;
   color: var(--ui-text);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Unified 3D Squircle Status Pills */
+.ui-status-pill {
+  --pill-bg: var(--ui-keycap-bg);
+  --pill-border: var(--ui-keycap-border);
+  --pill-text: var(--ui-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--ui-radius-status-pill);
+  background: var(--pill-bg);
+  border: 1px solid var(--pill-border);
+  color: var(--pill-text);
+  box-shadow:
+    0 2px 4px -1px rgba(0, 0, 0, 0.11),
+    0 1px 1.5px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:root[data-theme="dark"] .ui-status-pill {
+  --pill-text: #d4d8e4;
+  box-shadow:
+    0 2px 5px -1px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ui-status-pill--interactive {
+  cursor: pointer;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    filter var(--motion-fast) var(--motion-ease);
+}
+.ui-status-pill--interactive:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+  filter: brightness(1.03);
+}
+.ui-status-pill--interactive:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.ui-status-pill--neutral {
+  --pill-bg: var(--ui-keycap-bg);
+  --pill-border: var(--ui-keycap-border);
+  --pill-text: var(--ui-secondary);
+}
+:root[data-theme="dark"] .ui-status-pill--neutral {
+  --pill-text: #d4d8e4;
+}
+
+.ui-status-pill--emerald {
+  --pill-bg: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+  --pill-border: #a7f3d0;
+  --pill-text: #047857;
+}
+:root[data-theme="dark"] .ui-status-pill--emerald {
+  --pill-bg: linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, rgba(5, 150, 105, 0.16) 100%);
+  --pill-border: rgba(52, 211, 153, 0.34);
+  --pill-text: #6ee7b7;
+}
+
+.ui-status-pill--blue {
+  --pill-bg: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  --pill-border: #bfdbfe;
+  --pill-text: #1d4ed8;
+}
+:root[data-theme="dark"] .ui-status-pill--blue {
+  --pill-bg: linear-gradient(180deg, rgba(59, 130, 246, 0.24) 0%, rgba(37, 99, 235, 0.16) 100%);
+  --pill-border: rgba(96, 165, 250, 0.34);
+  --pill-text: #93c5fd;
+}
+
+.ui-status-pill--amber {
+  --pill-bg: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  --pill-border: #fde68a;
+  --pill-text: #b45309;
+}
+:root[data-theme="dark"] .ui-status-pill--amber {
+  --pill-bg: linear-gradient(180deg, rgba(245, 158, 11, 0.24) 0%, rgba(217, 119, 6, 0.16) 100%);
+  --pill-border: rgba(251, 191, 36, 0.34);
+  --pill-text: #fcd34d;
+}
+
+.ui-status-pill--orange {
+  --pill-bg: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
+  --pill-border: #fed7aa;
+  --pill-text: #c2410c;
+}
+:root[data-theme="dark"] .ui-status-pill--orange {
+  --pill-bg: linear-gradient(180deg, rgba(249, 115, 22, 0.24) 0%, rgba(234, 88, 12, 0.16) 100%);
+  --pill-border: rgba(251, 146, 60, 0.36);
+  --pill-text: #fdba74;
+}
+
+.ui-status-pill--rose {
+  --pill-bg: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+  --pill-border: #fecdd3;
+  --pill-text: #be123c;
+}
+:root[data-theme="dark"] .ui-status-pill--rose {
+  --pill-bg: linear-gradient(180deg, rgba(244, 63, 94, 0.24) 0%, rgba(225, 29, 72, 0.16) 100%);
+  --pill-border: rgba(251, 113, 133, 0.36);
+  --pill-text: #fda4af;
+}
+
+.ui-status-pill--red {
+  --pill-bg: linear-gradient(180deg, #fef2f2 0%, #fee2e2 100%);
+  --pill-border: #fecaca;
+  --pill-text: #b91c1c;
+}
+:root[data-theme="dark"] .ui-status-pill--red {
+  --pill-bg: linear-gradient(180deg, rgba(239, 68, 68, 0.26) 0%, rgba(185, 28, 28, 0.18) 100%);
+  --pill-border: rgba(248, 113, 113, 0.38);
+  --pill-text: #fca5a5;
+}
+
+.ui-status-pill--purple {
+  --pill-bg: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%);
+  --pill-border: #ddd6fe;
+  --pill-text: #6d28d9;
+}
+:root[data-theme="dark"] .ui-status-pill--purple {
+  --pill-bg: linear-gradient(180deg, rgba(139, 92, 246, 0.24) 0%, rgba(109, 40, 217, 0.16) 100%);
+  --pill-border: rgba(167, 139, 250, 0.36);
+  --pill-text: #c4b5fd;
+}
+
+.ui-status-pill--accent {
+  --pill-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme-accent-solid) 11%, #ffffff) 0%,
+    color-mix(in srgb, var(--theme-accent-solid) 18%, #ffffff) 100%
+  );
+  --pill-border: color-mix(in srgb, var(--theme-accent-solid) 28%, transparent);
+  --pill-text: var(--theme-accent-deep-solid);
+}
+:root[data-theme="dark"] .ui-status-pill--accent {
+  --pill-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme-accent-solid) 26%, #181a24) 0%,
+    color-mix(in srgb, var(--theme-accent-solid) 16%, #14161f) 100%
+  );
+  --pill-border: color-mix(in srgb, var(--theme-accent-solid) 42%, rgba(255, 255, 255, 0.12));
+  --pill-text: color-mix(in srgb, var(--theme-accent-solid) 55%, #ffffff);
 }
 
 /* Zentra 3D Tactile Neutral Control Pill (Matches Active Toggle Highlight 1:1) */
@@ -2634,24 +2790,39 @@ input[type="checkbox"] {
   align-items: center;
   justify-content: flex-start;
   gap: 7px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  border: 1px solid var(--ui-keycap-border);
+  border-radius: var(--ui-radius-status-pill);
+  background: var(--ui-keycap-bg);
   color: var(--ui-secondary);
-  padding: 6px 0;
+  box-shadow:
+    0 1.5px 3px -1px rgba(0, 0, 0, 0.12),
+    0 1px 1.5px rgba(0, 0, 0, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  padding: 4px 10px;
   font-size: 12px;
-  line-height: 1.5;
-  font-weight: 400;
+  line-height: 1.4;
+  font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
+}
+:root[data-theme="dark"] .record-status {
+  color: #e4e6ef;
+  box-shadow:
+    0 2px 5px -1px rgba(0, 0, 0, 0.42),
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 button.record-status {
   cursor: pointer;
-  transition: background 160ms ease;
-  padding-inline: 8px;
-  margin-left: -8px;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
 }
 button.record-status:hover {
-  background: var(--ui-inset);
+  background: var(--ui-keycap-bg-hover);
+  border-color: var(--ui-keycap-border-hover);
+  box-shadow: var(--ui-keycap-shadow-hover);
 }
 button.record-status:focus-visible {
   outline: 2px solid var(--theme-accent);
@@ -3289,7 +3460,6 @@ button:active:not(:disabled) i.fa-solid.fa-rotate {
 }
 
 .bf-toast-popup {
-  animation: bf-toast-pop-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   overflow: hidden;
 }
 

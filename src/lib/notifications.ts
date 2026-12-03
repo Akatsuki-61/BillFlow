@@ -66,7 +66,49 @@ export interface WorkspaceNotification {
   severity: "urgent" | "warning" | "info";
 }
 
+export interface NotificationInboxItem {
+  id: string;
+  title: string;
+  detail: string;
+  href?: string;
+  variant: "success" | "info" | "error";
+  deliveredVia: "in-app" | "native";
+  createdAt: string;
+}
+
 export const NOTIFICATIONS_UPDATED_EVENT = "billflow:notifications-updated";
+export type NotificationDeliveryMode = "in-app" | "native";
+export const NOTIFICATION_MODE_UPDATED_EVENT =
+  "billflow:notification-mode-updated";
+const DELIVERY_MODE_STORAGE_KEY = "billflow.notification_delivery_mode";
+
+export function getNotificationDeliveryMode(): NotificationDeliveryMode {
+  const storage = getStorage();
+  if (!storage) return "in-app";
+  try {
+    return storage.getItem(DELIVERY_MODE_STORAGE_KEY) === "native"
+      ? "native"
+      : "in-app";
+  } catch {
+    return "in-app";
+  }
+}
+
+export function setNotificationDeliveryMode(
+  mode: NotificationDeliveryMode,
+): void {
+  const storage = getStorage();
+  if (storage) {
+    try {
+      storage.setItem(DELIVERY_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(NOTIFICATION_MODE_UPDATED_EVENT));
+  }
+}
 
 function prefsStorageKey(profileId?: string | null): string {
   return `billflow.notification_prefs.${profileId || "default"}`;
@@ -74,6 +116,92 @@ function prefsStorageKey(profileId?: string | null): string {
 
 function readStorageKey(profileId?: string | null): string {
   return `billflow.notification_read.${profileId || "default"}`;
+}
+
+function inboxStorageKey(profileId?: string | null): string {
+  return `billflow.notification_inbox.${profileId || "default"}`;
+}
+
+const MAX_INBOX_ITEMS = 50;
+const INBOX_DEDUPE_WINDOW_MS = 3000;
+
+export function getNotificationInbox(
+  profileId?: string | null,
+): NotificationInboxItem[] {
+  const storage = getStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(inboxStorageKey(profileId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is NotificationInboxItem =>
+        Boolean(item) &&
+        typeof item.id === "string" &&
+        typeof item.title === "string" &&
+        typeof item.detail === "string" &&
+        typeof item.createdAt === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function appendNotificationInbox(
+  input: Omit<NotificationInboxItem, "id" | "createdAt"> & {
+    id?: string;
+    createdAt?: string;
+  },
+  profileId?: string | null,
+): NotificationInboxItem {
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  const title = input.title.trim() || "Notification";
+  const detail = input.detail.trim();
+  const existing = getNotificationInbox(profileId);
+  const nowMs = Date.parse(createdAt) || Date.now();
+
+  const duplicate = existing.find((item) => {
+    if (item.title !== title || item.detail !== detail) return false;
+    const itemMs = Date.parse(item.createdAt);
+    return Number.isFinite(itemMs) && Math.abs(nowMs - itemMs) <= INBOX_DEDUPE_WINDOW_MS;
+  });
+  if (duplicate) return duplicate;
+
+  const entry: NotificationInboxItem = {
+    id:
+      input.id ??
+      `inbox:${nowMs}:${Math.random().toString(36).slice(2, 8)}`,
+    title,
+    detail,
+    ...(input.href ? { href: input.href } : {}),
+    variant: input.variant,
+    deliveredVia: input.deliveredVia,
+    createdAt,
+  };
+
+  const next = [entry, ...existing].slice(0, MAX_INBOX_ITEMS);
+  const storage = getStorage();
+  if (storage) {
+    try {
+      storage.setItem(inboxStorageKey(profileId), JSON.stringify(next));
+      emitNotificationsUpdated();
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return entry;
+}
+
+export function clearNotificationInbox(profileId?: string | null): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(inboxStorageKey(profileId));
+    emitNotificationsUpdated();
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 function osSentStoragePrefix(profileId?: string | null): string {

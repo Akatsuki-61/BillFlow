@@ -191,12 +191,6 @@ export function buildInvoiceHtmlScarletModern(data: InvoicePdfPayload): string {
       color: #64748B;
       line-height: 1.5;
     }
-    .delivery-link {
-      margin-top: 4px;
-      color: #E5252A;
-      font-size: 11.5px;
-      font-weight: 700;
-    }
 
     .payment-row {
       display: flex;
@@ -487,7 +481,6 @@ export function buildInvoiceHtmlScarletModern(data: InvoicePdfPayload): string {
         ${data.client.contactPerson ? `<div class="client-detail">${escapeHtml(data.client.contactPerson)}</div>` : ""}
         ${data.client.phone ? `<div class="client-detail">Phone: ${escapeHtml(data.client.phone)}</div>` : ""}
         ${data.client.email ? `<div class="client-detail">${escapeHtml(data.client.email)}</div>` : ""}
-        ${data.documentKind === "quote" && data.proposalDeliveryUrl ? `<div class="delivery-link">Delivery: ${escapeHtml(data.proposalDeliveryUrl)}</div>` : ""}
       </div>
     </div>
 

@@ -1,6 +1,6 @@
 import fs from "fs";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { formatMoney, resolveBrandIcon } from "./pdf-templates";
+import { formatMoney, getDocumentLabels, resolveBrandIcon } from "./pdf-templates";
 import type { InvoicePdfPayload, WorkOrderPdfPayload } from "./pdf-generator";
 
 // Color Palette adapted creativesly from the geometric EPS design template
@@ -18,6 +18,7 @@ const cLightBg = rgb(0.96, 0.98, 0.98); // Ultra light tinted background
 export async function generateInvoicePdfBufferFallback(
   data: InvoicePdfPayload,
 ): Promise<Buffer> {
+  const labels = getDocumentLabels(data);
   const doc = await PDFDocument.create();
   const page = doc.addPage([595.28, 841.89]); // Standard A4
   const W = 595.28;
@@ -119,8 +120,8 @@ export async function generateInvoicePdfBufferFallback(
 
   // 2. TOP-RIGHT: INVOICE TITLE & METADATA
   const rightX = W - margin;
-  page.drawText("INVOICE", {
-    x: rightX - 128,
+  page.drawText(labels.title, {
+    x: rightX - fontBold.widthOfTextAtSize(labels.title, 28),
     y: H - 78,
     size: 28,
     font: fontBold,
@@ -147,9 +148,9 @@ export async function generateInvoicePdfBufferFallback(
     metaY -= 13;
   };
 
-  drawMetaRow("Invoice No.:", data.code);
+  drawMetaRow(labels.codeLabel, data.code);
   drawMetaRow("Date:", data.issueDate);
-  if (data.dueDate) drawMetaRow("Due Date:", data.dueDate);
+  if (data.dueDate) drawMetaRow(labels.dueDateLabel, data.dueDate);
 
   // Status Badge
   const statusDisplay = data.status.replace("_", " ");
@@ -302,7 +303,7 @@ export async function generateInvoicePdfBufferFallback(
   const col3X = W - margin - 150;
   const sectionTopY = y;
 
-  page.drawText("Invoice to:", {
+  page.drawText(labels.recipientHeading, {
     x: col1X,
     y: sectionTopY,
     size: 10,
@@ -348,25 +349,6 @@ export async function generateInvoicePdfBufferFallback(
     });
     c1Y -= 11;
   }
-  const delivery = data.documentKind === "quote" && data.proposalDeliveryUrl;
-  if (delivery) {
-    page.drawText("Delivery Endpoint:", {
-      x: col1X,
-      y: c1Y,
-      size: 7.5,
-      font: fontBold,
-      color: cTextMuted,
-    });
-    c1Y -= 10;
-    page.drawText(delivery.slice(0, 36), {
-      x: col1X,
-      y: c1Y,
-      size: 7.5,
-      font: fontBold,
-      color: cTeal,
-    });
-  }
-
   page.drawText("Payment Info:", {
     x: col2X,
     y: sectionTopY,
@@ -460,7 +442,7 @@ export async function generateInvoicePdfBufferFallback(
     color: cTeal,
   });
 
-  drawTotal("Total:", data.amountCents, true, true);
+  drawTotal(labels.totalLabel, data.amountCents, true, true);
 
   if (data.advanceCents && data.advanceCents > 0) {
     drawTotal("Required Advance:", data.advanceCents, true, false);
