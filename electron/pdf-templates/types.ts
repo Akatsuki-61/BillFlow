@@ -26,7 +26,6 @@ export interface InvoicePdfPayload {
   amountCents: number;
   paidCents?: number;
   paymentUrl?: string | null;
-  proposalDeliveryUrl?: string | null;
   publicTerms?: string | null;
   client: {
     name: string;

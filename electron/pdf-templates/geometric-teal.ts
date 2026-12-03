@@ -252,12 +252,6 @@ export function buildInvoiceHtmlGeometricTeal(data: InvoicePdfPayload): string {
       color: #718096;
       line-height: 1.5;
     }
-    .delivery-link {
-      margin-top: 6px;
-      color: #00A887;
-      font-weight: 700;
-      word-break: break-all;
-    }
 
     .totals-card {
       text-align: right;
@@ -427,7 +421,6 @@ export function buildInvoiceHtmlGeometricTeal(data: InvoicePdfPayload): string {
           ${data.client.contactPerson ? `<div>${escapeHtml(data.client.contactPerson)}</div>` : ""}
           ${data.client.email ? `<div>${escapeHtml(data.client.email)}</div>` : ""}
           ${data.client.phone ? `<div>${escapeHtml(data.client.phone)}</div>` : ""}
-          ${data.documentKind === "quote" && data.proposalDeliveryUrl ? `<div class="delivery-link">${escapeHtml(data.proposalDeliveryUrl)}</div>` : ""}
         </div>
       </div>
 

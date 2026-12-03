@@ -1,6 +1,5 @@
 import type { InvoiceWithClient, Client } from "@/types/billing";
 import type { AppSettings } from "@/types/settings";
-import type { ResolvedDeliveryLink } from "@/lib/deliveryUrl";
 
 export type DocumentKind = "invoice" | "quote";
 
@@ -24,12 +23,10 @@ export interface InvoiceTemplateProps {
   client?: Client;
   clients: Client[];
   settings: AppSettings | null;
-  delivery: ResolvedDeliveryLink;
   publicTerms?: string | null;
   businessName: string;
   professionalTitle: string;
   documentKind?: DocumentKind;
-  openExternalLink: (url: string) => void;
   formatMoney: (cents: number, currency: string) => string;
   formatDate: (dateStr: string) => string;
 }

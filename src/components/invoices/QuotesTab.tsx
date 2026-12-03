@@ -81,7 +81,6 @@ function toPreviewInvoice(quote: QuoteWithClient): InvoiceWithClient {
     issueDate: quote.issueDate,
     dueDate: quote.validUntil ?? null,
     status: "DRAFT",
-    deliveryUrl: quote.deliveryUrl ?? null,
     notes: quote.notes ?? null,
     createdAt: quote.createdAt,
     updatedAt: quote.updatedAt,
