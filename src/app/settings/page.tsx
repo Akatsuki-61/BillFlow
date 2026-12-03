@@ -1290,7 +1290,7 @@ function SettingsContent() {
                           })
                         }
                         placeholder={
-                          "Bank: Chase / Wise&#10;Account Name: Alex Carter&#10;Account No: 1234 5678 9012&#10;PayPal or Wise Tag: alex@example.com"
+                          "Bank: Chase / Wise\nAccount Name: Alex Carter\nAccount No: 1234 5678 9012\nPayPal or Wise Tag: alex@example.com"
                         }
                         className="ui-field ui-textarea w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors resize-none font-mono leading-relaxed"
                       />
