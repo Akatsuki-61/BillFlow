@@ -128,6 +128,9 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 app.setName("BillFlow");
+if (process.platform === "win32") {
+  app.setAppUserModelId("com.billflow.desktop");
+}
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {

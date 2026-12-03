@@ -4,7 +4,11 @@ import { getDb, getSqlite } from "./db";
 import { settings } from "./db/schema";
 import { addDaysToDateKey } from "../src/lib/recurring-schedule";
 import { ipcMain } from "./security";
-import { desktopNotificationsEnabled } from "./desktop-setup";
+import {
+  desktopNotificationsEnabled,
+  emitNotificationInboxEntry,
+  resolveNotificationIcon,
+} from "./desktop-setup";
 import { isWorkspaceUnlocked } from "./workspace-session";
 import { getOrCreateSettings } from "./ipc/settings";
 import { formatError } from "./ipc/errors";
@@ -248,9 +252,11 @@ export function maybeSendDailyDigest(options?: {
       (typeof Notification.isSupported !== "function" ||
         Notification.isSupported())
     ) {
+      const icon = resolveNotificationIcon();
       const note = new Notification({
         title: summary.headline,
         body: summary.body,
+        ...(icon ? { icon } : {}),
       });
       if (options?.navigate && typeof note.on === "function") {
         note.on("click", () => options.navigate?.(targetRoute));
@@ -258,6 +264,13 @@ export function maybeSendDailyDigest(options?: {
       if (typeof note.show === "function") {
         note.show();
       }
+      emitNotificationInboxEntry({
+        title: summary.headline,
+        detail: summary.body,
+        href: targetRoute,
+        variant: "info",
+        deliveredVia: "native",
+      });
     }
   } catch {
     // Non-fatal in headless / test environments
@@ -310,7 +323,12 @@ export function sendWorkspaceNotification(
       (typeof Notification.isSupported !== "function" ||
         Notification.isSupported())
     ) {
-      const note = new Notification({ title, body });
+      const icon = resolveNotificationIcon();
+      const note = new Notification({
+        title,
+        body,
+        ...(icon ? { icon } : {}),
+      });
       if (navigate && typeof note.on === "function") {
         note.on("click", () => navigate(route));
       }

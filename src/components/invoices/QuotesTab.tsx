@@ -52,11 +52,11 @@ const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
 };
 
 const QUOTE_STATUS_CLASSES: Record<QuoteStatus, string> = {
-  DRAFT: "bg-surface-neutral-100 text-content-neutral-700 border-line-neutral-200",
-  SENT: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30",
-  APPROVED: "bg-surface-emerald-50 text-content-emerald-700 border-line-emerald-200",
-  DECLINED: "bg-surface-rose-50 text-content-rose-600 border-line-rose-200",
-  CONVERTED: "bg-accent-faint text-accent-deep-solid border-border-accent dark:text-accent",
+  DRAFT: "ui-status-pill--neutral",
+  SENT: "ui-status-pill--blue",
+  APPROVED: "ui-status-pill--emerald",
+  DECLINED: "ui-status-pill--rose",
+  CONVERTED: "ui-status-pill--purple",
 };
 
 function defaultValidUntil(issueDate: string): string {
@@ -625,7 +625,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {quote.status === "CONVERTED" ? (
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${QUOTE_STATUS_CLASSES.CONVERTED}`}
+                          className={`ui-status-pill ${QUOTE_STATUS_CLASSES.CONVERTED}`}
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           <span>
@@ -645,7 +645,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                               e.target.value as Exclude<QuoteStatus, "CONVERTED">,
                             )
                           }
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer outline-none ${QUOTE_STATUS_CLASSES[quote.status]}`}
+                          className={`ui-status-pill ui-status-pill--interactive outline-none ${QUOTE_STATUS_CLASSES[quote.status]}`}
                         >
                           <option value="DRAFT">Draft</option>
                           <option value="SENT">Sent</option>

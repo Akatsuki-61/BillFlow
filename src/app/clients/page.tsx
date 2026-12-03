@@ -1034,31 +1034,30 @@ function ClientsContent() {
                         <span className="truncate">{client.phone}</span>
                       </div>
                     )}
-                    {client.driveUrl && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          onClick={(e) => openExternalLink(client.driveUrl, e)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-faint dark:bg-accent-soft text-accent dark:text-accent text-[11px] font-medium hover:underline cursor-pointer max-w-full truncate"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                          <span className="truncate">
-                            Open Delivery Repository
-                          </span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 </div>
 
                 {/* Bottom Action Footer */}
-                <div className="mt-4 pt-3.5 border-t border-line-neutral-100 flex items-center justify-between">
-                  <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
+                <div className="mt-4 pt-3.5 border-t border-line-neutral-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="ui-status-pill ui-status-pill--neutral">
                     {client.invoicesCount}{" "}
                     {client.invoicesCount === 1 ? "invoice" : "invoices"}
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {client.driveUrl && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        title="Open Delivery Repository"
+                        aria-label={`Open Delivery Repository for ${client.name}`}
+                        onClick={(e) => openExternalLink(client.driveUrl, e)}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>Files</span>
+                      </Button>
+                    )}
+
                     <Button
                       variant="secondary"
                       size="small"
@@ -1764,27 +1763,15 @@ function ClientsContent() {
 
                 {/* Invoices List Table */}
                 <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <h4 className="text-xs font-semibold text-content-neutral-900 uppercase tracking-wider">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+                    <h4 className="text-xs font-semibold text-content-neutral-900 uppercase tracking-wider whitespace-nowrap">
                       Invoices & Payment Records
                     </h4>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          const target = selectedClientForHistory;
-                          setSelectedClientForHistory(null);
-                          setMarginDrawerInvoice(null);
-                          setMarginReturnFocus(document.getElementById(`client-options-${target.id}`));
-                          setMarginDrawerClient(target);
-                        }}
-                      >
-                        <TrendingUp className="w-3.5 h-3.5 text-accent" />
-                        <span>Project Margin (P&amp;L)</span>
-                      </Button>
+                    <div className="flex flex-wrap items-center gap-2">
                       {isElectron && (
                         <Button
                           variant="secondary"
+                          size="small"
                           disabled={exportingStatement}
                           onClick={() =>
                             void exportClientStatement(
@@ -1796,7 +1783,8 @@ function ClientsContent() {
                         </Button>
                       )}
                       <Button
-                        variant="ghost"
+                        variant="secondary"
+                        size="small"
                         onClick={() => {
                           router.push(
                             `/invoices?new=1&client=${selectedClientForHistory.id}`,
@@ -1806,9 +1794,9 @@ function ClientsContent() {
                         <Plus className="w-3 h-3" />
                         <span>New Invoice</span>
                       </Button>
-                      <span className="text-content-neutral-300">·</span>
                       <Button
-                        variant="ghost"
+                        variant="secondary"
+                        size="small"
                         onClick={() => {
                           router.push(
                             `/invoices?client=${selectedClientForHistory.id}`,
@@ -1856,17 +1844,19 @@ function ClientsContent() {
                               </td>
                               <td className="py-3 px-4">
                                 <span
-                                  className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  className={`ui-status-pill ${
                                     inv.status === "PAID"
-                                      ? "bg-surface-emerald-100 text-content-emerald-700"
+                                      ? "ui-status-pill--emerald"
                                       : inv.status === "OVERDUE"
-                                        ? "bg-surface-rose-100 text-content-rose-700"
-                                        : inv.status === "DRAFT"
-                                          ? "bg-surface-neutral-100 text-content-neutral-600"
-                                          : "bg-surface-blue-100 text-content-blue-700"
+                                        ? "ui-status-pill--rose"
+                                        : inv.status === "ADVANCE_PAID"
+                                          ? "ui-status-pill--amber"
+                                          : inv.status === "DRAFT"
+                                            ? "ui-status-pill--neutral"
+                                            : "ui-status-pill--blue"
                                   }`}
                                 >
-                                  {inv.status}
+                                  {inv.status.replace("_", " ")}
                                 </span>
                               </td>
                             </tr>

@@ -45,7 +45,7 @@ export function ToastBanner({
       kind="toast"
       role="status"
       aria-live="polite"
-      className={`bf-toast-popup zentra-toast ${
+      className={`zentra-toast ${
         isError ? "zentra-toast--error" : ""
       } ${
         stacked ? "relative" : "fixed bottom-6 right-6 z-[9999]"

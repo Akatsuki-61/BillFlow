@@ -38,6 +38,12 @@ import {
   syncAppBadgeCount,
 } from "../digest";
 import {
+  desktopNotificationsEnabled,
+  setDesktopNotificationsEnabled,
+} from "../desktop-setup";
+import { getRootDb } from "../db";
+import { appSetup } from "../db/schema";
+import {
   buildQuotePdfPayload,
   convertQuoteToInvoice,
   createQuote,
@@ -494,6 +500,27 @@ describe("Section 6 high-impact features", () => {
     );
     mockNotifications.at(-1)?.click?.();
     expect(navigatedRoutes).toEqual(["/", "/invoices"]);
+
+    // Toggling native notifications triggers OS presenter and disabling returns to in-app mode
+    getRootDb()
+      .insert(appSetup)
+      .values({
+        id: 1,
+        permissionsPending: false,
+        notificationsEnabled: false,
+        calendarConnected: false,
+      })
+      .onConflictDoNothing()
+      .run();
+    expect(desktopNotificationsEnabled()).toBe(false);
+
+    const beforeCount = mockNotifications.length;
+    expect(setDesktopNotificationsEnabled(true)).toBeNull();
+    expect(desktopNotificationsEnabled()).toBe(true);
+    expect(mockNotifications.length).toBeGreaterThan(beforeCount);
+
+    expect(setDesktopNotificationsEnabled(false)).toBeNull();
+    expect(desktopNotificationsEnabled()).toBe(false);
   });
 
   it("isolates quotes from AR & analytics, renders PROPOSAL across all 5 templates, and converts in 1 click without double-conversion", () => {

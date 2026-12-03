@@ -129,7 +129,10 @@ async function invoke(channel: string, ...args: unknown[]) {
 }
 
 async function requestIntegration(
-  channel: "integrations:requestNotifications" | "integrations:connectCalendar",
+  channel:
+    | "integrations:requestNotifications"
+    | "integrations:disableNotifications"
+    | "integrations:connectCalendar",
 ): Promise<void> {
   const message: string | null = await invoke(channel);
   if (message) throw new Error(message);
@@ -209,9 +212,37 @@ if (process.isMainFrame && trustedDocument)
     },
     integrations: {
       requestNotifications: () => requestIntegration("integrations:requestNotifications"),
+      disableNotifications: () => requestIntegration("integrations:disableNotifications"),
       openNotificationSettings: (): Promise<void> =>
         invoke("integrations:openNotificationSettings"),
       connectCalendar: () => requestIntegration("integrations:connectCalendar"),
+      onNotificationInboxEntry: (
+        callback: (entry: {
+          title: string;
+          detail: string;
+          href?: string;
+          variant?: "success" | "info" | "error";
+          deliveredVia?: "native" | "in-app";
+        }) => void,
+      ) => {
+        const listener = (_event: Electron.IpcRendererEvent, entry: unknown) => {
+          if (entry && typeof entry === "object") {
+            callback(
+              entry as {
+                title: string;
+                detail: string;
+                href?: string;
+                variant?: "success" | "info" | "error";
+                deliveredVia?: "native" | "in-app";
+              },
+            );
+          }
+        };
+        ipcRenderer.on("notifications:inbox-entry", listener);
+        return () => {
+          ipcRenderer.removeListener("notifications:inbox-entry", listener);
+        };
+      },
     },
     expenses: {
       list: (filter?: {

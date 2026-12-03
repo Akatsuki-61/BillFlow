@@ -325,4 +325,37 @@ describe("Netflix-Style Multi-Profile Engine, Password Locks & Role Onboarding",
     const createdTasks = listTasks();
     expect(createdTasks[0].assignee.name).toBe("AI Development");
   });
+
+  it("persists custom avatar photoData during onboarding while keeping profiles.json free of photoData", () => {
+    const tinyPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const onboarded = completeProfileOnboarding({
+      studioName: "Photo Studio",
+      defaultCurrency: "USD",
+      guidedSetup: true,
+      profiles: [
+        {
+          name: "Alex Rivera",
+          role: "general",
+          subtitle: "",
+          avatar: "layers",
+          photoData: tinyPng,
+          accent: "emerald",
+          defaultCurrency: "USD",
+          invoicePrefix: "INV-",
+          seedRoleCatalog: false,
+        },
+      ],
+    });
+    expect(onboarded.profiles[0]).toMatchObject({
+      avatar: "layers",
+      accent: "emerald",
+      photoData: tinyPng,
+    });
+
+    const mirror = JSON.parse(
+      fs.readFileSync(path.join(directory, "profiles.json"), "utf8"),
+    );
+    expect(mirror.profiles.some((p: Record<string, unknown>) => "photoData" in p)).toBe(false);
+  });
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bell } from "@/components/icons";
-import { Button } from "@/components/ui/Workspace";
+import { Button, SegmentedControl } from "@/components/ui/Workspace";
 import { useToast } from "@/context/ToastContext";
 import { useProfiles } from "@/context/ProfileContext";
 import { useData, useSettings } from "@/lib/data/DataProvider";
@@ -14,8 +14,10 @@ import {
   NOTIFICATION_CATEGORY_META,
   NOTIFICATIONS_UPDATED_EVENT,
   getNotificationPreferences,
+  setNotificationDeliveryMode,
   setNotificationPreferences,
   type NotificationCategory,
+  type NotificationDeliveryMode,
   type NotificationPreferences,
 } from "@/lib/notifications";
 
@@ -151,7 +153,13 @@ export function FinancialDigestSettings() {
     prefsState.profileId === activeProfile?.id
       ? prefsState.prefs
       : getNotificationPreferences(activeProfile?.id);
-  const notificationsDisabled = desktopSetup?.notificationsEnabled === false;
+  const notificationsEnabled = desktopSetup?.notificationsEnabled === true;
+  const notificationsDisabled = !notificationsEnabled;
+  const notificationMode: NotificationDeliveryMode = notificationsEnabled
+    ? "native"
+    : "in-app";
+  const isWindows =
+    typeof window !== "undefined" && window.billflow?.platform === "win32";
 
   useEffect(() => {
     const syncPrefs = () => {
@@ -221,15 +229,36 @@ export function FinancialDigestSettings() {
     }
   };
 
-  const enableNotifications = async () => {
-    if (!window.billflow) return;
+  const handleChangeNotificationMode = async (
+    nextMode: NotificationDeliveryMode,
+  ) => {
+    if (nextMode === notificationMode) return;
+    if (!window.billflow) {
+      setNotificationDeliveryMode(nextMode);
+      return;
+    }
     setIsBusy(true);
     try {
-      await window.billflow.integrations.requestNotifications();
-      await refreshProfiles();
-      showToast("Desktop notifications enabled in BillFlow. Delivery follows your system settings.");
+      if (nextMode === "native") {
+        await window.billflow.integrations.requestNotifications();
+        setNotificationDeliveryMode("native");
+        await refreshProfiles();
+        showToast(
+          "Native OS notifications enabled. Delivery follows your system settings.",
+        );
+      } else {
+        await window.billflow.integrations.disableNotifications?.();
+        setNotificationDeliveryMode("in-app");
+        await refreshProfiles();
+        showToast("Switched to in-app notifications.");
+      }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not enable notifications.", "error");
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update notification mode.",
+        "error",
+      );
     } finally {
       setIsBusy(false);
     }
@@ -242,12 +271,48 @@ export function FinancialDigestSettings() {
     >
       <div>
         <h2 id="digest-settings-heading" className="font-semibold">
-          Financial digest
+          Notifications &amp; digest
         </h2>
         <p className="text-content-neutral-600">
-          Get a daily notification for overdue invoices, tasks due today, and
-          upcoming vendor payouts.
+          Choose between in-app toasts or native OS notifications, and manage
+          your daily financial digest.
         </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-neutral-200 pt-4">
+        <div className="min-w-[200px] flex-1">
+          <p className="font-medium">Notification delivery</p>
+          <p className="text-xs text-content-neutral-600 mt-0.5">
+            {notificationMode === "native"
+              ? "BillFlow sends alerts through your device’s native notification center."
+              : "Toasts appear inside BillFlow without system notification popups."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl<NotificationDeliveryMode>
+            label="Notification delivery mode"
+            value={notificationMode}
+            onChange={(mode) => {
+              if (!isBusy) void handleChangeNotificationMode(mode);
+            }}
+            options={[
+              { value: "in-app", label: "In-app toasts" },
+              { value: "native", label: "Native OS" },
+            ]}
+          />
+          {isElectron && notificationMode === "native" && (
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              disabled={isBusy}
+              onClick={() =>
+                void window.billflow?.integrations?.openNotificationSettings()
+              }
+            >
+              {isWindows ? "Windows settings" : "System settings"}
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-neutral-200 pt-4">
         <div className="flex items-center gap-2">
@@ -271,10 +336,16 @@ export function FinancialDigestSettings() {
           type="button"
           variant="secondary"
           disabled={!isElectron || isBusy}
-          onClick={() => void (notificationsDisabled ? enableNotifications() : handleSendTestDigest())}
+          onClick={() =>
+            void (notificationsDisabled
+              ? handleChangeNotificationMode("native")
+              : handleSendTestDigest())
+          }
         >
           <Bell size={15} aria-hidden="true" />
-          {notificationsDisabled ? "Enable desktop notifications" : "Send test notification"}
+          {notificationsDisabled
+            ? "Enable native notifications"
+            : "Send test notification"}
         </Button>
       </div>
       {digestSummary && (

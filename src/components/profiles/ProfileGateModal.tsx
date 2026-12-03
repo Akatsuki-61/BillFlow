@@ -24,7 +24,9 @@ import {
   KeyRound,
   Hash,
   Type,
+  Upload,
 } from "@/components/icons";
+import { readLocalImage } from "@/components/ui/ImageUpload";
 import { useProfiles } from "@/context/ProfileContext";
 import {
   PROFILE_ROLE_LIST,
@@ -118,6 +120,8 @@ export function ProfileGateModal() {
   const [formRole, setFormRole] = useState<ProfileRole>("software-engineering");
   const [formCustomRoleText, setFormCustomRoleText] = useState("");
   const [formAvatar, setFormAvatar] = useState<ProfileAvatar>("code");
+  const [formPhotoData, setFormPhotoData] = useState<string | null>(null);
+  const formPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [formAccent, setFormAccent] = useState<AccentPreference>("blue");
   const [formCurrency, setFormCurrency] = useState<Currency>("USD");
   const [formInvoicePrefix, setFormInvoicePrefix] = useState("SE-");
@@ -168,6 +172,7 @@ export function ProfileGateModal() {
       setFormRole(nextPreset.role);
       setFormCustomRoleText(nextPreset.label);
       setFormAvatar(nextPreset.avatar);
+      setFormPhotoData(null);
       setFormAccent(nextPreset.accent);
       setFormCurrency(
         (settings?.defaultCurrency as Currency) ||
@@ -414,6 +419,7 @@ export function ProfileGateModal() {
           role: formRole,
           subtitle: roleSubtitle,
           avatar: formAvatar,
+          photoData: formPhotoData,
           accent: formAccent,
           defaultCurrency: formCurrency,
           invoicePrefix: formInvoicePrefix.trim() || "INV-",
@@ -894,6 +900,7 @@ export function ProfileGateModal() {
                   <div className="flex flex-col items-center">
                     <ProfileAvatarTile
                       avatar={formAvatar}
+                      photoData={formPhotoData}
                       accent={formAccent}
                       size="xl"
                       hasPassword={formEnablePassword}
@@ -904,6 +911,48 @@ export function ProfileGateModal() {
                     <span className="text-xs text-zinc-400 truncate max-w-[160px]">
                       {formCustomRoleText.trim() || "Custom Role"}
                     </span>
+                    <input
+                      ref={formPhotoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        void readLocalImage(file, 360, 360)
+                          .then((encoded) => {
+                            setErrorMsg(null);
+                            setFormPhotoData(encoded);
+                          })
+                          .catch((err) => {
+                            setErrorMsg(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not load photo.",
+                            );
+                          });
+                      }}
+                    />
+                    <div className="mt-2.5 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => formPhotoInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/[0.12] cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" />
+                        {formPhotoData ? "Change photo" : "Upload photo"}
+                      </button>
+                      {formPhotoData && (
+                        <button
+                          type="button"
+                          onClick={() => setFormPhotoData(null)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Accent Swatches */}
@@ -950,9 +999,12 @@ export function ProfileGateModal() {
                           <button
                             key={av}
                             type="button"
-                            onClick={() => setFormAvatar(av)}
+                            onClick={() => {
+                              setFormAvatar(av);
+                              setFormPhotoData(null);
+                            }}
                             className={`h-9 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
-                              selected
+                              !formPhotoData && selected
                                 ? "bg-white text-zinc-950 border-white"
                                 : "bg-white/[0.04] text-zinc-400 border-white/10 hover:bg-white/[0.1] hover:text-white"
                             }`}

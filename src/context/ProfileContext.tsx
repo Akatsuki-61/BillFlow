@@ -20,6 +20,7 @@ import {
 } from "@/types/profiles";
 import { useTheme } from "@/context/ThemeContext";
 import { useDataRefresh } from "@/lib/data/DataProvider";
+import { setNotificationDeliveryMode } from "@/lib/notifications";
 
 export type ProfileModalMode = "select" | "manage" | "create";
 
@@ -146,6 +147,11 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       setMaxProfiles(res.maxProfiles || MAX_PROFILES);
       setNeedsOnboarding(res.needsOnboarding);
       setDesktopSetup(res.desktopSetup ?? null);
+      if (typeof res.desktopSetup?.notificationsEnabled === "boolean") {
+        setNotificationDeliveryMode(
+          res.desktopSetup.notificationsEnabled ? "native" : "in-app",
+        );
+      }
 
       const active =
         res.profiles.find((p) => p.id === res.activeProfileId) ??

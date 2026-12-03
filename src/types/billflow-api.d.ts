@@ -145,8 +145,18 @@ export interface BillFlowAPI extends WorkflowAPI {
   };
   integrations: {
     requestNotifications: () => Promise<void>;
+    disableNotifications?: () => Promise<void>;
     openNotificationSettings: () => Promise<void>;
     connectCalendar: () => Promise<void>;
+    onNotificationInboxEntry?: (
+      callback: (entry: {
+        title: string;
+        detail: string;
+        href?: string;
+        variant?: "success" | "info" | "error";
+        deliveredVia?: "native" | "in-app";
+      }) => void,
+    ) => () => void;
   };
   expenses: {
     list: (filter?: {

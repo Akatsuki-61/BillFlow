@@ -15,15 +15,32 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { ArrowLeft, ArrowRight, Bell, CalendarDays, Plus } from "@/components/icons";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  CalendarDays,
+  Check,
+  Plus,
+  Trash2,
+  Upload,
+} from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
+import { readLocalImage } from "@/components/ui/ImageUpload";
+import { setNotificationDeliveryMode } from "@/lib/notifications";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import type { Currency } from "@/types/billing";
-import { PROFILE_ROLE_PRESETS } from "@/types/profiles";
-import { ProfileAvatarTile } from "./ProfileAvatarTile";
+import type { AccentPreference } from "@/lib/theme";
+import { PROFILE_ROLE_PRESETS, type ProfileAvatar } from "@/types/profiles";
+import {
+  PROFILE_ACCENT_STYLES,
+  PROFILE_AVATAR_ICONS,
+  ProfileAvatarTile,
+} from "./ProfileAvatarTile";
 
 const steps = [
   "name",
+  "avatar",
   "company",
   "email",
   "currency",
@@ -126,14 +143,22 @@ export function FirstRunOnboarding() {
     refreshProfiles,
   } = useProfiles();
   const isMac = useIsMac();
+  const isWindows =
+    typeof window !== "undefined" && window.billflow?.platform === "win32";
   const reducedMotion = useReducedMotion();
   const isPresent = useIsPresent();
   const [draft, setDraft] = useState({
     name: "",
+    avatar: starterProfile.avatar as ProfileAvatar,
+    accent: starterProfile.accent as AccentPreference,
+    photoData: null as string | null,
     company: "",
     email: "",
     currency: "USD" as Currency,
   });
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
   const [step, setStep] = useState<Step>("picker");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
@@ -223,6 +248,25 @@ export function FirstRunOnboarding() {
     go("review");
   }
 
+  async function handlePhotoFile(file: File | null) {
+    setPhotoError("");
+    if (!file) {
+      setDraft((prev) => ({ ...prev, photoData: null }));
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const encoded = await readLocalImage(file, 360, 360);
+      setDraft((prev) => ({ ...prev, photoData: encoded }));
+    } catch (failure) {
+      setPhotoError(
+        failure instanceof Error ? failure.message : "Could not load photo.",
+      );
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   function saveProfile() {
     void run("profile", async () => {
       await completeOnboarding({
@@ -235,8 +279,9 @@ export function FirstRunOnboarding() {
             name: draft.name.trim(),
             role: starterProfile.role,
             subtitle: "",
-            avatar: starterProfile.avatar,
-            accent: starterProfile.accent,
+            avatar: draft.avatar,
+            photoData: draft.photoData,
+            accent: draft.accent,
             defaultCurrency: draft.currency,
             invoicePrefix: starterProfile.invoicePrefix,
             password: password || undefined,
@@ -377,6 +422,201 @@ export function FirstRunOnboarding() {
                     {nextButton}
                   </div>
                 </form>
+              )}
+
+              {current === "avatar" && (
+                <section aria-labelledby="setup-avatar-title">
+                  <h1
+                    id="setup-avatar-title"
+                    data-setup-focus
+                    tabIndex={-1}
+                    className={titleStyle}
+                  >
+                    Choose your profile icon
+                  </h1>
+                  <p className={hintStyle}>
+                    Pick an icon and accent color, or upload a photo. You can
+                    change this anytime in Settings.
+                  </p>
+
+                  <div
+                    className="mt-6 rounded-2xl border border-slate-600 bg-white/[0.04] p-5 space-y-5"
+                    onDragOver={(event) => {
+                      if (event.dataTransfer?.types?.includes("Files")) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const file = event.dataTransfer.files?.[0] ?? null;
+                      if (file && !photoBusy) void handlePhotoFile(file);
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center gap-4 border-b border-white/15 pb-4">
+                      <ProfileAvatarTile
+                        name={draft.name.trim() || "Profile"}
+                        avatar={draft.avatar}
+                        accent={draft.accent}
+                        photoData={draft.photoData}
+                        size="xl"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={photoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          hidden
+                          onChange={(event) => {
+                            const file = event.target.files?.[0] ?? null;
+                            if (file) void handlePhotoFile(file);
+                            event.target.value = "";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className={secondaryStyle}
+                          disabled={photoBusy}
+                          onClick={() => photoInputRef.current?.click()}
+                        >
+                          <Upload size={16} aria-hidden="true" />
+                          {photoBusy
+                            ? "Uploading…"
+                            : draft.photoData
+                              ? "Change photo"
+                              : "Upload photo"}
+                        </button>
+                        {draft.photoData && (
+                          <button
+                            type="button"
+                            className={secondaryStyle}
+                            disabled={photoBusy}
+                            onClick={() => void handlePhotoFile(null)}
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {photoError && (
+                      <p role="alert" className="text-sm text-rose-200">
+                        {photoError}
+                      </p>
+                    )}
+
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <div>
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-300">
+                          Icon
+                        </p>
+                        <div className="grid grid-cols-4 gap-2">
+                          {(
+                            Object.entries(PROFILE_AVATAR_ICONS) as Array<
+                              [
+                                ProfileAvatar,
+                                (typeof PROFILE_AVATAR_ICONS)[ProfileAvatar],
+                              ]
+                            >
+                          ).map(([icon, Icon]) => {
+                            const selected =
+                              !draft.photoData && draft.avatar === icon;
+                            const label =
+                              icon === "cpu"
+                                ? "CPU"
+                                : icon[0].toUpperCase() + icon.slice(1);
+                            return (
+                              <button
+                                key={icon}
+                                type="button"
+                                aria-pressed={selected}
+                                title={label}
+                                aria-label={label}
+                                onClick={() =>
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    avatar: icon,
+                                    photoData: null,
+                                  }))
+                                }
+                                className={`relative grid h-11 place-items-center rounded-xl border transition-colors cursor-pointer ${
+                                  selected
+                                    ? "border-white bg-white text-slate-950"
+                                    : "border-white/15 bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]"
+                                }`}
+                              >
+                                <Icon className="size-4.5" strokeWidth={1.8} />
+                                {selected && (
+                                  <span className="sr-only">Selected</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-300">
+                          Accent color
+                        </p>
+                        <div className="flex flex-wrap gap-2.5">
+                          {(
+                            Object.entries(PROFILE_ACCENT_STYLES) as Array<
+                              [
+                                AccentPreference,
+                                (typeof PROFILE_ACCENT_STYLES)[AccentPreference],
+                              ]
+                            >
+                          ).map(([accentKey, style]) => {
+                            const selected = draft.accent === accentKey;
+                            return (
+                              <button
+                                key={accentKey}
+                                type="button"
+                                aria-pressed={selected}
+                                aria-label={style.label}
+                                title={style.label}
+                                onClick={() =>
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    accent: accentKey,
+                                  }))
+                                }
+                                className={`grid size-10 place-items-center rounded-full border transition-transform cursor-pointer ${
+                                  selected
+                                    ? "scale-105 border-white ring-2 ring-white/80 ring-offset-2 ring-offset-[#0c1019]"
+                                    : "border-white/25 opacity-80 hover:opacity-100"
+                                }`}
+                                style={{ backgroundColor: style.swatch }}
+                              >
+                                {selected && (
+                                  <Check size={16} className="text-white" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      className={secondaryStyle}
+                      onClick={back}
+                    >
+                      <ArrowLeft size={16} aria-hidden="true" /> Back
+                    </button>
+                    <button
+                      type="button"
+                      className={primaryStyle}
+                      onClick={() => go("company")}
+                    >
+                      Continue <ArrowRight size={17} aria-hidden="true" />
+                    </button>
+                  </div>
+                </section>
               )}
 
               {current === "currency" && (
@@ -552,8 +792,10 @@ export function FirstRunOnboarding() {
                   <div className="mt-6 rounded-2xl border border-slate-600 bg-white/[0.04] p-5">
                     <div className="flex items-center gap-4">
                       <ProfileAvatarTile
-                        avatar={starterProfile.avatar}
-                        accent={starterProfile.accent}
+                        name={draft.name.trim()}
+                        avatar={draft.avatar}
+                        accent={draft.accent}
+                        photoData={draft.photoData}
                       />
                       <h2 className="min-w-0 break-words text-lg font-semibold">
                         {draft.name.trim()}
@@ -632,30 +874,74 @@ export function FirstRunOnboarding() {
                         <h2 className="font-semibold">Notifications</h2>
                         <p className="mt-0.5 text-xs leading-5 text-slate-300">
                           {desktopSetup?.notificationsEnabled
-                            ? "Enabled in BillFlow. Delivery follows your system settings."
-                            : "Get reminders for due tasks, invoices, and payouts."}
+                            ? isWindows
+                              ? "Windows notifications are active. Check Windows settings if banners are muted."
+                              : "System notifications are active. Allow BillFlow in the system prompt if asked."
+                            : "In-app notifications are enabled by default. Switch to System if you want OS alerts."}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        className={secondaryStyle}
-                        disabled={Boolean(busy)}
-                        onClick={() =>
-                          void run("notifications", async () => {
-                            const integrations = window.billflow!.integrations;
-                            if (desktopSetup?.notificationsEnabled) {
-                              await integrations.openNotificationSettings();
-                            } else {
-                              await integrations.requestNotifications();
-                              await refreshProfiles();
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          className="inline-flex rounded-xl border border-white/20 bg-white/[0.04] p-1"
+                          role="group"
+                          aria-label="Notification style"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={!desktopSetup?.notificationsEnabled}
+                            disabled={Boolean(busy)}
+                            onClick={() =>
+                              void run("notifications", async () => {
+                                await window.billflow!.integrations.disableNotifications?.();
+                                setNotificationDeliveryMode("in-app");
+                                await refreshProfiles();
+                              })
                             }
-                          })
-                        }
-                      >
-                        {desktopSetup?.notificationsEnabled
-                          ? "System settings"
-                          : "Enable notifications"}
-                      </button>
+                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                              !desktopSetup?.notificationsEnabled
+                                ? "bg-white text-slate-950"
+                                : "text-slate-200 hover:bg-white/10"
+                            }`}
+                          >
+                            In-app
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={Boolean(
+                              desktopSetup?.notificationsEnabled,
+                            )}
+                            disabled={Boolean(busy)}
+                            onClick={() =>
+                              void run("notifications", async () => {
+                                await window.billflow!.integrations.requestNotifications();
+                                setNotificationDeliveryMode("native");
+                                await refreshProfiles();
+                              })
+                            }
+                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                              desktopSetup?.notificationsEnabled
+                                ? "bg-white text-slate-950"
+                                : "text-slate-200 hover:bg-white/10"
+                            }`}
+                          >
+                            System
+                          </button>
+                        </div>
+                        {desktopSetup?.notificationsEnabled && (
+                          <button
+                            type="button"
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-sky-200 underline underline-offset-4 hover:text-white cursor-pointer"
+                            disabled={Boolean(busy)}
+                            onClick={() =>
+                              void run("notifications", async () => {
+                                await window.billflow!.integrations.openNotificationSettings();
+                              })
+                            }
+                          >
+                            {isWindows ? "Windows settings" : "System settings"}
+                          </button>
+                        )}
+                      </div>
                     </li>
                     {isMac && (
                       <li className="flex flex-wrap items-center gap-3 py-4">

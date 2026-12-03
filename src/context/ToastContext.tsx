@@ -11,6 +11,13 @@ import React, {
 } from "react";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { ToastBanner } from "@/components/ui/ToastBanner";
+import {
+  appendNotificationInbox,
+  getNotificationDeliveryMode,
+  NOTIFICATION_MODE_UPDATED_EVENT,
+  type NotificationDeliveryMode,
+} from "@/lib/notifications";
+import { activeProfileScope } from "@/lib/profile-scope";
 
 export type ToastVariant = "success" | "error" | "info";
 
@@ -52,8 +59,20 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastState[]>([]);
+  const [deliveryMode, setDeliveryMode] = useState<NotificationDeliveryMode>(
+    () => getNotificationDeliveryMode(),
+  );
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    const sync = () => setDeliveryMode(getNotificationDeliveryMode());
+    sync();
+    window.addEventListener(NOTIFICATION_MODE_UPDATED_EVENT, sync);
+    return () => {
+      window.removeEventListener(NOTIFICATION_MODE_UPDATED_EVENT, sync);
+    };
+  }, []);
 
   const clearTimer = useCallback((id: number) => {
     const timer = timersRef.current.get(id);
@@ -79,19 +98,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [clearTimer],
   );
 
-  const showToast = useCallback(
+  const enqueueInAppToast = useCallback(
     (
       message: React.ReactNode,
-      variantOrOptions?: ToastVariant | ToastOptions,
-    ): number => {
-      const opts: ToastOptions =
-        typeof variantOrOptions === "string"
-          ? { type: variantOrOptions }
-          : variantOrOptions || {};
-      const type: ToastVariant = opts.type || "success";
-      const durationMs = opts.durationMs ?? 3600;
-      const id = ++seqRef.current;
-
+      type: ToastVariant,
+      durationMs: number,
+      opts: ToastOptions,
+      id: number,
+    ) => {
       const nextToast: ToastState = {
         id,
         message,
@@ -131,10 +145,70 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         }, durationMs);
         timersRef.current.set(id, timer);
       }
-
-      return id;
     },
     [clearTimer],
+  );
+
+  const showToast = useCallback(
+    (
+      message: React.ReactNode,
+      variantOrOptions?: ToastVariant | ToastOptions,
+    ): number => {
+      const opts: ToastOptions =
+        typeof variantOrOptions === "string"
+          ? { type: variantOrOptions }
+          : variantOrOptions || {};
+      const type: ToastVariant = opts.type || "success";
+      const durationMs = opts.durationMs ?? 3600;
+      const id = ++seqRef.current;
+
+      const logToBellInbox = (deliveredVia: "in-app" | "native") => {
+        if (typeof message !== "string") return;
+        const trimmed = message.trim();
+        if (!trimmed) return;
+        appendNotificationInbox(
+          {
+            title: type === "error" ? "Alert" : "Notification",
+            detail: trimmed,
+            variant: type,
+            deliveredVia,
+          },
+          activeProfileScope(),
+        );
+      };
+
+      if (
+        deliveryMode === "native" &&
+        typeof message === "string" &&
+        !opts.action &&
+        typeof window !== "undefined" &&
+        window.billflow?.digest?.notify
+      ) {
+        void window.billflow.digest
+          .notify({
+            title: type === "error" ? "BillFlow · Alert" : "BillFlow",
+            body: message,
+          })
+          .then((result) => {
+            if (result?.sent) {
+              logToBellInbox("native");
+            } else {
+              logToBellInbox("in-app");
+              enqueueInAppToast(message, type, durationMs, opts, id);
+            }
+          })
+          .catch(() => {
+            logToBellInbox("in-app");
+            enqueueInAppToast(message, type, durationMs, opts, id);
+          });
+        return id;
+      }
+
+      logToBellInbox("in-app");
+      enqueueInAppToast(message, type, durationMs, opts, id);
+      return id;
+    },
+    [deliveryMode, enqueueInAppToast],
   );
 
   useEffect(() => {
