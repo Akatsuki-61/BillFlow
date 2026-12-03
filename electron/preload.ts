@@ -662,4 +662,42 @@ if (process.isMainFrame && trustedDocument)
         ipcRenderer.removeListener("navigate-to", handler);
       };
     },
+    app: {
+      onQuitConfirmRequest: (
+        callback: (payload: {
+          requestId: string;
+          source: "window-close" | "quit-command";
+        }) => void,
+      ) => {
+        const listener = (
+          _event: Electron.IpcRendererEvent,
+          payload: {
+            requestId: string;
+            source: "window-close" | "quit-command";
+          },
+        ) => callback(payload);
+        ipcRenderer.on("app:quit-confirm-request", listener);
+        return () => {
+          ipcRenderer.removeListener("app:quit-confirm-request", listener);
+        };
+      },
+      ackQuitConfirm: (requestId: string) => {
+        ipcRenderer.send("app:quit-confirm-ack", requestId);
+      },
+      onQuitConfirmCanceled: (callback: (requestId: string) => void) => {
+        const listener = (_event: Electron.IpcRendererEvent, requestId: string) =>
+          callback(requestId);
+        ipcRenderer.on("app:quit-confirm-canceled", listener);
+        return () => {
+          ipcRenderer.removeListener("app:quit-confirm-canceled", listener);
+        };
+      },
+      respondQuitConfirm: (payload: {
+        requestId: string;
+        confirmed: boolean;
+        remember: boolean;
+      }) => {
+        ipcRenderer.send("app:quit-confirm-response", payload);
+      },
+    },
   });

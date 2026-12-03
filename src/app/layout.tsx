@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { ProfileProvider } from "@/context/ProfileContext";
 import { ProfileGateHost } from "@/components/profiles/ProfileGateHost";
+import { QuitConfirmDialog } from "@/components/ui/QuitConfirmDialog";
 import { InputPickerEnhancer } from "@/components/ui/InputPickerEnhancer";
 import { themeBootstrap } from "@/lib/theme";
 import {
@@ -88,6 +89,7 @@ export default function RootLayout({
                     </UpdateProvider>
                   </ProfileWorkspace>
                   <ProfileGateHost />
+                  <QuitConfirmDialog />
                 </ProfileProvider>
               </ReportingProvider>
             </DataProvider>

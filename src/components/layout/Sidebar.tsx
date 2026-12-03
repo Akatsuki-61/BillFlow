@@ -911,7 +911,7 @@ export default function Sidebar() {
                       )}
                     </div>
 
-                    <div className="py-2.5 space-y-2 max-h-[320px] overflow-y-auto">
+                    <div className="pt-2.5 space-y-2 max-h-[320px] overflow-y-auto">
                       {activeAlerts.map((alert) => {
                         const isRead = readNotificationSet.has(alert.id);
                         return (
@@ -981,25 +981,6 @@ export default function Sidebar() {
                           No workspace alerts.
                         </div>
                       )}
-                    </div>
-
-                    <div className="pt-2 border-t border-line-neutral-100 flex items-center justify-between gap-2">
-                      <Link
-                        href="/support"
-                        onClick={() => setNotificationsOpen(false)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100"
-                      >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        Support & Guide
-                      </Link>
-                      <Link
-                        href="/settings"
-                        onClick={() => setNotificationsOpen(false)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-[10px] text-[12.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100"
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                        Settings
-                      </Link>
                     </div>
                   </MotionSurface>
                 )}

@@ -773,10 +773,9 @@ function SettingsContent() {
         </p>
       )}
 
-      <PageHeader title="Settings" />
-
       <div className="settings-layout">
         <aside className="settings-sidebar">
+          <PageHeader title="Settings" />
           <p className="settings-nav-label">YOUR WORKSPACE</p>
           <nav aria-label="Settings section">
             {(

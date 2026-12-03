@@ -509,6 +509,21 @@ export interface BillFlowAPI extends WorkflowAPI {
   onWorkspaceLocked?: (callback: () => void) => () => void;
   onDataChanged: (callback: (change?: WorkspaceChange) => void) => () => void;
   onNavigate?: (callback: (route: string) => void) => () => void;
+  app?: {
+    onQuitConfirmRequest: (
+      callback: (payload: {
+        requestId: string;
+        source: "window-close" | "quit-command";
+      }) => void,
+    ) => () => void;
+    ackQuitConfirm: (requestId: string) => void;
+    onQuitConfirmCanceled: (callback: (requestId: string) => void) => () => void;
+    respondQuitConfirm: (payload: {
+      requestId: string;
+      confirmed: boolean;
+      remember: boolean;
+    }) => void;
+  };
 }
 
 

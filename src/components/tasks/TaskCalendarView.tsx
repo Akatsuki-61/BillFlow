@@ -7,16 +7,23 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { m } from "motion/react";
-import { SPRING_NAV_GLIDE } from "@/lib/motion";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import {
+  SPRING_NAV_GLIDE,
+  SPRING_MENU_POPOVER,
+  EXIT_MENU_POPOVER,
+  POPOVER_INITIAL_SCALE,
+} from "@/lib/motion";
 import { useProfiles } from "@/context/ProfileContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Calendar as CalendarIcon,
   Clock,
   Plus,
+  Check,
   CheckCircle2,
   AlertCircle,
   MapPin,
@@ -27,6 +34,7 @@ import {
   Pencil,
   RefreshCw,
   CheckSquare,
+  SlidersHorizontal,
   Upload,
   ExternalLink,
   ArrowLeftRight,
@@ -246,6 +254,7 @@ export default function TaskCalendarView({
   const { desktopSetup, refreshProfiles, activeProfile } = useProfiles();
   const isMac = useIsMac();
   const needsCalendarConnection = isMac && desktopSetup?.calendarConnected === false;
+  const isAppleCalendarConnected = isMac && desktopSetup?.calendarConnected === true;
   const [calendarChoices, setCalendarChoices] = useState<AppleCalendarPreferences | null>(null);
   const [appleCalendars, setAppleCalendars] = useState<AppleCalendarSource[]>([]);
   const [calendarOptionsError, setCalendarOptionsError] = useState<string | null>(null);
@@ -320,12 +329,55 @@ export default function TaskCalendarView({
     };
   }, []);
 
-  // Filters
+  // Filters & Unified Toolbar Popover State
+  const reducedMotion = useReducedMotion();
   const [scopeFilter, setScopeFilter] = useState<"all" | "tasks" | "events">(
     "all",
   );
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [openMenu, setOpenMenu] = useState<"none" | "filter" | "sync">("none");
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const syncButtonRef = useRef<HTMLButtonElement>(null);
+
+  const scheduledTaskCount = useMemo(
+    () => tasks.filter((t) => Boolean(t.dueDate)).length,
+    [tasks],
+  );
+
+  const activeFilterCount =
+    (scopeFilter !== "events" && statusFilter !== "all" ? 1 : 0) +
+    (scopeFilter !== "tasks" && categoryFilter !== "all" ? 1 : 0);
+
+  useEffect(() => {
+    if (openMenu === "none") return;
+    const trigger = openMenu === "filter"
+      ? filterButtonRef.current
+      : syncButtonRef.current;
+    const container = trigger?.parentElement;
+
+    const handleOutside = (event: PointerEvent | FocusEvent) => {
+      if (event.target instanceof Node && !container?.contains(event.target))
+        setOpenMenu("none");
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && container?.contains(document.activeElement)) {
+        e.preventDefault();
+        setOpenMenu("none");
+        trigger?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("focusin", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("focusin", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
 
   // Selected date in Calendar Tasks section ("all-month" | "unscheduled" | YYYY-MM-DD)
   const [selectedCalendarDate, setSelectedCalendarDate] =
@@ -934,169 +986,28 @@ export default function TaskCalendarView({
         onChange={(e) => void handleSilentImportFromLocalCalendar(e)}
       />
 
-      {/* Application Calendar <-> User Local Calendar Link Bar */}
-      <div className="ui-card p-3.5 px-4 border border-line-neutral-200/80 dark:border-line-neutral-800 bg-surface-neutral-50/60 dark:bg-surface-neutral-900/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Linked Status Pill Badge */}
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/30 text-xs shadow-2xs backdrop-blur-xs">
-            <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-            </span>
-            <span className="font-medium text-content-neutral-800 dark:text-content-neutral-200">
-              Application Calendar
-            </span>
-            <ArrowLeftRight className="w-3 h-3 text-emerald-500/80 shrink-0" />
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-              <Link2 className="w-3 h-3 text-emerald-500" />
-              <span>Local Calendar Linked</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-xs text-content-neutral-500 dark:text-content-neutral-400">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-surface dark:bg-surface-neutral-800 border border-line-neutral-200/70 dark:border-line-neutral-700/60 font-medium text-content-neutral-700 dark:text-content-neutral-300">
-              <strong className="text-content-neutral-900 dark:text-content-neutral-100 font-semibold mr-1">
-                {tasks.filter((t) => Boolean(t.dueDate)).length}
-              </strong>{" "}
-              App Tasks
-            </span>
-            <span>&middot;</span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-surface dark:bg-surface-neutral-800 border border-line-neutral-200/70 dark:border-line-neutral-700/60 font-medium text-content-neutral-700 dark:text-content-neutral-300">
-              <strong className="text-content-neutral-900 dark:text-content-neutral-100 font-semibold mr-1">
-                {events.length}
-              </strong>{" "}
-              Local Events
-            </span>
-          </div>
-        </div>
-
+      {/* Unified Calendar Command Bar */}
+      <div
+        className="ui-card relative z-20 p-2.5 px-3.5 border border-line-neutral-200/80 dark:border-line-neutral-800 flex flex-wrap items-center justify-between gap-2.5"
+      >
+        {/* Left Cluster: Integrated Date Navigator + Smart Today */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* View Application Calendar vs Local Calendar vs All Linked */}
-          <div className="inline-flex rounded-xl bg-surface p-0.5 border border-line-neutral-200/80 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setScopeFilter("all")}
-              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                scopeFilter === "all"
-                  ? "bg-accent text-white shadow-2xs"
-                  : "text-content-neutral-600 hover:text-content-neutral-900"
-              }`}
-            >
-              All Linked (
-              {tasks.filter((t) => Boolean(t.dueDate)).length + events.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setScopeFilter("tasks")}
-              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                scopeFilter === "tasks"
-                  ? "bg-accent text-white shadow-2xs"
-                  : "text-content-neutral-600 hover:text-content-neutral-900"
-              }`}
-            >
-              Application Calendar (
-              {tasks.filter((t) => Boolean(t.dueDate)).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setScopeFilter("events")}
-              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                scopeFilter === "events"
-                  ? "bg-accent text-white shadow-2xs"
-                  : "text-content-neutral-600 hover:text-content-neutral-900"
-              }`}
-            >
-              Local Calendar ({events.length})
-            </button>
-          </div>
-
-          {isMac && (
-            <Button variant="secondary" size="small" disabled={isSyncingCalendar}
-              onClick={() => void handleAppleCalendarSettings()}>
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCalendar ? "animate-spin" : ""}`} />
-              <span>{needsCalendarConnection ? "Connect Apple Calendar" : "Apple Calendar Settings"}</span>
-            </Button>
-          )}
-
-          <Button
-            variant="ghost"
-            size="small"
-            disabled={isSyncingCalendar}
-            onClick={handleOpenLocalCalendarApp}
-            className="flex items-center gap-1.5 text-xs text-content-neutral-600 hover:text-content-neutral-900"
-            title="Open the macOS Calendar.app window on your screen"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Open Calendar App</span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            size="small"
-            disabled={isSyncingCalendar}
-            onClick={() => localCalendarFileInputRef.current?.click()}
-            className="flex items-center gap-1.5 text-xs font-medium"
-            title="Link & import tasks/events from your Local Calendar (.ics) with automatic background auto-fixing"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import (.ics)</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Month Header & Controls */}
-      <div className="ui-card p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5">
-        {/* Navigation, Month/Year Selection & Title */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1 bg-surface-neutral-100 rounded-xl p-1 border border-line-neutral-200/80">
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 p-0.5 border border-line-neutral-200/80 dark:border-line-neutral-800">
             <Button
               variant="ghost"
               size="icon"
               onClick={handlePrevMonth}
               aria-label="Previous month"
-              className="h-8 w-8"
+              className="!h-7 !w-7 !min-h-0 !p-0 rounded-lg"
             >
-              <ChevronLeft className="w-4 h-4 text-content-neutral-700" />
+              <ChevronLeft className="w-3.5 h-3.5 text-content-neutral-700" />
             </Button>
-            <Button
-              variant="ghost"
-              size="small"
-              onClick={handleGoToCurrentMonth}
-              title="Jump to current month"
-              className={`px-2.5 py-1 text-xs font-semibold ${
-                isViewingCurrentMonth
-                  ? "text-accent"
-                  : "text-content-neutral-800"
-              }`}
-            >
-              Current Month
-            </Button>
-            <Button
-              variant="ghost"
-              size="small"
-              onClick={handleToday}
-              className="px-2 py-1 text-xs font-semibold text-content-neutral-700"
-            >
-              Today
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleNextMonth}
-              aria-label="Next month"
-              className="h-8 w-8"
-            >
-              <ChevronRight className="w-4 h-4 text-content-neutral-700" />
-            </Button>
-          </div>
 
-          {/* Direct Calendar Month & Year Selection (Defaults to Current Month) */}
-          <div className="flex items-center gap-1.5">
             <select
               aria-label="Select calendar month"
               value={currentMonth}
               onChange={(e) => handleMonthSelect(Number(e.target.value))}
-              className="ui-field text-sm font-newspaper font-semibold px-3 py-1.5 border border-line-neutral-200/90 rounded-xl bg-surface text-content-neutral-900 focus:outline-none focus:border-accent cursor-pointer"
+              className="ui-field !min-h-0 h-7 !py-0 !pl-2.5 !pr-7 !text-xs !font-semibold !border-transparent !bg-transparent !shadow-none hover:!bg-surface/90 rounded-lg text-content-neutral-900 focus-visible:outline-2! focus-visible:outline-accent! cursor-pointer"
             >
               {MONTH_NAMES.map((mName, idx) => (
                 <option key={mName} value={idx}>
@@ -1112,7 +1023,7 @@ export default function TaskCalendarView({
               aria-label="Select calendar year"
               value={currentYear}
               onChange={(e) => handleYearSelect(Number(e.target.value))}
-              className="ui-field text-sm font-newspaper font-semibold px-2.5 py-1.5 border border-line-neutral-200/90 rounded-xl bg-surface text-content-neutral-900 focus:outline-none focus:border-accent cursor-pointer"
+              className="ui-field !min-h-0 h-7 !py-0 !pl-2 !pr-7 !text-xs !font-semibold !border-transparent !bg-transparent !shadow-none hover:!bg-surface/90 rounded-lg text-content-neutral-900 focus-visible:outline-2! focus-visible:outline-accent! cursor-pointer"
             >
               {yearOptions.map((yr) => (
                 <option key={yr} value={yr}>
@@ -1120,30 +1031,67 @@ export default function TaskCalendarView({
                 </option>
               ))}
             </select>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleNextMonth}
+              aria-label="Next month"
+              className="!h-7 !w-7 !min-h-0 !p-0 rounded-lg"
+            >
+              <ChevronRight className="w-3.5 h-3.5 text-content-neutral-700" />
+            </Button>
           </div>
 
-          {/* Brief Internal Sync Indicator */}
-          {isSyncingCalendar && (
-            <span
-              role="status"
-              aria-live="polite"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft/40 text-accent text-[11px] font-medium border border-accent/20 animate-pulse"
-            >
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>Syncing calendar...</span>
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (isViewingCurrentMonth && selectedCalendarDate === todayStr) {
+                handleGoToCurrentMonth();
+              } else {
+                handleToday();
+              }
+            }}
+            title={
+              isViewingCurrentMonth && selectedCalendarDate === todayStr
+                ? "Showing today — click to view full current month"
+                : "Jump to today"
+            }
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              selectedCalendarDate === todayStr || !isViewingCurrentMonth
+                ? "bg-accent/12 text-accent border-accent/30 hover:bg-accent/18"
+                : "bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-800 hover:text-content-neutral-950"
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span>Today</span>
+          </button>
         </div>
 
-        {/* Filters and View Switcher */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Scope Filter Tabs */}
-          <div className="ui-segmented ui-segmented--compact" role="group" aria-label="Calendar item scope">
+        {/* Center Cluster: Scope Switcher with Inline Counts + Smart Filter Popover */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div
+            className="ui-segmented ui-segmented--compact"
+            role="group"
+            aria-label="Calendar item scope"
+          >
             {(
               [
-                { id: "all", label: "All Items" },
-                { id: "tasks", label: "Tasks Only" },
-                { id: "events", label: "Events Only" },
+                {
+                  id: "all",
+                  label: "All",
+                  count: scheduledTaskCount + events.length,
+                },
+                {
+                  id: "tasks",
+                  label: "Tasks",
+                  count: scheduledTaskCount,
+                },
+                {
+                  id: "events",
+                  label: "Events",
+                  count: events.length,
+                },
               ] as const
             ).map((tab) => {
               const isActive = scopeFilter === tab.id;
@@ -1154,54 +1102,385 @@ export default function TaskCalendarView({
                   aria-pressed={isActive}
                   data-has-pill="true"
                   onClick={() => setScopeFilter(tab.id)}
+                  className="gap-1.5"
                 >
                   {isActive && (
                     <m.span
                       layoutId="calendar-scope-pill"
-                      transition={SPRING_NAV_GLIDE}
+                      transition={
+                        reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE
+                      }
                       className="ui-segmented-pill"
                     />
                   )}
-                  <span className="relative z-10">{tab.label}</span>
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>{tab.label}</span>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[18px] px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums ${
+                        isActive
+                          ? "bg-accent/15 text-accent"
+                          : "bg-surface-neutral-200/70 dark:bg-surface-neutral-800 text-content-neutral-600 dark:text-content-neutral-400"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </span>
                 </button>
               );
             })}
           </div>
-          {/* Task Status Dropdown (visible when tasks included) */}
-          {scopeFilter !== "events" && (
-            <select
-              aria-label="Filter tasks by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="ui-field text-xs font-medium px-2.5 py-1.5 border border-line-neutral-200/90 rounded-xl bg-surface text-content-neutral-700 focus:outline-none focus:border-accent cursor-pointer"
-            >
-              <option value="all">Task Status: All</option>
-              <option value="todo">To Do</option>
-              <option value="in-progress">In Progress</option>
-              <option value="review">Under Review</option>
-              <option value="done">Completed</option>
-            </select>
-          )}
 
-          {/* Event Category Dropdown (visible when events included) */}
-          {scopeFilter !== "tasks" && (
-            <select
-              aria-label="Filter events by category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="ui-field text-xs font-medium px-2.5 py-1.5 border border-line-neutral-200/90 rounded-xl bg-surface text-content-neutral-700 focus:outline-none focus:border-accent cursor-pointer"
+          {/* Smart Filter Popover */}
+          <div className="relative">
+            <button
+              type="button"
+              ref={filterButtonRef}
+              aria-expanded={openMenu === "filter"}
+              aria-haspopup="dialog"
+              onClick={() =>
+                setOpenMenu((prev) => (prev === "filter" ? "none" : "filter"))
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                activeFilterCount > 0 || openMenu === "filter"
+                  ? "bg-accent/10 text-accent border-accent/35"
+                  : "bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-800 hover:text-content-neutral-950"
+              }`}
             >
-              <option value="all">Event: All Types</option>
-              <option value="meeting">Meetings</option>
-              <option value="milestone">Milestones</option>
-              <option value="review">Reviews</option>
-              <option value="deadline">Deadlines</option>
-              <option value="reminder">Reminders</option>
-            </select>
-          )}
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Filter</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent text-white text-[10px] font-bold tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3 h-3 transition-transform duration-200 ${
+                  openMenu === "filter" ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            <AnimatePresence initial={false}>
+              {openMenu === "filter" && (
+                <m.div
+                  role="dialog"
+                  aria-label="Filter schedule items"
+                  initial={
+                    reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
+                  }
+                  animate={
+                    reducedMotion
+                      ? { opacity: 1, transition: { duration: 0 } }
+                      : {
+                          opacity: 1,
+                          scale: 1,
+                          y: 0,
+                          transition: SPRING_MENU_POPOVER,
+                        }
+                  }
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : {
+                          opacity: 0,
+                          scale: POPOVER_INITIAL_SCALE,
+                          y: -6,
+                          transition: EXIT_MENU_POPOVER,
+                        }
+                  }
+                  style={{ transformOrigin: "top left" }}
+                  className="absolute left-0 mt-2 w-[296px] z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+                      Filter Schedule
+                    </span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter("all");
+                          setCategoryFilter("all");
+                        }}
+                        className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  {scopeFilter !== "events" && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-content-neutral-600">
+                        Task Status
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: "all", label: "All" },
+                            { id: "todo", label: "To Do" },
+                            { id: "in-progress", label: "In Progress" },
+                            { id: "review", label: "Under Review" },
+                            { id: "done", label: "Completed" },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = statusFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setStatusFilter(opt.id)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                selected
+                                  ? "bg-accent/14 text-accent border-accent/35 font-semibold"
+                                  : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                              }`}
+                            >
+                              {selected && <Check className="w-3 h-3" />}
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {scopeFilter !== "tasks" && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-content-neutral-600">
+                        Event Type
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: "all", label: "All Types", icon: null },
+                            {
+                              id: "meeting",
+                              label: "Meetings",
+                              icon: EVENT_CATEGORY_ICONS.meeting,
+                            },
+                            {
+                              id: "milestone",
+                              label: "Milestones",
+                              icon: EVENT_CATEGORY_ICONS.milestone,
+                            },
+                            {
+                              id: "review",
+                              label: "Reviews",
+                              icon: EVENT_CATEGORY_ICONS.review,
+                            },
+                            {
+                              id: "deadline",
+                              label: "Deadlines",
+                              icon: EVENT_CATEGORY_ICONS.deadline,
+                            },
+                            {
+                              id: "reminder",
+                              label: "Reminders",
+                              icon: EVENT_CATEGORY_ICONS.reminder,
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = categoryFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setCategoryFilter(opt.id)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                selected
+                                  ? "bg-accent/14 text-accent border-accent/35 font-semibold"
+                                  : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                              }`}
+                            >
+                              {opt.icon && (
+                                <span aria-hidden="true">{opt.icon}</span>
+                              )}
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Right Cluster: Interactive Local Sync Hub + View Toggle + Primary CTA */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Interactive Sync Hub Pill */}
+          <div className="relative">
+            <button
+              type="button"
+              ref={syncButtonRef}
+              aria-expanded={openMenu === "sync"}
+              aria-haspopup="dialog"
+              onClick={() =>
+                setOpenMenu((prev) => (prev === "sync" ? "none" : "sync"))
+              }
+              title="Local calendar sync, Import (.ics), and Open Calendar App"
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                isSyncingCalendar
+                  ? "bg-accent/12 text-accent border-accent/30"
+                  : isAppleCalendarConnected
+                    ? "bg-emerald-500/10 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/15"
+                    : "bg-surface-neutral-100/80 text-content-neutral-700 border-line-neutral-200/80 dark:bg-surface-neutral-900/70 dark:border-line-neutral-800"
+              }`}
+            >
+              {isSyncingCalendar ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Syncing...</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAppleCalendarConnected ? "Calendar linked" : "Calendar sync"}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform duration-200 ${
+                      openMenu === "sync" ? "rotate-180" : ""
+                    }`}
+                  />
+                </>
+              )}
+            </button>
+
+            <AnimatePresence initial={false}>
+              {openMenu === "sync" && (
+                <m.div
+                  role="dialog"
+                  aria-label="Local calendar sync options"
+                  initial={
+                    reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
+                  }
+                  animate={
+                    reducedMotion
+                      ? { opacity: 1, transition: { duration: 0 } }
+                      : {
+                          opacity: 1,
+                          scale: 1,
+                          y: 0,
+                          transition: SPRING_MENU_POPOVER,
+                        }
+                  }
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : {
+                          opacity: 0,
+                          scale: POPOVER_INITIAL_SCALE,
+                          y: -6,
+                          transition: EXIT_MENU_POPOVER,
+                        }
+                  }
+                  style={{ transformOrigin: "top right" }}
+                  className="absolute right-0 mt-2 w-[304px] z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] space-y-2.5"
+                >
+                  <div className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-content-neutral-900 dark:text-content-neutral-100">
+                      <span>Application Calendar</span>
+                      {isAppleCalendarConnected && (
+                        <>
+                          <ArrowLeftRight className="w-3 h-3 text-emerald-500 shrink-0" />
+                          <span className="text-emerald-600 dark:text-emerald-400">Apple Calendar linked</span>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-content-neutral-600 dark:text-content-neutral-400 tabular-nums">
+                      {scheduledTaskCount} App Tasks &middot; {events.length}{" "}
+                      Events
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      disabled={isSyncingCalendar}
+                      onClick={() => {
+                        setOpenMenu("none");
+                        localCalendarFileInputRef.current?.click();
+                      }}
+                      className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Upload className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-content-neutral-900">
+                          Import (.ics)
+                        </div>
+                        <div className="text-[11px] text-content-neutral-500">
+                          Import &amp; auto-link tasks or events
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSyncingCalendar}
+                      onClick={() => {
+                        setOpenMenu("none");
+                        void handleOpenLocalCalendarApp();
+                      }}
+                      className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <ExternalLink className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-content-neutral-900">
+                          Open Calendar App
+                        </div>
+                        <div className="text-[11px] text-content-neutral-500">
+                          Launch OS calendar or export .ics
+                        </div>
+                      </div>
+                    </button>
+
+                    {isMac && (
+                      <button
+                        type="button"
+                        disabled={isSyncingCalendar}
+                        onClick={() => {
+                          setOpenMenu("none");
+                          void handleAppleCalendarSettings();
+                        }}
+                        className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 text-accent mt-0.5 shrink-0 ${
+                            isSyncingCalendar ? "animate-spin" : ""
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-content-neutral-900">
+                            {needsCalendarConnection
+                              ? "Connect Apple Calendar"
+                              : "Apple Calendar Settings"}
+                          </div>
+                          <div className="text-[11px] text-content-neutral-500">
+                            Manage synced macOS calendars
+                          </div>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* View Mode Toggle: Grid vs Agenda */}
-          <div className="ui-segmented ui-segmented--compact" role="group" aria-label="Calendar layout">
+          <div
+            className="ui-segmented ui-segmented--compact"
+            role="group"
+            aria-label="Calendar layout"
+          >
             {(
               [
                 { id: "grid", title: "Month Grid", Icon: Grid3X3 },
@@ -1223,7 +1502,9 @@ export default function TaskCalendarView({
                   {isActive && (
                     <m.span
                       layoutId="calendar-view-mode-pill"
-                      transition={SPRING_NAV_GLIDE}
+                      transition={
+                        reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE
+                      }
                       className="ui-segmented-pill"
                     />
                   )}
@@ -1233,23 +1514,7 @@ export default function TaskCalendarView({
             })}
           </div>
 
-          {isMac && (
-          <Button
-            variant="secondary"
-            size="small"
-            disabled={isSyncingCalendar}
-            onClick={() => void handleAppleCalendarSettings()}
-            className="flex items-center gap-1.5"
-            title="Choose Apple calendars for this workspace"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isSyncingCalendar ? "animate-spin text-accent" : ""}`}
-            />
-            <span>{isSyncingCalendar ? "Syncing..." : needsCalendarConnection ? "Connect Apple Calendar" : "Apple Calendar Settings"}</span>
-          </Button>
-          )}
-
-          {/* Unified Create Task / Event Trigger (select Task or Event inside the creation modal) */}
+          {/* Unified Create Task / Event Trigger */}
           <Button
             variant="primary"
             size="small"
@@ -1263,7 +1528,7 @@ export default function TaskCalendarView({
             }
             className="flex items-center gap-1.5"
           >
-            <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Add Task / Event</span>
           </Button>
         </div>

@@ -34,12 +34,14 @@ export function ImageUpload({
   onChange,
   signature = false,
   showPreview = true,
+  hideLabel = false,
 }: {
   label: string;
   value?: string | null;
   onChange: (value: string | null) => void | Promise<void>;
   signature?: boolean;
   showPreview?: boolean;
+  hideLabel?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
@@ -98,7 +100,7 @@ export function ImageUpload({
           : "border-transparent p-0"
       }`}
     >
-      <p className="text-xs font-medium">{label}</p>
+      {!hideLabel && <p className="text-xs font-medium">{label}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {value && showPreview && (
           <Image
