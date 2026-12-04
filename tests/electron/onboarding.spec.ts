@@ -56,11 +56,24 @@ test("first launch creates one workspace and resumes optional permissions after 
     await name.fill("Alex Rivera");
     await name.press("Enter");
 
+    await expect(
+      picker.getByRole("heading", { name: "Choose your profile icon" }),
+    ).toBeVisible();
+    await picker.getByRole("button", { name: "Continue" }).click();
+
     const company = picker.getByRole("textbox", { name: /company or studio/ });
     await expect(company).toBeFocused();
     await company.fill("Rivera Studio");
     await picker.getByRole("button", { name: "Back" }).click();
+    await expect(
+      picker.getByRole("heading", { name: "Choose your profile icon" }),
+    ).toBeVisible();
+    await picker.getByRole("button", { name: "Back" }).click();
     await expect(name).toHaveValue("Alex Rivera");
+    await picker.getByRole("button", { name: "Continue" }).click();
+    await expect(
+      picker.getByRole("heading", { name: "Choose your profile icon" }),
+    ).toBeVisible();
     await picker.getByRole("button", { name: "Continue" }).click();
     await expect(company).toHaveValue("Rivera Studio");
     await picker.getByRole("button", { name: "Continue" }).click();
@@ -115,8 +128,11 @@ test("first launch creates one workspace and resumes optional permissions after 
     await expect(
       page.getByRole("link", { name: "Invoices", exact: true }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "Enable notifications" }).click();
-    await expect(page.getByText(/Enabled in BillFlow/)).toBeVisible();
+    await page
+      .getByRole("group", { name: "Notification style" })
+      .getByRole("button", { name: "System", exact: true })
+      .click();
+    await expect(page.getByText(/System notifications are active/)).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("permissions.png"),
       scale: "css",
@@ -137,7 +153,7 @@ test("first launch creates one workspace and resumes optional permissions after 
     await expect(
       page.getByRole("heading", { name: "Optional permissions" }),
     ).toBeFocused();
-    await expect(page.getByText(/Enabled in BillFlow/)).toBeVisible();
+    await expect(page.getByText(/System notifications are active/)).toBeVisible();
     if (process.platform === "darwin") {
       await page.getByRole("button", { name: "Connect Calendar" }).click();
       await expect(

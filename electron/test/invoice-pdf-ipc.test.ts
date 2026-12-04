@@ -18,6 +18,7 @@ import {
   createQuote,
   exportQuotePdf,
   openQuotePdf,
+  setQuoteStatus,
 } from "../ipc/quotes";
 import { updateSettings } from "../ipc/settings";
 import { buildInvoiceHtml } from "../pdf-generator";
@@ -233,6 +234,41 @@ it("opens a regenerated managed proposal PDF when a legacy export exists", async
   const text = await fallbackPdfText(fs.readFileSync(openedPath!));
   expect(text).toContain(quote.code);
   expect(text).not.toContain("private-client.test");
+});
+
+it("regenerates a cached proposal PDF after the proposal changes", async () => {
+  const quote = createQuote({
+    code: "QT-2026-003",
+    currency: "USD",
+    status: "DRAFT",
+    items: [{ description: "Consulting", quantity: 1, unitPriceCents: 10000 }],
+    amountCents: 10000,
+    newClient: {
+      name: "Website client",
+      contactPerson,
+      email: "client@example.com",
+      currency: "USD",
+      driveUrl: privateClientFolder,
+    },
+  });
+
+  await exportQuotePdf(quote.id);
+  const firstDigest = createHash("sha256")
+    .update(`proposal-pdf-v2:${getActiveProfileId()}:${quote.id}`)
+    .digest("hex")
+    .slice(0, 12);
+  const pdfPath = path.join(directory, `Proposal-${quote.code}-${firstDigest}.pdf`);
+  const staleTime = new Date(Date.now() - 60_000);
+  fs.utimesSync(pdfPath, staleTime, staleTime);
+
+  const updated = setQuoteStatus(quote.id, "APPROVED");
+  expect(updated.status).toBe("APPROVED");
+
+  await expect(openQuotePdf(quote.id)).resolves.toEqual({ success: true });
+  const refreshedText = await fallbackPdfText(fs.readFileSync(pdfPath));
+  expect(refreshedText).toContain("APPROVED");
+  expect(refreshedText).toContain(contactPerson);
+  expect(refreshedText).not.toContain("private-client.test");
 });
 
 it("renders Geometric Teal, Executive Wave, Scarlet Modern, and Apex Orange templates correctly", () => {

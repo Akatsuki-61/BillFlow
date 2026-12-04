@@ -70,6 +70,15 @@ const ProjectMarginDrawer = dynamic(
   { ssr: false, loading: () => null },
 );
 
+const CLIENT_CATEGORY_OPTIONS = [
+  "Enterprise",
+  "Startup",
+  "Agency",
+  "Small Business",
+  "SMB",
+  "Individual",
+] as const;
+
 function ClientsContent() {
   const reporting = useReportingData();
   const formatClientBalance = (
@@ -667,30 +676,31 @@ function ClientsContent() {
       </ReportingGuard>
 
       {/* Search & Directory Summary */}
-      {clients.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search clients by name, email, contact..."
-              className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-              style={{ paddingLeft: "38px" }}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          <span className="zentra-pill-badge !px-3 !py-1 !text-[12px]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            aria-label="Search clients"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search clients by name, email, contact..."
+            className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
+            style={{ paddingLeft: "38px" }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        <span className="zentra-pill-badge !px-3 !py-1 !text-[12px]">
+          {(clients.length > 0 || showArchived) && (
             <button
               type="button"
               className="underline mr-3"
@@ -698,11 +708,11 @@ function ClientsContent() {
             >
               {showArchived ? "Show active clients" : "Show archived clients"}
             </button>
-            Showing {filteredClients.length} of {clients.length} client
-            {clients.length === 1 ? "" : "s"}
-          </span>
-        </div>
-      )}
+          )}
+          Showing {filteredClients.length} of {clients.length} client
+          {clients.length === 1 ? "" : "s"}
+        </span>
+      </div>
 
       {/* Client Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -714,6 +724,20 @@ function ClientsContent() {
               className="bg-surface-secondary rounded-[24px] p-6 border border-line-neutral-200/60 animate-pulse h-64"
             />
           ))
+        ) : filteredClients.length === 0 && searchQuery.trim() !== "" ? (
+          <div className="ui-card col-span-full p-12 text-center">
+            <p className="text-sm text-content-neutral-600">
+              No clients found matching &ldquo;{searchQuery.trim()}&rdquo;.
+            </p>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => setSearchQuery("")}
+              className="mt-3 text-xs"
+            >
+              Clear Search
+            </Button>
+          </div>
         ) : clients.length === 0 ? (
           // Clean Empty State
           <div className="ui-card col-span-full">
@@ -738,15 +762,15 @@ function ClientsContent() {
         ) : filteredClients.length === 0 ? (
           <div className="ui-card col-span-full p-12 text-center">
             <p className="text-sm text-content-neutral-600">
-              No clients found matching &ldquo;{searchQuery}&rdquo;.
+              {showArchived ? "No archived clients." : "No active clients."}
             </p>
             <Button
               variant="secondary"
               size="small"
-              onClick={() => setSearchQuery("")}
+              onClick={() => setShowArchived(!showArchived)}
               className="mt-3 text-xs"
             >
-              Clear Search
+              {showArchived ? "Show active clients" : "Show archived clients"}
             </Button>
           </div>
         ) : (
@@ -1163,29 +1187,38 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label
+                      htmlFor="add-client-category"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
                       Category
                     </label>
                     <select
+                      id="add-client-category"
                       value={formData.category}
                       onChange={(e) =>
                         setFormData({ ...formData, category: e.target.value })
                       }
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     >
-                      <option value="Enterprise">Enterprise</option>
-                      <option value="Startup">Startup</option>
-                      <option value="Agency">Agency</option>
-                      <option value="Small Business">Small Business</option>
+                      {CLIENT_CATEGORY_OPTIONS.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label
+                      htmlFor="add-client-currency"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
                       Billing Currency{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <select
+                      id="add-client-currency"
                       value={formData.currency}
                       onChange={(e) =>
                         setFormData({
@@ -1397,51 +1430,55 @@ function ClientsContent() {
               className="app-dialog-form"
             >
               <div className="app-dialog-body">
+                <div>
+                  <label
+                    htmlFor="edit-client-name"
+                    className="block mb-1.5 text-content-neutral-700 font-semibold"
+                  >
+                    Client Name{" "}
+                    <span className="text-content-rose-500 font-bold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    id="edit-client-name"
+                    name="name"
+                    aria-invalid={Boolean(editFormErrors.name)}
+                    aria-describedby={editFormErrors.name ? "edit-client-name-error" : undefined}
+                    required
+                    value={editFormData.name}
+                    onChange={(e) =>
+                      setEditFormData({
+                        ...editFormData,
+                        name: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. Apex Architecture Ltd"
+                    className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
+                      editFormErrors.name
+                        ? "border-line-rose-400 bg-surface-rose-50/20"
+                        : "border-line-neutral-200"
+                    }`}
+                  />
+                  {editFormErrors.name && (
+                    <span
+                      id="edit-client-name-error"
+                      className="text-content-rose-600 text-[11px] mt-1 block"
+                    >
+                      {editFormErrors.name}
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
                     <label
-                      htmlFor="edit-client-name"
+                      htmlFor="edit-client-category"
                       className="block mb-1.5 text-content-neutral-700 font-semibold"
                     >
-                      Client Name{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      id="edit-client-name"
-                      name="name"
-                      aria-invalid={Boolean(editFormErrors.name)}
-                      aria-describedby={editFormErrors.name ? "edit-client-name-error" : undefined}
-                      required
-                      value={editFormData.name}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          name: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Apex Architecture Ltd"
-                      className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                        editFormErrors.name
-                          ? "border-line-rose-400 bg-surface-rose-50/20"
-                          : "border-line-neutral-200"
-                      }`}
-                    />
-                    {editFormErrors.name && (
-                      <span
-                        id="edit-client-name-error"
-                        className="text-content-rose-600 text-[11px] mt-1 block"
-                      >
-                        {editFormErrors.name}
-                      </span>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Category
                     </label>
                     <select
+                      id="edit-client-category"
                       value={editFormData.category}
                       onChange={(e) =>
                         setEditFormData({
@@ -1451,12 +1488,52 @@ function ClientsContent() {
                       }
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     >
-                      <option value="Enterprise">Enterprise</option>
-                      <option value="Startup">Startup</option>
-                      <option value="Agency">Agency</option>
-                      <option value="SMB">SMB</option>
-                      <option value="Individual">Individual</option>
+                      {!CLIENT_CATEGORY_OPTIONS.includes(
+                        editFormData.category as (typeof CLIENT_CATEGORY_OPTIONS)[number],
+                      ) &&
+                        editFormData.category && (
+                          <option value={editFormData.category}>
+                            {editFormData.category}
+                          </option>
+                        )}
+                      {CLIENT_CATEGORY_OPTIONS.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
                     </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="edit-client-currency"
+                      className="block mb-1.5 text-content-neutral-700 font-semibold"
+                    >
+                      Billing Currency{" "}
+                      <span className="text-content-rose-500 font-bold">*</span>
+                    </label>
+                    <select
+                      id="edit-client-currency"
+                      name="currency"
+                      value={editFormData.currency}
+                      onChange={(e) =>
+                        setEditFormData({
+                          ...editFormData,
+                          currency: e.target.value as Currency,
+                        })
+                      }
+                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+                    >
+                      <option value="USD">USD ($ - US Dollar)</option>
+                      <option value="EUR">EUR (€ - Euro)</option>
+                      <option value="LKR">LKR (Rs. - Sri Lanka Rupee)</option>
+                      <option value="GBP">GBP (£ - British Pound)</option>
+                      <option value="CAD">CAD (CA$ - Canadian Dollar)</option>
+                    </select>
+                    <p className="text-[11px] text-content-neutral-400 mt-1">
+                      Default currency for new invoices. Existing invoices keep
+                      their issued currency.
+                    </p>
                   </div>
                 </div>
 

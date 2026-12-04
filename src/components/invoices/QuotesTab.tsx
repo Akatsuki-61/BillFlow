@@ -495,6 +495,17 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
     }
   };
 
+  const handleOpenQuotePdf = async (quote: QuoteWithClient) => {
+    try {
+      await openQuotePdf(quote.id);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Could not open proposal PDF.",
+        "error",
+      );
+    }
+  };
+
   const filteredQuotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return quotes.filter((item) => {
@@ -681,7 +692,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={() => void openQuotePdf(quote.id)}
+                          onClick={() => void handleOpenQuotePdf(quote)}
                           title={`Open PDF for ${quote.code}`}
                         >
                           <FileText className="w-4 h-4" />

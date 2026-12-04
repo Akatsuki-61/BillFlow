@@ -647,7 +647,18 @@ export async function openQuotePdf(
     throw new AppError("NOT_FOUND", "Proposal not found.");
   }
   const filePath = managedQuotePdfPath(quote);
-  if (!fs.existsSync(filePath)) {
+  let shouldExport = !fs.existsSync(filePath);
+  if (!shouldExport) {
+    const existingStat = fs.lstatSync(filePath);
+    if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+      throw new Error("Exported PDF path is invalid.");
+    }
+    const updatedAtMs = Date.parse(quote.updatedAt);
+    if (Number.isFinite(updatedAtMs) && existingStat.mtimeMs < updatedAtMs) {
+      shouldExport = true;
+    }
+  }
+  if (shouldExport) {
     await exportQuotePdf(quote.id);
   }
   const stat = fs.lstatSync(filePath);
