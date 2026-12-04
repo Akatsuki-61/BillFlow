@@ -2,31 +2,39 @@
 
 Notable changes between BillFlow desktop releases.
 
-## Unreleased (main post-v0.4.0, 2026-12-04)
+## v0.4.1 (2026-12-04)
+
+Bug-fix, QA closure, and desktop polish release resolving all five manual QA defects (`BUG-001` through `BUG-005`) and all three client/PDF UX observations (`OBS-001` through `OBS-003`), unifying the Calendar toolbar, adding a theme-matched Quit Confirmation dialog, and introducing notification delivery modes and first-run profile avatar setup.
 
 ### What's New
 
-- **Calendar Toolbar, Theme-Matched Quit Dialog & Notification Delivery Controls (`fe4c780`, `6c59090`):**
-  - Unified Calendar and Schedule command bars (`0fac601`), added a theme-matched `QuitConfirmDialog` (`a2f104e`), kept Settings headers sticky (`15c6546`), and cleaned up notification popover footer links (`abe78c8`).
-  - Added selectable **In-app** vs. **System** notification delivery modes, recent bell inbox alert history, and profile icon/photo setup during first-run onboarding (`6c59090`).
+- **Notification Delivery Modes & First-Run Profile Avatars (`6c59090`):**
+  - Added selectable **In-app** vs. **System** notification delivery modes and a recent alert history inside the notification bell menu.
+  - Added profile icon, accent color, and local photo selection during first-run onboarding.
+- **Unified Calendar Command Bar & Theme-Matched Quit Dialog (`fe4c780`):**
+  - Combined Calendar and Schedule toolbars into one unified command bar (`0fac601`).
+  - Replaced the native quit popup with a theme-matched `QuitConfirmDialog` (`a2f104e`).
 
 ### Fixed
 
 - **QA Defects `BUG-001`–`BUG-005` (`11db73d`, `e940976`):**
   - Stripped raw Electron IPC wrapper prefixes from renderer error banners and toasts (`BUG-001`).
-  - Aligned client-side email validation with Zod schemas and inline field highlights in Clients and Outsourcing (`BUG-002`).
-  - Changed new-workspace default payment terms (`defaultDueDays`) from Net 14 to Net 7 (`0018_default_invoice_due_days.sql`, `BUG-003`).
+  - Aligned client-side email validation with Zod schemas and inline red-border field highlights in Clients and Outsourcing (`BUG-002`).
+  - Changed new-workspace default payment terms (`defaultDueDays`) from Net 14 to Net 7 via migration `0018_default_invoice_due_days.sql` (`BUG-003`).
   - Excluded internal notes and private `deliveryUrl` links from client-facing Invoice and Proposal PDFs across all five templates and `pdf-fallback.ts`, while displaying `contactPerson` consistently (`BUG-004`, `BUG-005`).
-- **QA UX Observations `OBS-001`–`OBS-003` & Interface Fixes (`e940976`, `5daa00b`, `3a33741`, `8dfce00`, `e8ee589`):**
-  - Always show the client search bar and no-match message on the Clients screen even with `0` saved clients (`OBS-001`).
+- **QA UX Observations `OBS-001`–`OBS-003` & Proposal PDF Freshness (`e940976`, `e8ee589`):**
+  - Always show the inline client search bar and no-match message on the Clients screen even when `0` clients exist (`OBS-001`).
   - Added **Billing Currency** selection inside **Edit Client Profile** while preserving historical invoice currencies (`OBS-002`).
-  - Prevented `Currency` column header wrapping in Client Statement PDFs and improved table typography (`OBS-003`, `e940976`).
-  - Regenerate cached proposal PDFs automatically in `openQuotePdf` after proposal edits or status updates (`e8ee589`).
-  - Improved reset confirmation contrast (`5daa00b`, `e9d98e0`), fixed Quotes search icon spacing (`3a33741`), and cleaned up line breaks in the Business Profile payment instructions placeholder (`8dfce00`).
+  - Prevented `Currency` column header wrapping in Client Statement PDFs (`OBS-003`).
+  - Regenerate cached Proposal PDFs automatically in `openQuotePdf` after proposal edits or status updates, with toast error handling in `QuotesTab` (`e8ee589`).
+- **UI & Theme Polish (`fe4c780`, `5daa00b`, `e9d98e0`, `6c59090`, `3a33741`, `8dfce00`):**
+  - Fixed overlapping notification toasts and polished status pills (`6c59090`).
+  - Kept Settings titles sticky and placed signature upload cleanly at card bottom (`15c6546`), removed redundant footer links from the notification popover (`abe78c8`), and hid centered top hover pills on Analytics cards (`85f52fe`).
+  - Improved full application reset confirmation text contrast using theme-aware tokens (`5daa00b`, `e9d98e0`), fixed Quotes search icon spacing (`3a33741`), and cleaned up line breaks in the Business Profile payment instructions placeholder (`8dfce00`).
 
 ### Testing
 
-- Verified **381 Vitest tests passing across 53 files**, **9 packaged Playwright desktop E2E scenarios across 4 spec files**, `npx tsc --noEmit` (`0` errors), `npx eslint src/ electron/` (`0` warnings), and **20 of 20 manual QA test cases passing** (`documentation/TestCases.md` Revision 1.3).
+- Verified **381 Vitest tests passing across 53 files**, **9 packaged Playwright desktop E2E scenarios across 4 spec files**, `npx tsc --noEmit` (`0` errors), `npx eslint src/ electron/` (`0` warnings), and **20 of 20 manual QA test cases passing (`100%`)** (`documentation/TestCases.md` Revision 1.3).
 
 ## v0.4.0 (2026-12-02)
 
