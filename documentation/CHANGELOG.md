@@ -2,6 +2,32 @@
 
 Notable changes between BillFlow desktop releases.
 
+## Unreleased (main post-v0.4.0, 2026-12-04)
+
+### What's New
+
+- **Calendar Toolbar, Theme-Matched Quit Dialog & Notification Delivery Controls (`fe4c780`, `6c59090`):**
+  - Unified Calendar and Schedule command bars (`0fac601`), added a theme-matched `QuitConfirmDialog` (`a2f104e`), kept Settings headers sticky (`15c6546`), and cleaned up notification popover footer links (`abe78c8`).
+  - Added selectable **In-app** vs. **System** notification delivery modes, recent bell inbox alert history, and profile icon/photo setup during first-run onboarding (`6c59090`).
+
+### Fixed
+
+- **QA Defects `BUG-001`–`BUG-005` (`11db73d`, `e940976`):**
+  - Stripped raw Electron IPC wrapper prefixes from renderer error banners and toasts (`BUG-001`).
+  - Aligned client-side email validation with Zod schemas and inline field highlights in Clients and Outsourcing (`BUG-002`).
+  - Changed new-workspace default payment terms (`defaultDueDays`) from Net 14 to Net 7 (`0018_default_invoice_due_days.sql`, `BUG-003`).
+  - Excluded internal notes and private `deliveryUrl` links from client-facing Invoice and Proposal PDFs across all five templates and `pdf-fallback.ts`, while displaying `contactPerson` consistently (`BUG-004`, `BUG-005`).
+- **QA UX Observations `OBS-001`–`OBS-003` & Interface Fixes (`e940976`, `5daa00b`, `3a33741`, `8dfce00`, `e8ee589`):**
+  - Always show the client search bar and no-match message on the Clients screen even with `0` saved clients (`OBS-001`).
+  - Added **Billing Currency** selection inside **Edit Client Profile** while preserving historical invoice currencies (`OBS-002`).
+  - Prevented `Currency` column header wrapping in Client Statement PDFs and improved table typography (`OBS-003`, `e940976`).
+  - Regenerate cached proposal PDFs automatically in `openQuotePdf` after proposal edits or status updates (`e8ee589`).
+  - Improved reset confirmation contrast (`5daa00b`, `e9d98e0`), fixed Quotes search icon spacing (`3a33741`), and cleaned up line breaks in the Business Profile payment instructions placeholder (`8dfce00`).
+
+### Testing
+
+- Verified **381 Vitest tests passing across 53 files**, **9 packaged Playwright desktop E2E scenarios across 4 spec files**, `npx tsc --noEmit` (`0` errors), `npx eslint src/ electron/` (`0` warnings), and **20 of 20 manual QA test cases passing** (`documentation/TestCases.md` Revision 1.3).
+
 ## v0.4.0 (2026-12-02)
 
 Feature and reliability release introducing Stable / Dev update channels, the custom Hairline Icons suite, notification preferences and inbox read controls, six desktop release audit and quit-lifecycle fixes, and the themed in-app Exit Confirmation dialog.

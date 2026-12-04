@@ -2,7 +2,7 @@
 
 **EER4189 Software Design in Group · Team 61**
 
-**Document revision** 1.2 · 3 December 2026
+**Document revision** 1.3 · 4 December 2026
 
 ## Test objective
 
@@ -401,47 +401,47 @@ Use the IDs in Design Documentation, the updated requirements traceability matri
 
 | Field | Entry |
 | --- | --- |
-| Revision history | Initial test cases on `main` at `df80f82`. Revision 1.1 applies the university sample format. Revision 1.2 adds TC-11 through TC-20 (`3 December 2026`). |
+| Revision history | Initial test cases on `main` at `df80f82`. Revision 1.1 applies the university sample format. Revision 1.2 adds TC-11 through TC-20 (`3 December 2026`). Revision 1.3 records the 20/20 Pass verification run on `4 December 2026` after resolving `BUG-005` and `OBS-001` through `OBS-003`. |
 | Prepared for | Team 61 |
-| Reviewed by / date | |
-| Run ID / tested by | |
-| Run date D / prior-month date P | |
-| Release / channel / build or commit | |
-| OS version / architecture | |
-| Test workspace / evidence location | |
+| Reviewed by / date | Team 61 / 2026-12-04 |
+| Run ID / tested by | Run-20261204 / Team 61 (assisted by Antigravity and Codex) |
+| Run date D / prior-month date P | D = 2026-12-02 / 2026-12-03 / 2026-12-04; P = 2026-11-30 |
+| Release / channel / build or commit | BillFlow 0.4.0, `main` @ `e8ee589` (initial `2afd984`, retest `fe4c780`, final fix/retest `e8ee589`) |
+| OS version / architecture | macOS 27.2.1, Apple Silicon (`arm64`) |
+| Test workspace / evidence location | Isolated packaged test profiles; local evidence archive `Test Cases/Test Case 1` through `Test Case 20` |
 
 ### Test execution summary
 
-Update the counts from the case results for each run. The figures below describe the current manual test design, before execution.
+The figures below reflect the verified manual QA execution across `TC-01` through `TC-20` on `main` (`e8ee589`, 4 December 2026). All five defects (`BUG-001` through `BUG-005`) and all three minor UX observations (`OBS-001` through `OBS-003`) are resolved and verified.
 
 | Functional group | Pass | Fail | On Hold | Not Executed | Not Applicable | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| UI | 0 | 0 | 0 | 4 | 0 | 4 |
-| Functional | 0 | 0 | 0 | 16 | 0 | 16 |
-| **Total** | **0** | **0** | **0** | **20** | **0** | **20** |
+| UI | 4 | 0 | 0 | 0 | 0 | 4 |
+| Functional | 16 | 0 | 0 | 0 | 0 | 16 |
+| **Total** | **20** | **0** | **0** | **0** | **0** | **20** |
 
 | Test case ID | Test result | Actual result summary / evidence | Comments or blocker | Defect ID |
 | --- | --- | --- | --- | --- |
-| TC-01 | Not Executed | | | |
-| TC-02 | Not Executed | | | |
-| TC-03 | Not Executed | | | |
-| TC-04 | Not Executed | | | |
-| TC-05 | Not Executed | | | |
-| TC-06 | Not Executed | | | |
-| TC-07 | Not Executed | | | |
-| TC-08 | Not Executed | | | |
-| TC-09 | Not Executed | | | |
-| TC-10 | Not Executed | | | |
-| TC-11 | Not Executed | | | |
-| TC-12 | Not Executed | | | |
-| TC-13 | Not Executed | | | |
-| TC-14 | Not Executed | | | |
-| TC-15 | Not Executed | | | |
-| TC-16 | Not Executed | | | |
-| TC-17 | Not Executed | | | |
-| TC-18 | Not Executed | | | |
-| TC-19 | Not Executed | | | |
-| TC-20 | Not Executed | | | |
+| TC-01 | Pass | Profiles `Web Design & Development` (LKR) and `Software Consulting` (USD) isolated; clean unlock error (`retest-06-incorrect-password-clean.png`); empty Clients search bar returns no match (`retest-obs001-empty-clients-search.png`). | Verified clean error & empty-state search bar on `e8ee589`. | `BUG-001` (Verified), `OBS-001` (Resolved) |
+| TC-02 | Pass | `billing@` flagged inline (`retest-01-malformed-email-inline.png`); `Palm Grove Café` & 2 catalog rates saved; Edit modal exposes Billing Currency (`retest-obs002-edit-client-currency.png`). | Currency update tested `LKR -> USD -> LKR` on `e8ee589`. | `BUG-001` / `BUG-002` (Verified), `OBS-002` (Resolved) |
+| TC-03 | Pass | `INV-2026-001` (`Rs. 100,000`, Net 7 `2026-12-10`); `retest-INV-2026-001.pdf` includes `Maya Silva` & omits internal note/`deliveryUrl`; delete blocked with clean toast (`retest-04-delete-client-clean.png`). | All 4 steps verified on `fe4c780`. | `BUG-001`, `BUG-003`, `BUG-004` (Verified) |
+| TC-04 | Pass | `100,000.01` rejected cleanly (`retest-01-overpayment-clean.png`); `DEMO-ADV-01` `Rs. 50,000` recorded; 2 linked tasks created in **To Do**. | Payment & slip persistence verified. | `BUG-001` (Verified) |
+| TC-05 | Pass | Work order & PDF voucher (`retest-VOUCHER.pdf`, `VND-INV-B943E691`, `Rs. 12,000`) settled via `Rs. 5,000` + `Rs. 7,000` payouts (`retest-01-outsourcing-settled.png`). | Standalone vendor payout ledger verified. | |
+| TC-06 | Pass | Both cards moved through `Under Review` to `Done (2)` (`SubmitWorkModal`); final `DEMO-FINAL-01` (`Rs. 50,000`) settled invoice to `Paid`. | Retaining advance slip attachment verified. | |
+| TC-07 | Pass | `Software Consulting` batch-invoiced 2 Done tasks (`TC-2026-001`, `$300.00`, `Unpaid`, Net 7) (`retest-01-consulting-usd-net7.png`); isolated from Web profile. | Double-billing prevented cleanly. | `BUG-003` (Verified) |
+| TC-08 | Pass | Logged `Cloud Hosting` (`Rs. 3,200`, receipt opens), `Developer Tools` (`Rs. 4,800`), `Backup Storage` (`Rs. 2,500`, `2026-11-30`); Nov `2.5K` / Dec `8K`. | Contractor payouts excluded from OPEX bars. | |
+| TC-09 | Pass | Overview reconciled Monthly profit `Rs. 80K` / costs `Rs. 20K` and All Time profit `Rs. 77.5K` / costs `Rs. 22.5K` (`retest-01-overview-monthly.png`, `retest-02-overview-all-time.png`). | Net profit math verified to the cent. | |
+| TC-10 | Pass | Offline `Smart Capture` extracted `INV-2026-002` (`Rs. 18,000`); clean quit via `QuitConfirmDialog` & relaunch preserved all invoices, Done cards, and receipts. | Bundled `tesseract.js` + MiniLM verified offline. | |
+| TC-11 | Pass | `QT-2026-001` (`Rs. 25,000`) excluded from Overview `Rs. 118K`; retest `retest-TC11-proposal.pdf` clean with zero `deliveryUrl` leak (`retest-01-proposal-created.png`); converted to `INV-2026-003` (`retest-02-proposal-converted-invoice.png`). | Step 2 fixed in `e940976`, hardened in `e8ee589`, retested Pass on packaged build. | `BUG-005` (`DEF-TC11-01`, Verified) |
+| TC-12 | Pass | `Monthly Café Website Retainer` issued `INV-2026-004` (`Rs. 15,000`), advanced Next run to `Jan 3, 2027`, paused cleanly. | Verified on `fe4c780`. | |
+| TC-13 | Pass | `INV-2026-005` (`40,000 - 4,000 + 15% tax = Rs. 41,400`); partial `20k -> 15k -> 0` reversal restored `Unpaid` with audit trail. | Payment correction & reversal history preserved. | |
+| TC-14 | Pass | `INV-2026-002` moved to Trash dropped Overview `199.4K -> 181.4K`; restored cleanly back to active register. | Verified on `fe4c780`. | |
+| TC-15 | Pass | `INV-2026-006` (`Due 2026-11-10`) flagged 23 days overdue in Summary, exported `TC15-overdue-report.csv`, settled via `DEMO-OVERDUE-01`. | Aging & settlement verified. | |
+| TC-16 | Pass | Client Statement PDF exported (`retest-TC16-palm-grove-statement.pdf`); selectable totals verified and `Currency` column header renders on one line. | Statement column wrap resolved in `e940976` and verified on `e8ee589`. | `OBS-003` (Resolved) |
+| TC-17 | Pass | December 2026 Calendar grid CRUD created, edited, and deleted `Palm Grove Launch Review (Final)` returning to `Events 0`. | Verified on `fe4c780`. | |
+| TC-18 | Pass | Offline `Smart Capture` extracted `Palm Grove Café` + 2 tasks and routed directly to `To Do` without changing invoice count. | Verified on `fe4c780`. | |
+| TC-19 | Pass | Theme switched `System -> Light -> System`; `Executive Wave` PDF exported with `Maya Silva` and zero private URL leakage. | Verified on `fe4c780`. | |
+| TC-20 | Pass | Mismatched passphrases rejected; `76,648`-byte `BILLFLOW-BACKUP-3` created; wrong/right preflight verified; 84-line CSV exported. | Verified on `fe4c780`. | |
 
 For each defect, record its ID, case and step, build and OS, steps to reproduce, expected and actual results, and evidence. Record severity as the functional impact and priority as the urgency of the fix. Link the retest to its run.
 
@@ -454,4 +454,4 @@ For each defect, record its ID, case and step, build and OS, steps to reproduce,
 - OUSL workshop. *Software Testing and Test Case Writing*, 00:32:52–00:35:43 (test design techniques), 00:44:08–00:51:55 (case fields), and 01:07:56–01:24:33 (repeatability, peer review, and defects).
 - OUSL session. *EEY4189 Session on Design Document Diagrams*, 00:00:06–00:03:29 (sample documents and status values) and 01:25:17–01:25:47 (case design and execution evidence).
 - Team 61. *EER4189 Business Project Proposal & Software Requirements Specification*. §§3.1 and 6.2, pp. 16–18 and 29.
-- BillFlow [project specification and workflows](../AGENTS.md). Related automated checks cover [onboarding](../tests/electron/onboarding.spec.ts), [desktop workflows](../tests/electron/desktop.spec.ts), [invoice and task synchronization](../electron/test/direct-workflow-loop.test.ts), [contractor payouts and financial totals](../electron/test/outsourcing_and_analytics.test.ts), and [Smart Capture extraction](../electron/test/ai-entity-parser.test.ts).
+- BillFlow [project specification and workflows](../AGENTS.md). Related automated checks cover [onboarding](../tests/electron/onboarding.spec.ts), [desktop workflows](../tests/electron/desktop.spec.ts), [QA regressions and proposal export](../tests/electron/qa-regressions.spec.ts), [invoice and task synchronization](../electron/test/direct-workflow-loop.test.ts), [contractor payouts and financial totals](../electron/test/outsourcing_and_analytics.test.ts), and [Smart Capture extraction](../electron/test/ai-entity-parser.test.ts).

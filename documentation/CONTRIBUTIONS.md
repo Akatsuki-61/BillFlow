@@ -99,7 +99,13 @@ This document records the individual module ownership, development timeline, and
   - **Tasks Card Visual Rework (`7f88f3c`):** Replaced the left vertical accent bar on invoice-linked Kanban cards with a subtle top hue wash (`.task-invoice-tint`) that deepens across sibling cards on hover, reworked task category badges into 3D keycaps (`.task-category-tag`), and replaced priority text tags on Kanban cards with matching-height `24px` 3D 3-color `Flag` icon badges (`Red` High/Urgent, `Blue` Medium, `Green` Low) consistently across Kanban, List, and Detail views.
   - **Smooth Route Navigation, Outsourcing List Stagger & Idle CPU Fix (`aa61012`, `636a27b`):** Eliminated the brief blank-canvas flash on page switches by switching `.motion-page` from `opacity: 0` to a `0.94 → 1` micro-settle (`src/app/globals.css`), serving static RSC `index.txt` payloads with `Content-Type: text/x-component` and caching immutable `/_next/static/` bundles in Electron's `app://` protocol handler (`electron/static-protocol.ts`, `electron/main.ts`), replacing jarring Suspense fallbacks on Catalog and Outsourcing, adding `listRowTransition` one-by-one staggered entrance animations to Outsourcing **Work Orders** and **Vendors** rows (`src/components/outsourcing/OutsourcingView.tsx`), and resolving an infinite IPC/re-render loop in `UpdateProvider` (`src/context/UpdateContext.tsx`) that spiked idle CPU usage.
 
-The earlier test counts above describe their original milestone; the current verification results are listed below. The November 17 pass did not exercise Windows runtime behavior, VoiceOver, real messaging dispatch or live macOS Calendar service round trips; calendar reconciliation was checked with native SQLite fixtures and generated helper tests.
+- **QA Fixes, Client UX & Notification Delivery (Dec 02-04):**
+  - Authored and expanded the manual QA test specification (`TC-01` through `TC-20` in `documentation/TestCases.md`, `df80f82`, `2afd984`, `a54c0c0`).
+  - Resolved all 5 defects uncovered during manual testing (`BUG-001` preload error stripping, `BUG-002` aligned Zod client email validation, `BUG-003` Net 7 migration `0018_default_invoice_due_days.sql`, `BUG-004` invoice PDF privacy and contact person display, `BUG-005` proposal PDF delivery URL stripping across all 5 templates) plus `OBS-003` Client Statement PDF column wrapping (`11db73d`, `e940976`).
+  - Shipped in-app vs. system notification delivery modes, recent bell inbox history, and first-run onboarding avatar/accent selection (`6c59090`), plus theme-aware reset confirmation text (`e9d98e0`).
+  - Fixed minor QA UX observations `OBS-001` (always show client search bar and no-match message on empty Clients view) and `OBS-002` (show and edit Billing Currency in `Edit Client Profile`), hardened `openQuotePdf` against stale cached files after proposal edits/approvals, updated `onboarding.spec.ts`, and added `tests/electron/qa-regressions.spec.ts` verifying `20/20` manual QA pass on packaged Apple Silicon builds (`e8ee589`).
+
+The earlier test counts above describe their original milestone; the current verification results are listed below.
 
 ---
 
@@ -126,6 +132,9 @@ The earlier test counts above describe their original milestone; the current ver
 - **Exit Confirmation Dialog & Post-v0.3.1 UI Fixes (Nov 28–30):**
   - Built the in-app themed Exit Confirmation Dialog (`src/components/ui/ExitConfirmDialog.tsx`, `electron/close-confirm.ts`, `electron/test/close-confirm.test.ts`, `0885a34`..`0087928`) with clean Electron `will-quit` shutdown, updater/reset/test/lock-screen bypasses, minimized-window restore/focus, and unit test coverage (hardened with prompt-open ack and same-document SPA navigation guards in `45bb8d4` before merging via `dd96a02`).
   - Fixed Analytics page padding, 3-dot overflow menu visibility, and `Open Invoices` footers on `Payments` and `Gross Volume` cards (`3b4af74`, `a7721f8`), aligned Outsourcing vendor Archive button sizing, status badge width, and search icon focus positioning (`6e4dcb8`, `a51a9e7`), highlighted top-bar search shortcut hints with profile accent (`e51ac92`), and aligned Local Ollama controls in **Settings → AI & Capture** (`d46f587`).
+- **Notification Controls & Post-v0.4.0 UI Fixes (Dec 01-03):**
+  - Added notification category preferences in Settings, **Mark as read** / **Mark all as read** inbox controls, OS alert delivery, and fixed the color theme switch crash (`99dfbd9`, `3b925ab`).
+  - Improved full application reset confirmation highlight contrast (`5daa00b`), fixed Quotes search icon spacing (`3a33741`), and cleaned up line breaks in the Business Profile payment instructions placeholder (`8dfce00`).
 
 ---
 
@@ -169,6 +178,8 @@ The earlier test counts above describe their original milestone; the current ver
   - Extracted and modularized `electron/pdf-templates/` and `src/components/invoices/templates/`, replacing `SL.` with `No.` (`d316fd9`) and aligning `Invoice No.` metadata across templates (`aebec78`).
   - Implemented and refined five offline HTML/PDF templates: `Geometric Teal`, `Executive Wave` (`4d90e1e`, `7eeb4da`, `f380fc6`, `3ff9da2`), `Scarlet Modern` (`5d11c59`), `Apex Orange` (`65206e0`, `a860938`), and dark-surface `Noir Crimson` (`bbac2ca`).
   - Replaced template toggle buttons with a selector dropdown (`0e5c6b7`), removed signature/payment footer sections across all templates (`0b17f54`), disabled modal drag-region capture (`aa38503`), and streamlined PDF preview closing and WhatsApp/Email PDF sharing (`4bf374a`).
+- **Calendar Toolbar & Theme-Matched Quit Dialog (Dec 02):**
+  - Unified Calendar and Schedule command bars (`0fac601`), removed redundant notification footer links (`abe78c8`), hid centered Analytics top hover pills (`85f52fe`), kept Settings titles sticky and positioned signature upload cleanly (`15c6546`), and added a theme-matched `QuitConfirmDialog` (`a2f104e`), merged into `main` in `fe4c780`.
 
 ---
 
@@ -240,19 +251,23 @@ The earlier test counts above describe their original milestone; the current ver
 | **Nov 27** | Nipun | `main` / Members | Merged `Nipun` into `main` via fast-forward (`7f88f3c`), updated `README.md`, `CHANGELOG.md`, `CONTRIBUTIONS.md`, and `AGENTS.md`, and fast-forwarded `Nipun`, `Binuka`, `Lahiru`, and `Sandika` to `main` while keeping `UI-Rework` frozen at `3db5ae9`. |
 | **Nov 28** | Nipun | `main` / `Nipun` | Eliminated blank route-switch flashes (non-zero `.motion-page` settle, idle route prefetching, immutable static protocol caching, clean Suspense fallbacks), added staggered `listRowTransition` animations to Outsourcing Work Orders & Vendors (`aa61012`), prepared `v0.3.1` (`bundleVersion` `5`), fast-forwarded `Nipun` to `main`, refreshed the `v0.3.1` GitHub release draft, and rebuilt the signed macOS Apple Silicon `.dmg` (`UI-Rework` untouched at `3db5ae9`). |
 | **Nov 30** | Lahiru / Nipun | `Lahiru` / `main` | Added the in-app themed Exit Confirmation Dialog (`ExitConfirmDialog.tsx`, `electron/close-confirm.ts`, `electron/test/close-confirm.test.ts`) and Analytics/Outsourcing/Sidebar/AI Settings UI fixes (`0885a34`..`0087928`), added prompt-open ack cancellation and same-document SPA navigation guards (`45bb8d4`), merged `Lahiru` into `main` (`dd96a02`), and organized `CHANGELOG.md`, `CONTRIBUTIONS.md`, and `TestCases.md` under `documentation/` (`UI-Rework` untouched at `3db5ae9`). |
-| **Dec 01–02** | All Members / Nipun | `main` | Added Notification Preferences in Settings and mark-as-read inbox controls (`99dfbd9`, `471cb4c`), replaced UI icons with custom Hairline Icons (`ed4b65a`), fixed theme switching (`3b925ab`), landed six desktop audit/privacy/quit-lifecycle fixes (`48af530`..`389bd38`), updated `AGENTS.md` for `main` → `UI-Rework` synchronization (`eab61e6`), added `Stable` / `Dev` update channels to the in-app updater, and prepared the `v0.4.0` (`bundleVersion` `6`) release and documentation. |
+| **Dec 01–02** | All Members / Nipun | `main` | Added Notification Preferences in Settings and mark-as-read inbox controls (`99dfbd9`, `471cb4c`), replaced UI icons with custom Hairline Icons (`ed4b65a`), fixed theme switching (`3b925ab`), landed six desktop audit/privacy/quit-lifecycle fixes (`48af530`..`389bd38`), updated `AGENTS.md` for `main` → `UI-Rework` synchronization (`eab61e6`), added `Stable` / `Dev` update channels to the in-app updater, and tagged release `v0.4.0` (`0e0e10d`) plus `v0.4.0-dev.1` (`7464883`). |
+| **Dec 02–03** | Sandika / Nipun | `Sandika` / `main` | Merged Calendar command bar, notification popover cleanup, Analytics hover pill fix, sticky Settings title, and theme-matched `QuitConfirmDialog` (`fe4c780`); fixed `BUG-001`–`BUG-005` & statement tables (`11db73d`, `e940976`), expanded `TestCases.md` to 20 cases (`a54c0c0`), and added notification delivery modes & onboarding avatars (`6c59090`). |
+| **Dec 03** | GVSL-Lahiru | `Lahiru` / `main` | Improved reset confirmation text contrast (`5daa00b`, `e9d98e0`), fixed Quotes search icon spacing (`3a33741`), and cleaned up Business Profile payment instructions placeholder (`8dfce00`). |
+| **Dec 04** | Nipun | `main` | Resolved `OBS-001` (empty Clients search bar), `OBS-002` (Billing Currency in Edit Client Profile), and stale cached proposal PDF opens; updated `onboarding.spec.ts` and added `qa-regressions.spec.ts`; verified `20/20` manual QA pass and all 9 packaged Playwright E2E scenarios (`e8ee589`). |
 
 ---
 
 ## Test & Build Verification
 
-The December 02 `v0.4.0` integration on `main` passed the following verification checks:
+The December 04 verification pass on `main` (`e8ee589`) passed the following checks:
 
-- **Vitest:** **352 passing tests across 49 test files**, including SQLite integrity/security (`54` tests), exit confirmation lifecycle & SPA navigation (`electron/test/close-confirm.test.ts`), task-to-invoice workflows, Section 6 workflows (quotes, recurring retainers, project margin, encrypted backups), GitHub Releases updater with Stable/Dev channel switching (`8` tests in `electron/test/updater.test.ts`), macOS menu bar tests (`electron/test/menu_and_charts.test.ts`), and real offline `tesseract.js` PNG OCR + ONNX semantic extraction (`electron/test/ai-entity-parser.test.ts`, `electron/test/ai-ipc.test.ts`, `electron/test/ai-document-scanners.test.ts`).
-- **TypeScript:** `npx tsc --noEmit` (0 errors).
-- **Cross-Platform Installers Verified:**
-  - **macOS Apple Silicon (`.dmg`):** `BillFlow-0.4.0-arm64.dmg` (`CFBundleShortVersionString = 0.4.0`, `CFBundleVersion = 6`, verified via `codesign --verify --deep --strict`).
-  - **Windows 64-bit (`.exe`):** `BillFlow Setup 0.3.0.exe` verified on Windows (`v0.4.0` pending Windows build).
-- **Earlier Milestone Checks:** On November 20, Playwright passed **7 packaged Electron desktop scenarios** on macOS Apple Silicon covering keyboard navigation, guided onboarding restart resume, and unavailable permission fallback. The November 19 build was also verified with isolated app data for project margins, proposal conversion, recurring invoice generation, financial digest, and encrypted backups.
+- **Vitest:** **381 passing tests across 53 test files** (`6.67s`), covering SQLite integrity/security (`54` tests), client currency updates (`electron/test/client-currency-update.test.ts`), invoice & proposal PDF privacy/freshness (`electron/test/invoice-pdf-ipc.test.ts`), Client Statement layout (`electron/test/statements.test.ts`), exit confirmation lifecycle (`electron/test/close-confirm.test.ts`), task-to-invoice workflows, Section 6 workflows, GitHub Releases updater (`electron/test/updater.test.ts`), macOS menu bar tests, and offline `tesseract.js` + ONNX semantic extraction.
+- **Playwright Packaged E2E:** **9 packaged Electron desktop scenarios across 4 spec files** passed in `52.7s` (`tests/electron/desktop.spec.ts`: 6 scenarios, `tests/electron/currency-audit.spec.ts`: 1, `tests/electron/onboarding.spec.ts`: 1, `tests/electron/qa-regressions.spec.ts`: 1).
+- **Static Checks:** `npx tsc --noEmit` (0 errors) and `npx eslint src/ electron/` (0 warnings).
+- **Manual QA:** **20 of 20 cases passed (`100%`)** in `documentation/TestCases.md` (Revision 1.3), with `BUG-001`–`BUG-005` verified and `OBS-001`–`OBS-003` resolved.
+- **Cross-Platform Installers Published (`v0.4.0`):**
+  - **macOS Apple Silicon (`.dmg`):** `BillFlow-0.4.0-arm64.dmg` (`CFBundleShortVersionString = 0.4.0`, `CFBundleVersion = 6`, verified via `codesign --verify --deep --strict`). Next release tag will bundle post-`v0.4.0` fixes through `e8ee589`.
+  - **Windows 64-bit (`.exe`):** `BillFlow Setup 0.4.0.exe` published on GitHub Releases.
 
 For the product overview and freelance workflow specification, see [README.md](../README.md), [CHANGELOG.md](CHANGELOG.md), and [TestCases.md](TestCases.md).
