@@ -2449,6 +2449,17 @@ export default function InvoicesView() {
             )}
           </div>
 
+          {isElectron && (
+            <button
+              type="button"
+              onClick={() => setShowTrash(true)}
+              className="zentra-control-pill"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Trash</span>
+            </button>
+          )}
+
           <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
             Invoice Tools
           </button>
@@ -2649,16 +2660,6 @@ export default function InvoicesView() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {isElectron && (
-              <Button
-                variant="secondary"
-                size="small"
-                onClick={() => setShowTrash(true)}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Trash
-              </Button>
-            )}
             {selectedIds.length > 0 && (
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-medium text-accent">
