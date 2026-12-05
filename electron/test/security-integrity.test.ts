@@ -441,7 +441,7 @@ it("preserves payment receipts and recalculates collections after a correction a
       reason: "Duplicate transfer",
     }).paidCents,
   ).toBe(0);
-  expect(() => removeInvoice(inv.id)).toThrow(/recorded payments/);
+  expect(removeInvoice(inv.id)).toEqual({ success: true });
   const backup = exportWorkspace();
   expect(backup.records?.invoice_payment_corrections).toHaveLength(2);
   expect(backup.records?.attachments).toMatchObject([
@@ -449,25 +449,35 @@ it("preserves payment receipts and recalculates collections after a correction a
   ]);
   expect(() => importWorkspace(backup)).not.toThrow();
   expect(getAnalyticsSummary("all", "USD", "cash").paidCents).toBe(0);
+
+  setInvoiceTrash([inv.id], false);
+  expect(listInvoicesWithClient()).toMatchObject([{ id: inv.id }]);
+  removeInvoice(inv.id);
+  expect(purgeTrashedInvoices([inv.id])).toEqual({
+    success: true,
+    deletedCount: 1,
+  });
+  expect(listInvoicesWithClient(undefined, true)).toEqual([]);
+  expect(listPayments(inv.id)).toEqual([]);
+  expect(() => importWorkspace(exportWorkspace())).not.toThrow();
 });
 
-it("rolls back a multi-invoice trash action if any selected invoice is protected", () => {
+it("moves both unpaid and paid invoices to Trash and rolls back if any ID is missing", () => {
   client();
   const eligible = invoice();
-  const protectedInvoice = invoice();
-  recordPayment({ invoiceId: protectedInvoice.id, amountCents: 1 });
-  expect(() =>
-    setInvoiceTrash([eligible.id, protectedInvoice.id], true),
-  ).toThrow(/recorded payments/);
-  expect(listInvoicesWithClient(undefined, true)).toEqual([]);
-  setInvoiceTrash([eligible.id], true);
-  expect(getAnalyticsSummary("all", "USD").totalRevenueCents).toBe(
-    protectedInvoice.amountCents,
-  );
+  const paidInvoice = invoice();
+  recordPayment({ invoiceId: paidInvoice.id, amountCents: 1 });
+  expect(setInvoiceTrash([eligible.id, paidInvoice.id], true)).toEqual({
+    success: true,
+  });
+  expect(getAnalyticsSummary("all", "USD").totalRevenueCents).toBe(0);
   expect(() => importWorkspace(exportWorkspace())).not.toThrow();
-  expect(listInvoicesWithClient(undefined, true)).toMatchObject([
-    { id: eligible.id },
-  ]);
+  expect(listInvoicesWithClient(undefined, true)).toHaveLength(2);
+
+  expect(() =>
+    setInvoiceTrash([eligible.id, randomUUID()], false),
+  ).toThrow(/Invoice not found/);
+  expect(listInvoicesWithClient()).toEqual([]);
 });
 
 it("permanently deletes trashed invoices while unlinking tasks and expenses", () => {
@@ -564,7 +574,8 @@ it("edits stable invoice items and prevents currency changes after settlement", 
   await expect(
     handler("invoices:update")(event, inv.id, { currency: "EUR" }),
   ).rejects.toThrow(/Currency/);
-  expect(() => removeInvoice(inv.id)).toThrow(/payments/);
+  expect(removeInvoice(inv.id)).toEqual({ success: true });
+  expect(listInvoicesWithClient(undefined, true)).toMatchObject([{ id: inv.id }]);
 });
 it("rolls back quick-settlement payment and counter together on an injected write failure", async () => {
   client();

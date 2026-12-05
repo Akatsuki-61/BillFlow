@@ -27,12 +27,7 @@ export function assertWorkspaceIntegrity(sqlite: Database.Database) {
         FROM invoice_payment_corrections c
         JOIN invoice_payments original ON original.id = c.original_payment_id
         JOIN invoice_payments replacement ON replacement.id = c.replacement_payment_id
-        WHERE original.invoice_id IS NOT replacement.invoice_id
-      UNION ALL SELECT 'trashed invoice with financial history', i.id FROM invoices i
-        WHERE i.trashed_at IS NOT NULL AND (
-          EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id)
-          OR EXISTS (SELECT 1 FROM work_orders w WHERE w.invoice_id = i.id)
-        )`
+        WHERE original.invoice_id IS NOT replacement.invoice_id`
     : "UNION ALL SELECT 'duplicate active payouts', work_order_id FROM vendor_payouts WHERE voided_at IS NULL GROUP BY work_order_id HAVING COUNT(*)>1";
   const conflicts = sqlite
     .prepare(

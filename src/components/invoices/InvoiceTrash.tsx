@@ -127,8 +127,9 @@ export function InvoiceTrash({
                   id="invoice-trash-delete-desc"
                   className="mt-1 text-xs text-content-neutral-700"
                 >
-                  This action cannot be undone. Any linked tasks or expenses
-                  will be kept and unlinked.
+                  This action cannot be undone. Recorded invoice payments and
+                  payment receipts will also be removed, while linked tasks,
+                  work orders, and expenses will be kept and unlinked.
                 </p>
               </div>
               <div className="flex items-center justify-end gap-2">

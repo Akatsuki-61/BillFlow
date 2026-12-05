@@ -10,7 +10,6 @@ import {
 
 import { PhoneField } from "@/components/ui/PhoneField";
 import {
-  InvoiceStatusBulk,
   InvoiceWorkflowSelect,
   workflowStages,
 } from "./InvoiceStatusBulk";
@@ -175,6 +174,12 @@ interface FloatingStatusMenuState {
   left: number;
 }
 
+interface FloatingBulkStatusMenuState {
+  top?: number;
+  bottom?: number;
+  left: number;
+}
+
 export default function InvoicesView() {
   const reporting = useReportingData();
   const invoiceToolsId = useId();
@@ -226,7 +231,9 @@ export default function InvoicesView() {
   const [activeTab, setActiveTab] = useState<FilterTab>("All Invoices");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bulkStatusIds, setBulkStatusIds] = useState<string[]>([]);
+  const [bulkStatusMenu, setBulkStatusMenu] =
+    useState<FloatingBulkStatusMenuState | null>(null);
+  const [updatingBulkStatus, setUpdatingBulkStatus] = useState(false);
   const [actionMenu, setActionMenu] = useState<FloatingActionMenuState | null>(
     null,
   );
@@ -1187,11 +1194,13 @@ export default function InvoicesView() {
     const handleCloseMenus = () => {
       setActionMenu(null);
       setStatusMenu(null);
+      setBulkStatusMenu(null);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setActionMenu(null);
         setStatusMenu(null);
+        setBulkStatusMenu(null);
       }
     };
     window.addEventListener("scroll", handleCloseMenus, true);
@@ -1215,6 +1224,7 @@ export default function InvoicesView() {
       return;
     }
     setStatusMenu(null);
+    setBulkStatusMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
     const estimatedHeight =
       415 +
@@ -1254,6 +1264,7 @@ export default function InvoicesView() {
       return;
     }
     setActionMenu(null);
+    setBulkStatusMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
     const estimatedHeight = 240;
     const spaceBelow = window.innerHeight - rect.bottom;
@@ -1272,6 +1283,61 @@ export default function InvoicesView() {
         top: Math.max(8, rect.bottom + 6),
         left: Math.max(8, rect.left),
       });
+    }
+  };
+
+  const handleToggleBulkStatusMenu = (
+    e: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    e.stopPropagation();
+    if (bulkStatusMenu) {
+      setBulkStatusMenu(null);
+      return;
+    }
+    setActionMenu(null);
+    setStatusMenu(null);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 240;
+    const estimatedHeight = 250;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward =
+      spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const clampedLeft = Math.max(
+      8,
+      Math.min(rect.left, window.innerWidth - menuWidth - 8),
+    );
+
+    if (openUpward) {
+      setBulkStatusMenu({
+        bottom: Math.max(8, window.innerHeight - rect.top + 6),
+        left: clampedLeft,
+      });
+    } else {
+      setBulkStatusMenu({
+        top: Math.max(8, rect.bottom + 6),
+        left: clampedLeft,
+      });
+    }
+  };
+
+  const handleBulkChangeStatus = async (nextStatus: InvoiceStatus) => {
+    if (selectedIds.length === 0 || updatingBulkStatus) return;
+    const targetIds = [...selectedIds];
+    setBulkStatusMenu(null);
+    setUpdatingBulkStatus(true);
+    try {
+      await window.billflow!.invoices.setStatuses(targetIds, nextStatus);
+      await refresh();
+      setSelectedIds([]);
+      showToast("Invoice statuses updated.");
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String(err.message)
+          : "Failed to update invoice statuses.";
+      showToast(msg, "error");
+    } finally {
+      setUpdatingBulkStatus(false);
     }
   };
 
@@ -2690,9 +2756,18 @@ export default function InvoicesView() {
                     <Button
                       variant="secondary"
                       size="small"
-                      onClick={() => setBulkStatusIds(selectedIds)}
+                      type="button"
+                      disabled={updatingBulkStatus}
+                      aria-haspopup="menu"
+                      aria-expanded={Boolean(bulkStatusMenu)}
+                      onClick={handleToggleBulkStatusMenu}
                     >
-                      Change status
+                      <span>{updatingBulkStatus ? "Updating…" : "Change status"}</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 ${
+                          bulkStatusMenu ? "rotate-180" : ""
+                        }`}
+                      />
                     </Button>
                     <Button
                       variant="secondary"
@@ -4626,21 +4701,6 @@ export default function InvoicesView() {
       </MotionPresence>
 
       <MotionPresence>
-        {bulkStatusIds.length > 0 && (
-          <InvoiceStatusBulk
-            ids={bulkStatusIds}
-            onClose={() => setBulkStatusIds([])}
-            onSaved={async () => {
-              await refresh();
-              setBulkStatusIds([]);
-              setSelectedIds([]);
-              showToast("Invoice statuses updated.");
-            }}
-          />
-        )}
-      </MotionPresence>
-
-      <MotionPresence>
         {showTrash && (
           <InvoiceTrash
             onClose={() => setShowTrash(false)}
@@ -4655,7 +4715,7 @@ export default function InvoicesView() {
               </h3>
               <p className="text-sm text-content-neutral-600 mt-2">
                 {isElectron
-                  ? `${trashTargets.length} selected. Only invoices without payment history or contractor work orders can move to Trash. Restore them from Trash at any time.`
+                  ? `${trashTargets.length} selected. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Invoice Trash at any time.`
                   : "This removes the invoice from the browser preview."}
               </p>
             </div>
@@ -4700,12 +4760,13 @@ export default function InvoicesView() {
       )}
 
       {/* Floating Backdrop for outside clicks */}
-      {(actionMenu || statusMenu) && (
+      {(actionMenu || statusMenu || (bulkStatusMenu && selectedIds.length > 0)) && (
         <div
           className="fixed inset-0 z-40 bg-transparent cursor-default"
           onClick={() => {
             setActionMenu(null);
             setStatusMenu(null);
+            setBulkStatusMenu(null);
           }}
           aria-hidden="true"
         />
@@ -4825,6 +4886,133 @@ export default function InvoicesView() {
             })}
           </m.div>
         )}
+      </AnimatePresence>
+
+      {/* Floating Bulk Status Menu */}
+      <AnimatePresence initial={false}>
+        {bulkStatusMenu && selectedIds.length > 0 && (() => {
+          const selectedInvoices = allInvoices.filter((inv) =>
+            selectedIds.includes(inv.id),
+          );
+          const firstStatus = selectedInvoices[0]?.status;
+          const commonSelectedStatus =
+            selectedInvoices.length > 0 &&
+            selectedInvoices.every((inv) => inv.status === firstStatus)
+              ? firstStatus
+              : null;
+          return (
+            <m.div
+              key="bulk-status-menu"
+              initial={{
+                opacity: 0,
+                scale: POPOVER_INITIAL_SCALE,
+                y: bulkStatusMenu.bottom !== undefined ? 6 : -6,
+              }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                transition: SPRING_MENU_POPOVER,
+              }}
+              exit={{
+                opacity: 0,
+                scale: POPOVER_INITIAL_SCALE,
+                y: bulkStatusMenu.bottom !== undefined ? 6 : -6,
+                transition: EXIT_MENU_POPOVER,
+              }}
+              style={{
+                position: "fixed",
+                top:
+                  bulkStatusMenu.top !== undefined
+                    ? `${bulkStatusMenu.top}px`
+                    : undefined,
+                bottom:
+                  bulkStatusMenu.bottom !== undefined
+                    ? `${bulkStatusMenu.bottom}px`
+                    : undefined,
+                left: `${bulkStatusMenu.left}px`,
+                transformOrigin:
+                  bulkStatusMenu.bottom !== undefined
+                    ? "bottom left"
+                    : "top left",
+              }}
+              className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-60 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)]"
+              role="menu"
+            >
+              <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
+                Change Status · {selectedIds.length} selected
+              </div>
+              {[
+                {
+                  value: "UNPAID",
+                  label: "Unpaid",
+                  desc: "No payments recorded yet",
+                  dot: "bg-accent",
+                },
+                {
+                  value: "ADVANCE_PAID",
+                  label: "Advance Paid",
+                  desc: "Records missing deposit if needed",
+                  dot: "bg-amber-500",
+                },
+                {
+                  value: "PAID",
+                  label: "Paid",
+                  desc: "Records remaining balance as settled",
+                  dot: "bg-emerald-500",
+                },
+                {
+                  value: "OVERDUE",
+                  label: "Overdue",
+                  desc: "Past agreed payment date",
+                  dot: "bg-rose-500",
+                },
+                {
+                  value: "DRAFT",
+                  label: "Draft",
+                  desc: "Estimate or unfinalized invoice",
+                  dot: "bg-neutral-400",
+                },
+              ].map((opt, idx) => {
+                const isCurrent = commonSelectedStatus === opt.value;
+                return (
+                  <m.button
+                    key={opt.value}
+                    type="button"
+                    role="menuitem"
+                    disabled={updatingBulkStatus}
+                    initial={{ opacity: 0, y: -3 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={listRowTransition(idx)}
+                    onClick={() =>
+                      void handleBulkChangeStatus(opt.value as InvoiceStatus)
+                    }
+                    className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors disabled:opacity-50 ${
+                      isCurrent
+                        ? "bg-surface-neutral-50/80 font-semibold text-accent"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                      />
+                      <div>
+                        <div className="text-xs leading-none">{opt.label}</div>
+                        <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
+                          {opt.desc}
+                        </div>
+                      </div>
+                    </div>
+                    {isCurrent && (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
+                    )}
+                  </m.button>
+                );
+              })}
+            </m.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Floating Actions Menu */}

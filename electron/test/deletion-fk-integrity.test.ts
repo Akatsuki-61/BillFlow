@@ -20,6 +20,7 @@ import {
 import {
   createInvoice,
   getInvoiceWithClient,
+  purgeTrashedInvoices,
   recordPayment,
   removeInvoice,
   exportInvoicePdf,
@@ -86,7 +87,7 @@ function createDummyReceipt(name = "slip.png"): string {
 }
 
 describe("Database Foreign Key Integrity on Deletions", () => {
-  it("preserves an invoice with payments, receipts, tasks, contractor payouts and expenses when deletion is requested", async () => {
+  it("trashes and permanently deletes a paid invoice while preserving work orders, payouts, tasks, and expenses", async () => {
     // 1. Create invoice with 2 items in LKR minor units
     const invoice = createInvoice({
       requestId: crypto.randomUUID(),
@@ -206,8 +207,8 @@ describe("Database Foreign Key Integrity on Deletions", () => {
     expect(db.select().from(vendorPayouts).all()).toHaveLength(1);
     expect(db.select().from(expenses).all()).toHaveLength(1);
 
-    expect(() => removeInvoice(invoice.id)).toThrow(/recorded payments/);
-    expect(db.select().from(invoices).all()).toHaveLength(1);
+    expect(removeInvoice(invoice.id)).toEqual({ success: true });
+    expect(db.select().from(invoices).all()[0]?.trashedAt).toBeTruthy();
     expect(db.select().from(invoicePayments).all()).toHaveLength(1);
     expect(db.select().from(workOrders).all()).toHaveLength(1);
     expect(db.select().from(vendorPayouts).all()).toHaveLength(1);
@@ -217,6 +218,31 @@ describe("Database Foreign Key Integrity on Deletions", () => {
     closeDatabaseForTesting();
     initDatabase(databasePath);
     expect(getDb().select().from(invoicePayments).all()).toHaveLength(1);
+
+    expect(purgeTrashedInvoices([invoice.id])).toEqual({
+      success: true,
+      deletedCount: 1,
+    });
+    const afterPurgeDb = getDb();
+    expect(afterPurgeDb.select().from(invoices).all()).toEqual([]);
+    expect(afterPurgeDb.select().from(invoicePayments).all()).toEqual([]);
+    expect(afterPurgeDb.select().from(attachments).all()).toMatchObject([
+      { payoutId: payout.id },
+    ]);
+    expect(afterPurgeDb.select().from(workOrders).all()).toMatchObject([
+      { id: workOrder.id, invoiceId: null },
+    ]);
+    expect(afterPurgeDb.select().from(vendorPayouts).all()).toHaveLength(1);
+    expect(afterPurgeDb.select().from(tasks).all()).toMatchObject([
+      { invoiceId: null, invoiceItemId: null },
+      { invoiceId: null, invoiceItemId: null },
+    ]);
+    expect(afterPurgeDb.select().from(expenses).all()).toMatchObject([
+      { id: expense.id, invoiceId: null },
+    ]);
+    closeDatabaseForTesting();
+    initDatabase(databasePath);
+    expect(() => importWorkspace(exportWorkspace())).not.toThrow();
   });
 
   it("deletes a client with invoices while preserving invoice, quote, and task details", async () => {

@@ -15,7 +15,9 @@ import { eq, desc, asc, inArray, and, or, isNull, isNotNull } from "drizzle-orm"
 import { getDb, getSqlite } from "../db";
 import { captureWorkspace } from "../workspace-session";
 import { atomicWrite } from "../managed-files";
+import { reclaimUnreferencedReceipts } from "../receipt-cleanup";
 import {
+  attachments,
   clients,
   expenses,
   invoices,
@@ -1373,26 +1375,6 @@ export function setInvoiceTrash(
         .get();
       if (!invoice) throw new AppError("NOT_FOUND", "Invoice not found.");
       if (Boolean(invoice.trashedAt) === trash) continue;
-      if (
-        trash &&
-        tx
-          .select()
-          .from(invoicePayments)
-          .where(eq(invoicePayments.invoiceId, id))
-          .get()
-      )
-        throw new AppError(
-          "HAS_PAYMENTS",
-          "Invoices with recorded payments cannot be moved to Trash.",
-        );
-      if (
-        trash &&
-        tx.select().from(workOrders).where(eq(workOrders.invoiceId, id)).get()
-      )
-        throw new AppError(
-          "HAS_WORK_ORDERS",
-          "Remove unpaid contractor work orders before moving this invoice to Trash. Paid work must be retained.",
-        );
       tx.update(invoices)
         .set({ trashedAt: trash ? now : null, updatedAt: now })
         .where(eq(invoices.id, id))
@@ -1410,7 +1392,7 @@ export function purgeTrashedInvoices(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
   const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
+  const deletedCount = getDb().transaction((tx) => {
     const now = new Date().toISOString();
     for (const id of ids) {
       const invoice = tx
@@ -1424,28 +1406,35 @@ export function purgeTrashedInvoices(
           "NOT_TRASHED",
           "Move invoices to Trash before deleting them permanently.",
         );
-      if (
-        tx
-          .select({ id: invoicePayments.id })
-          .from(invoicePayments)
+      const paymentIds = tx
+        .select({ id: invoicePayments.id })
+        .from(invoicePayments)
+        .where(eq(invoicePayments.invoiceId, id))
+        .all()
+        .map((row) => row.id);
+      if (paymentIds.length) {
+        tx.delete(invoicePaymentCorrections)
+          .where(
+            or(
+              inArray(invoicePaymentCorrections.originalPaymentId, paymentIds),
+              inArray(
+                invoicePaymentCorrections.replacementPaymentId,
+                paymentIds,
+              ),
+            ),
+          )
+          .run();
+        tx.delete(attachments)
+          .where(inArray(attachments.paymentId, paymentIds))
+          .run();
+        tx.delete(invoicePayments)
           .where(eq(invoicePayments.invoiceId, id))
-          .get()
-      )
-        throw new AppError(
-          "HAS_PAYMENTS",
-          "Invoices with recorded payments cannot be deleted permanently.",
-        );
-      if (
-        tx
-          .select({ id: workOrders.id })
-          .from(workOrders)
-          .where(eq(workOrders.invoiceId, id))
-          .get()
-      )
-        throw new AppError(
-          "HAS_WORK_ORDERS",
-          "Invoices with contractor work orders cannot be deleted permanently.",
-        );
+          .run();
+      }
+      tx.update(workOrders)
+        .set({ invoiceId: null })
+        .where(eq(workOrders.invoiceId, id))
+        .run();
       const itemIds = tx
         .select({ id: invoiceItems.id })
         .from(invoiceItems)
@@ -1466,8 +1455,10 @@ export function purgeTrashedInvoices(
         .run();
       tx.delete(invoices).where(eq(invoices.id, id)).run();
     }
-    return { success: true, deletedCount: ids.length };
+    return ids.length;
   });
+  reclaimUnreferencedReceipts();
+  return { success: true, deletedCount };
 }
 
 const invoiceStatusSchema = z.enum([
