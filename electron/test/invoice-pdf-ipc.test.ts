@@ -6,7 +6,8 @@ import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { ipcMain, shell } from "electron";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
-import { closeDatabaseForTesting, getActiveProfileId, getSqlite, initDatabase } from "../db";
+import { closeDatabaseForTesting, getActiveProfileId, getDb, getSqlite, initDatabase } from "../db";
+import { invoicePdfExports } from "../db/schema";
 import {
   buildInvoicePdfPayloadAndBuffer,
   createInvoice,
@@ -328,4 +329,37 @@ it("renders Geometric Teal, Executive Wave, Scarlet Modern, and Apex Orange temp
 it("supports setting defaultInvoiceTemplate in settings", () => {
   const updated = updateSettings({ defaultInvoiceTemplate: "executive-wave" });
   expect(updated.defaultInvoiceTemplate).toBe("executive-wave");
+});
+
+it("does not export a PDF automatically when creating an invoice", async () => {
+  const created = createInvoice({
+    requestId: randomUUID(),
+    code: "NO-AUTO-PDF-001",
+    currency: "USD",
+    status: "UNPAID",
+    amountCents: 25000,
+    newClient: {
+      name: "Acme Studio",
+      contactPerson: "Alex",
+      email: "alex@example.com",
+      currency: "USD",
+    },
+    items: [{ description: "Design sprint", quantity: 1, unitPriceCents: 25000 }],
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 150));
+
+  const pdfFiles = fs
+    .readdirSync(directory)
+    .filter((file) => file.toLowerCase().endsWith(".pdf"));
+  expect(pdfFiles).toEqual([]);
+  expect(getDb().select().from(invoicePdfExports).all()).toEqual([]);
+
+  registerInvoiceHandlers(() => {});
+  const handler = vi
+    .mocked(ipcMain.handle)
+    .mock.calls.find(([channel]) => channel === "invoices:exportPdf")![1];
+  const result = await handler(trustedEvent(), created.id);
+  expect(result).toMatchObject({ success: true, filePath: expect.any(String) });
+  expect(fs.existsSync(result.filePath)).toBe(true);
 });

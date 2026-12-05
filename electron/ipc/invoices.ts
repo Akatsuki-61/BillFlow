@@ -1047,10 +1047,6 @@ export function createInvoiceInTx(
 
 export function createInvoice(input: NewInvoiceInput): InvoiceWithClient {
   const id = getDb().transaction((tx) => createInvoiceInTx(tx, input));
-
-  // Attempt auto-exporting PDF after invoice is created
-  scheduleInvoiceExport(id);
-
   return getInvoiceWithClient(id)!;
 }
 

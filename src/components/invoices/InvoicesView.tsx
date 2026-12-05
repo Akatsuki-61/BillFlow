@@ -194,6 +194,7 @@ export default function InvoicesView() {
     promoteClient,
     setInvoiceStatus,
     recordPayment,
+    exportInvoicePdf,
     openInvoicePdf,
     deleteInvoice,
     getNextInvoiceCode,
@@ -1997,7 +1998,7 @@ export default function InvoicesView() {
       setNewNotes("");
       setNewDueDate("");
       setNewStatus("UNPAID");
-      showToast(`Invoice ${created.code} saved. PDF export is queued.`);
+      showToast(`Invoice ${created.code} created.`);
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
@@ -2292,6 +2293,7 @@ export default function InvoicesView() {
   // Open PDF
   const handleOpenPdf = async (inv: InvoiceWithClient) => {
     try {
+      await exportInvoicePdf(inv.id);
       await openInvoicePdf(inv.id);
     } catch (err: unknown) {
       const msg =
@@ -2303,6 +2305,7 @@ export default function InvoicesView() {
   // Reveal PDF in folder
   const handleRevealPdf = async (inv: InvoiceWithClient) => {
     try {
+      await exportInvoicePdf(inv.id);
       await openInvoicePdf(inv.id, true);
     } catch (err: unknown) {
       const msg =
@@ -3080,7 +3083,7 @@ export default function InvoicesView() {
                     New invoice
                   </h3>
                   <p className="text-xs text-content-neutral-400">
-                    Add services, set an advance, and save the invoice PDF.
+                    Add services, set an advance, and create the invoice.
                   </p>
                 </div>
               </div>
@@ -3709,9 +3712,7 @@ export default function InvoicesView() {
                   type="submit"
                   disabled={isSubmittingNew}
                 >
-                  {isSubmittingNew
-                    ? "Exporting PDF..."
-                    : "Create Invoice & Export PDF"}
+                  {isSubmittingNew ? "Creating Invoice..." : "Create Invoice"}
                 </Button>
               </div>
             </form>
