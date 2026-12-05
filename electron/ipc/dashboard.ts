@@ -15,6 +15,7 @@ export function getDashboardSummary(
       id: clients.id,
       name: clients.name,
       email: clients.email,
+      trashedAt: clients.trashedAt,
     })
     .from(clients)
     .all();
@@ -45,6 +46,10 @@ export function getDashboardSummary(
     }
   }
 
+  const activeClientCount = allClients.filter(
+    (client) => !client.trashedAt,
+  ).length;
+
   const clientMap = new Map(allClients.map((client) => [client.id, client]));
   const recentInvoices = allInvoices.slice(0, 5).map((invoice) => {
     let snapshot: { name?: string; email?: string } = {};
@@ -64,7 +69,7 @@ export function getDashboardSummary(
   });
 
   return {
-    activeClients: allClients.length,
+    activeClients: activeClientCount,
     unpaidCount,
     totalBilledByCurrency,
     outstandingByCurrency,

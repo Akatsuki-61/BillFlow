@@ -1,6 +1,7 @@
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "../db";
 import { vendors, clients, workOrders } from "../db/schema";
 import { newVendorSchema, vendorPatchSchema } from "../validation";
@@ -12,11 +13,12 @@ import {
   VendorPatchInput,
 } from "../../src/types/outsourcing";
 
-export function listVendors(): VendorItem[] {
+export function listVendors(trash = false): VendorItem[] {
   const db = getDb();
   const allVendors = db
     .select()
     .from(vendors)
+    .where(trash ? isNotNull(vendors.trashedAt) : isNull(vendors.trashedAt))
     .orderBy(desc(vendors.createdAt))
     .all();
 
@@ -50,6 +52,74 @@ export function listVendors(): VendorItem[] {
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
   }));
+}
+
+export function setVendorTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(vendors)
+        .where(eq(vendors.id, id))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Vendor not found.");
+      if (Boolean(existing.trashedAt) === trash) continue;
+      tx.update(vendors)
+        .set({ trashedAt: trash ? now : null, updatedAt: now })
+        .where(eq(vendors.id, id))
+        .run();
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedVendors(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(vendors)
+        .where(eq(vendors.id, id))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Vendor not found.");
+      if (!existing.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move vendors to Trash before deleting them permanently.",
+        );
+      }
+      const linkedOrders = tx
+        .select()
+        .from(workOrders)
+        .where(eq(workOrders.vendorId, id))
+        .all();
+      for (const wo of linkedOrders) {
+        tx.update(workOrders)
+          .set({
+            vendorId: null,
+            vendorSnapshot: wo.vendorSnapshot ?? {
+              name: existing.name,
+              service: existing.service,
+              email: existing.email,
+              phone: existing.phone,
+              billingAddress: existing.billingAddress,
+            },
+          })
+          .where(eq(workOrders.id, wo.id))
+          .run();
+      }
+      tx.delete(vendors).where(eq(vendors.id, id)).run();
+    }
+    return { success: true, deletedCount: ids.length };
+  });
 }
 
 export function removeVendor(idInput: string): { success: boolean } {
@@ -160,7 +230,8 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           .from(vendors)
           .where(eq(vendors.id, id))
           .get();
-        if (!existing) throw new AppError("NOT_FOUND", "Vendor not found");
+        if (!existing || existing.trashedAt)
+          throw new AppError("NOT_FOUND", "Vendor not found");
 
         const updateData: Record<string, unknown> = {};
         if (validated.photoData !== undefined)
@@ -213,7 +284,8 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           .from(vendors)
           .where(eq(vendors.id, id))
           .get();
-        if (!existing) throw new AppError("NOT_FOUND", "Vendor not found");
+        if (!existing || existing.trashedAt)
+          throw new AppError("NOT_FOUND", "Vendor not found");
 
         db.update(vendors)
           .set({ status, updatedAt: new Date().toISOString() })

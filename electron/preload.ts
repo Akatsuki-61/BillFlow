@@ -90,6 +90,11 @@ import type {
   AiStatus,
 } from "../src/types/ai";
 import type { AppUpdateStatus } from "../src/types/updates";
+import type {
+  TrashItemKind,
+  TrashTarget,
+  UnifiedTrashList,
+} from "../src/types/trash";
 
 let operationEpoch = 0;
 let profileId: string | null = null;
@@ -255,6 +260,25 @@ if (process.isMainFrame && trustedDocument)
         invoke("expenses:update", id, patch),
       remove: (id: string): Promise<{ success: boolean }> =>
         invoke("expenses:remove", id),
+    },
+    trash: {
+      list: (): Promise<UnifiedTrashList> => invoke("trash:list"),
+      move: (
+        kind: TrashItemKind,
+        ids: string[],
+      ): Promise<{ success: boolean }> => invoke("trash:move", kind, ids),
+      restore: (
+        kind: TrashItemKind,
+        ids: string[],
+      ): Promise<{ success: boolean }> => invoke("trash:restore", kind, ids),
+      purge: (
+        targets: TrashTarget[],
+      ): Promise<{ success: boolean; deletedCount: number }> =>
+        invoke("trash:purge", targets),
+      empty: (
+        kind?: TrashItemKind,
+      ): Promise<{ success: boolean; deletedCount: number }> =>
+        invoke("trash:empty", kind),
     },
     events: {
       list: (filter?: {

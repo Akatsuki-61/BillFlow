@@ -43,6 +43,7 @@ import {
   Sparkles,
   Check,
   CheckCheck,
+  Trash2,
 } from "@/components/icons";
 
 import { useAiCapture } from "@/context/AiCaptureContext";
@@ -1368,6 +1369,21 @@ export default function Sidebar() {
                         <span className="flex items-center gap-2.5">
                           <Settings className="w-4 h-4 text-content-neutral-500" />
                           Settings
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
+                      </Link>
+                      <Link
+                        href="/trash"
+                        onClick={() => setProfileOpen(false)}
+                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
+                          isNavActive(pathname, "/trash")
+                            ? "bg-surface-neutral-100 text-content-neutral-950"
+                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Trash2 className="w-4 h-4 text-content-neutral-500" />
+                          Trash
                         </span>
                         <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
                       </Link>

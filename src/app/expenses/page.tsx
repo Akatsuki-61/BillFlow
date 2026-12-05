@@ -258,7 +258,7 @@ function ExpensesContent() {
     [allInvoices],
   );
 
-  const { workflow, activeCurrency } = useData();
+  const { workflow, activeCurrency, isElectron, refresh } = useData();
   const reporting = useReportingData();
 
   const [formData, setFormData] = useState({
@@ -558,10 +558,46 @@ function ExpensesContent() {
 
   const handleConfirmDelete = async () => {
     if (!deletingExpense) return;
+    const target = deletingExpense;
+    const canTrash = Boolean(isElectron && window.billflow?.trash);
     try {
-      await deleteExpense(deletingExpense.id);
-      showToast(`Expense for ${deletingExpense.merchant} deleted.`);
+      if (canTrash) {
+        await window.billflow!.trash!.move("expense", [target.id]);
+        await refresh(["expenses"]);
+      } else {
+        await deleteExpense(target.id);
+      }
       setDeletingExpense(null);
+      if (canTrash) {
+        let undone = false;
+        showToast(`Moved expense for ${target.merchant} to Trash.`, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (undone) return;
+              undone = true;
+              void (async () => {
+                try {
+                  await window.billflow!.trash!.restore("expense", [target.id]);
+                  await refresh(["expenses"]);
+                  showToast(`Restored expense for ${target.merchant} from Trash.`);
+                } catch (err) {
+                  showToast(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not restore expense from Trash.",
+                    "error",
+                  );
+                }
+              })();
+            },
+          },
+        });
+      } else {
+        showToast(`Expense for ${target.merchant} deleted.`);
+      }
     } catch (err) {
       console.error(err);
       showToast("Failed to delete expense.", "error");
@@ -1966,14 +2002,26 @@ function ExpensesContent() {
                 <Trash2 className="w-6 h-6" />
               </div>
               <h3 className="text-base font-semibold text-content-neutral-900">
-                Delete Expense?
+                {isElectron ? "Move Expense to Trash?" : "Delete Expense?"}
               </h3>
               <p className="text-xs text-content-neutral-500 mt-1">
-                Are you sure you want to delete expense for{" "}
-                <strong className="text-content-neutral-900">
-                  {deletingExpense.merchant}
-                </strong>
-                ? This action cannot be undone.
+                {isElectron ? (
+                  <>
+                    Move expense for{" "}
+                    <strong className="text-content-neutral-900">
+                      {deletingExpense.merchant}
+                    </strong>{" "}
+                    to Trash? You can restore or permanently delete it from Trash at any time.
+                  </>
+                ) : (
+                  <>
+                    Are you sure you want to delete expense for{" "}
+                    <strong className="text-content-neutral-900">
+                      {deletingExpense.merchant}
+                    </strong>
+                    ? This action cannot be undone.
+                  </>
+                )}
               </p>
             </div>
             <div className="app-dialog-footer">
@@ -1989,7 +2037,7 @@ function ExpensesContent() {
                 type="button"
                 onClick={handleConfirmDelete}
               >
-                Delete
+                {isElectron ? "Move to Trash" : "Delete"}
               </Button>
             </div>
           </Dialog>

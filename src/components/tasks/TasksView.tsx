@@ -854,7 +854,40 @@ export default function TasksView({
       if (result.deleted) rememberTaskDeletion(result.token);
       setSelectedForDeletion([]);
       setSelectingTasks(false);
-      showToast(`Deleted ${result.deleted} tasks.`);
+      if (isElectron && result.deleted > 0) {
+        let undone = false;
+        const count = result.deleted;
+        pushToast(
+          count === 1 ? "Moved task to Trash." : `Moved ${count} tasks to Trash.`,
+          {
+            type: "success",
+            durationMs: 6000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone) return;
+                undone = true;
+                void (async () => {
+                  try {
+                    const restored = await workflow.tasks.undoRemove(result.token);
+                    rememberTaskDeletion(null);
+                    showToast(`Restored ${restored.restored} tasks.`);
+                  } catch (err) {
+                    pushToast(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not restore tasks from Trash.",
+                      "error",
+                    );
+                  }
+                })();
+              },
+            },
+          },
+        );
+      } else {
+        showToast(`Deleted ${result.deleted} tasks.`);
+      }
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not delete the tasks.",
@@ -936,14 +969,55 @@ export default function TasksView({
     const targetTitle = target?.title;
     setSaving(true);
     try {
+      let token: string | null = null;
       if (isElectron) {
         const result = await workflow.tasks.removeMany([taskId]);
-        if (result.deleted) rememberTaskDeletion(result.token);
+        if (result.deleted) {
+          rememberTaskDeletion(result.token);
+          token = result.token;
+        }
       } else {
         await workflow.tasks.remove(taskId);
       }
       setSelectedTaskForDetail(null);
-      showToast(targetTitle ? `Task "${targetTitle}" deleted` : "Task deleted");
+      if (isElectron && token) {
+        let undone = false;
+        const undoToken = token;
+        pushToast(
+          targetTitle ? `Moved "${targetTitle}" to Trash.` : "Moved task to Trash.",
+          {
+            type: "success",
+            durationMs: 6000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone) return;
+                undone = true;
+                void (async () => {
+                  try {
+                    await workflow.tasks.undoRemove(undoToken);
+                    rememberTaskDeletion(null);
+                    showToast(
+                      targetTitle
+                        ? `Restored "${targetTitle}" from Trash.`
+                        : "Task restored from Trash.",
+                    );
+                  } catch (err) {
+                    pushToast(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not restore task from Trash.",
+                      "error",
+                    );
+                  }
+                })();
+              },
+            },
+          },
+        );
+      } else {
+        showToast(targetTitle ? `Task "${targetTitle}" deleted` : "Task deleted");
+      }
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not delete task.",

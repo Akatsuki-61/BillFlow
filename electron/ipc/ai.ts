@@ -118,7 +118,9 @@ function loadActiveClientsForMatching(): ClientMatchCandidate[] {
 
 function loadActiveCatalogForMatching(): CatalogMatchCandidate[] {
   const rows = getDb().select().from(catalogTable).all();
-  return rows.map((row) => ({
+  return rows
+    .filter((row) => !row.trashedAt)
+    .map((row) => ({
     id: row.id,
     title: row.title,
     category: row.category,

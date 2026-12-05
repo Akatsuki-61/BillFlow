@@ -94,7 +94,7 @@ export default function CatalogView() {
   } = useCatalog();
   const { clients } = useClients();
   const { createInvoice } = useInvoices();
-  const { activeCurrency, settings } = useData();
+  const { activeCurrency, settings, isElectron, refresh } = useData();
   const reporting = useReportingData();
 
   const [saving, setSaving] = useState(false);
@@ -393,9 +393,46 @@ export default function CatalogView() {
 
   const handleConfirmDelete = async () => {
     if (deletingItem) {
+      const target = deletingItem;
+      const canTrash = Boolean(isElectron && window.billflow?.trash);
       try {
-        await deleteCatalogItem(deletingItem.id);
-        showToast("Catalog item deleted successfully!");
+        if (canTrash) {
+          await window.billflow!.trash!.move("catalog", [target.id]);
+          await refresh(["catalogItems"]);
+        } else {
+          await deleteCatalogItem(target.id);
+        }
+        setDeletingItem(null);
+        if (canTrash) {
+          let undone = false;
+          showToast(`Moved "${target.title}" to Trash.`, {
+            type: "success",
+            durationMs: 6000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone) return;
+                undone = true;
+                void (async () => {
+                  try {
+                    await window.billflow!.trash!.restore("catalog", [target.id]);
+                    await refresh(["catalogItems"]);
+                    showToast(`Restored "${target.title}" from Trash.`);
+                  } catch (restoreErr) {
+                    showToast(
+                      restoreErr instanceof Error
+                        ? restoreErr.message
+                        : "Could not restore item from Trash.",
+                      "error",
+                    );
+                  }
+                })();
+              },
+            },
+          });
+        } else {
+          showToast("Catalog item deleted successfully!");
+        }
       } catch (err) {
         console.error("Failed to delete item:", err);
         showToast(
@@ -404,7 +441,6 @@ export default function CatalogView() {
         );
         return;
       }
-      setDeletingItem(null);
     }
   };
 
@@ -989,17 +1025,18 @@ export default function CatalogView() {
               </div>
               <div>
                 <h3 className="text-base font-semibold text-content-neutral-900">
-                  Delete Catalog Item?
+                  {isElectron ? "Move Catalog Item to Trash?" : "Delete Catalog Item?"}
                 </h3>
                 <p className="text-xs text-content-neutral-500">
-                  This action will permanently remove this item from your
-                  catalog.
+                  {isElectron
+                    ? "You can restore or permanently delete this item from Trash at any time."
+                    : "This action will permanently remove this item from your catalog."}
                 </p>
               </div>
             </div>
             <div className="app-dialog-body">
               <p className="text-sm text-content-neutral-600 mt-2">
-                Are you sure you want to delete{" "}
+                {isElectron ? "Move " : "Are you sure you want to delete "}
                 <strong className="text-content-neutral-900">
                   {deletingItem.title}
                 </strong>{" "}
@@ -1007,7 +1044,7 @@ export default function CatalogView() {
                 <strong className="text-content-neutral-900">
                   {deletingItem.price} {deletingItem.unit}
                 </strong>
-                ?
+                {isElectron ? " to Trash?" : "?"}
               </p>
             </div>
             <div className="app-dialog-footer">
@@ -1024,7 +1061,7 @@ export default function CatalogView() {
                 disabled={saving}
                 onClick={handleConfirmDelete}
               >
-                Delete Item
+                {isElectron ? "Move to Trash" : "Delete Item"}
               </Button>
             </div>
           </Dialog>

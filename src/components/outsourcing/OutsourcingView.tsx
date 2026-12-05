@@ -44,6 +44,7 @@ import {
   RotateCcw,
   MessageCircle,
   Copy,
+  Trash2,
 } from "@/components/icons";
 import { formatWorkOrderPaymentSummary } from "@/lib/payment-summary";
 
@@ -120,6 +121,12 @@ export default function OutsourcingView() {
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   const [isVendorModalOpen, setIsVendorModalOpen] = useState(false);
   const [isWorkOrderModalOpen, setIsWorkOrderModalOpen] = useState(false);
+  const [deletingWorkOrder, setDeletingWorkOrder] =
+    useState<WorkOrderItem | null>(null);
+  const [deletingVendor, setDeletingVendor] = useState<VendorItem | null>(
+    null,
+  );
+  const [movingToTrash, setMovingToTrash] = useState(false);
 
   // Review Contractor Deliverable Dialog states
   const [reviewingWorkOrder, setReviewingWorkOrder] =
@@ -305,6 +312,100 @@ export default function OutsourcingView() {
     type: "success" | "error" = "success",
   ) => {
     pushToast(message, { type, durationMs: 3500 });
+  };
+
+  const confirmMoveToTrash = async () => {
+    if (movingToTrash || !window.billflow?.trash) return;
+    if (deletingWorkOrder) {
+      const target = deletingWorkOrder;
+      setMovingToTrash(true);
+      try {
+        await window.billflow.trash.move("workOrder", [target.id]);
+        await refresh();
+        setDeletingWorkOrder(null);
+        let undone = false;
+        pushToast(`Moved work order "${target.scope}" to Trash.`, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (undone) return;
+              undone = true;
+              void (async () => {
+                try {
+                  await window.billflow!.trash!.restore("workOrder", [target.id]);
+                  await refresh();
+                  showToast(`Restored work order "${target.scope}" from Trash.`);
+                } catch (err) {
+                  showToast(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not restore work order from Trash.",
+                    "error",
+                  );
+                }
+              })();
+            },
+          },
+        });
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : "Could not move work order to Trash.",
+          "error",
+        );
+      } finally {
+        setMovingToTrash(false);
+      }
+      return;
+    }
+
+    if (deletingVendor) {
+      const target = deletingVendor;
+      setMovingToTrash(true);
+      try {
+        await window.billflow.trash.move("vendor", [target.id]);
+        await refresh();
+        setDeletingVendor(null);
+        let undone = false;
+        pushToast(`Moved contractor "${target.name}" to Trash.`, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (undone) return;
+              undone = true;
+              void (async () => {
+                try {
+                  await window.billflow!.trash!.restore("vendor", [target.id]);
+                  await refresh();
+                  showToast(`Restored contractor "${target.name}" from Trash.`);
+                } catch (err) {
+                  showToast(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not restore contractor from Trash.",
+                    "error",
+                  );
+                }
+              })();
+            },
+          },
+        });
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : "Could not move contractor to Trash.",
+          "error",
+        );
+      } finally {
+        setMovingToTrash(false);
+      }
+    }
   };
 
   // Handle task redirection deep link / query params from Sprint Board (/tasks)
@@ -1267,6 +1368,19 @@ export default function OutsourcingView() {
                               >
                                 <FileText className="w-4 h-4" />
                               </Button>
+                              {isElectron && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => {
+                                    setDeletingVendor(null);
+                                    setDeletingWorkOrder(wo);
+                                  }}
+                                  title={`Move work order "${wo.scope}" to Trash`}
+                                >
+                                  <Trash2 className="w-4 h-4 text-content-rose-500" />
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </m.tr>
@@ -1413,6 +1527,21 @@ export default function OutsourcingView() {
                     >
                       <Download className="text-[11px]" />
                     </Button>
+                    {isElectron && (
+                      <Button
+                        variant="secondary"
+                        size="icon"
+                        type="button"
+                        onClick={() => {
+                          setDeletingWorkOrder(null);
+                          setDeletingVendor(vendor);
+                        }}
+                        title={`Move "${vendor.name}" to Trash`}
+                        className="shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-content-rose-500" />
+                      </Button>
+                    )}
                   </div>
                 </m.div>
               );
@@ -2659,6 +2788,55 @@ export default function OutsourcingView() {
                 </Button>
               </div>
             </form>
+          </Dialog>
+        )}
+      </MotionPresence>
+
+      <MotionPresence>
+        {(deletingWorkOrder || deletingVendor) && (
+          <Dialog
+            onClose={() => {
+              if (movingToTrash) return;
+              setDeletingWorkOrder(null);
+              setDeletingVendor(null);
+            }}
+            width={460}
+            compact
+          >
+            <div className="app-dialog-body app-dialog-confirmation">
+              <div className="w-11 h-11 rounded-xl bg-surface-rose-50 text-content-rose-600 flex items-center justify-center mx-auto mb-3">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-semibold text-content-neutral-900">
+                {deletingWorkOrder
+                  ? "Move Work Order to Trash?"
+                  : `Move "${deletingVendor!.name}" to Trash?`}
+              </h3>
+              <p className="text-sm text-content-neutral-600 mt-2">
+                {deletingWorkOrder
+                  ? `Move "${deletingWorkOrder.scope}" to Trash? You can restore or permanently delete it from Trash at any time.`
+                  : "This contractor will be hidden from the directory. You can restore or permanently delete them from Trash at any time."}
+              </p>
+            </div>
+            <div className="app-dialog-footer">
+              <Button
+                variant="secondary"
+                disabled={movingToTrash}
+                onClick={() => {
+                  setDeletingWorkOrder(null);
+                  setDeletingVendor(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={movingToTrash}
+                onClick={() => void confirmMoveToTrash()}
+              >
+                {movingToTrash ? "Moving…" : "Move to Trash"}
+              </Button>
+            </div>
           </Dialog>
         )}
       </MotionPresence>

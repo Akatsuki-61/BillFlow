@@ -435,9 +435,14 @@ it("upgrades itemized payables without losing their payout, receipt or export li
     legacy.exec(
       "INSERT INTO work_order_pdf_exports VALUES ('legacy-payable','/tmp/legacy-payable.pdf','2026-11-17T00:00:00Z')",
     );
-    const before = legacy.prepare("SELECT * FROM work_orders").get();
+    const before = legacy
+      .prepare("SELECT * FROM work_orders")
+      .get() as Record<string, unknown>;
     migrateDatabase(legacy);
-    expect(legacy.prepare("SELECT * FROM work_orders").get()).toEqual(before);
+    expect(legacy.prepare("SELECT * FROM work_orders").get()).toEqual({
+      ...before,
+      trashed_at: null,
+    });
     expect(legacy.prepare("SELECT payout_id FROM attachments").get()).toEqual({
       payout_id: "legacy-payout",
     });

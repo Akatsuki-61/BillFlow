@@ -458,7 +458,16 @@ const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
     billing_address: null,
     photo_data: null,
   },
-  vendors: { archived_at: null, billing_address: null, photo_data: null },
+  vendors: {
+    archived_at: null,
+    trashed_at: null,
+    billing_address: null,
+    photo_data: null,
+  },
+  catalog_items: { trashed_at: null },
+  expenses: { trashed_at: null },
+  quotes: { trashed_at: null },
+  recurring_rules: { trashed_at: null },
   invoices: { payment_url: null, workflow_stage: null },
   settings: {
     default_delivery_url: null,
@@ -480,6 +489,7 @@ const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
     deleted_event_ids: null,
   },
   work_orders: {
+    trashed_at: null,
     created_at: null,
     items: null,
     vendor_snapshot: null,

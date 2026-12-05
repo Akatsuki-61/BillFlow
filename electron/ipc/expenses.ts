@@ -1,6 +1,6 @@
 import { reclaimUnreferencedReceipts } from "../receipt-cleanup";
 import { ipcMain } from "../security";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, isNull, isNotNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -15,14 +15,18 @@ import type {
 } from "../../src/types/expenses";
 import type { Currency } from "../../src/types/billing";
 
-export function listExpenses(filter?: {
-  category?: string;
-  invoiceId?: string;
-}): ExpenseItem[] {
+export function listExpenses(
+  filter?: {
+    category?: string;
+    invoiceId?: string;
+  },
+  trash = false,
+): ExpenseItem[] {
   const db = getDb();
   const allExpenses = db
     .select()
     .from(expenses)
+    .where(trash ? isNotNull(expenses.trashedAt) : isNull(expenses.trashedAt))
     .orderBy(desc(expenses.incurredAt), desc(expenses.createdAt))
     .all();
 
@@ -162,7 +166,8 @@ export function updateExpense(
   const db = getDb();
 
   const existing = db.select().from(expenses).where(eq(expenses.id, id)).get();
-  if (!existing) throw new AppError("NOT_FOUND", "Expense record not found.");
+  if (!existing || existing.trashedAt)
+    throw new AppError("NOT_FOUND", "Expense record not found.");
 
   const updateValues: Partial<typeof existing> = {};
   if (patch.merchant !== undefined) updateValues.merchant = patch.merchant;
@@ -186,6 +191,59 @@ export function updateExpense(
   return listExpenses().find((e) => e.id === id)!;
 }
 
+export function setExpenseTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(expenses)
+        .where(eq(expenses.id, id))
+        .get();
+      if (!existing)
+        throw new AppError("NOT_FOUND", "Expense record not found.");
+      if (Boolean(existing.trashedAt) === trash) continue;
+      tx.update(expenses)
+        .set({ trashedAt: trash ? now : null })
+        .where(eq(expenses.id, id))
+        .run();
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedExpenses(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  const deletedCount = getDb().transaction((tx) => {
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(expenses)
+        .where(eq(expenses.id, id))
+        .get();
+      if (!existing)
+        throw new AppError("NOT_FOUND", "Expense record not found.");
+      if (!existing.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move expenses to Trash before deleting them permanently.",
+        );
+      }
+      tx.delete(attachments).where(eq(attachments.expenseId, id)).run();
+      tx.delete(expenses).where(eq(expenses.id, id)).run();
+    }
+    return ids.length;
+  });
+  reclaimUnreferencedReceipts();
+  return { success: true, deletedCount };
+}
+
 export function removeExpense(
   idInput: string,
   broadcast?: () => void,
@@ -194,7 +252,8 @@ export function removeExpense(
   const db = getDb();
 
   const existing = db.select().from(expenses).where(eq(expenses.id, id)).get();
-  if (!existing) throw new AppError("NOT_FOUND", "Expense record not found.");
+  if (!existing || existing.trashedAt)
+    throw new AppError("NOT_FOUND", "Expense record not found.");
 
   db.transaction((tx) => {
     tx.delete(attachments).where(eq(attachments.expenseId, id)).run();

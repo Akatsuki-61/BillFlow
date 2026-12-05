@@ -14,7 +14,6 @@ import {
   workflowStages,
 } from "./InvoiceStatusBulk";
 
-import { InvoiceTrash } from "./InvoiceTrash";
 import { buildSampleInvoice } from "./sample-invoice";
 import { ImportCompletedTasksModal } from "./ImportCompletedTasksModal";
 import { PaymentInspectionModal } from "./PaymentInspectionModal";
@@ -334,7 +333,6 @@ export default function InvoicesView() {
 
   // Delete Confirm Modal state
   const [trashTargets, setTrashTargets] = useState<string[]>([]);
-  const [showTrash, setShowTrash] = useState(false);
   const [movingToTrash, setMovingToTrash] = useState(false);
   const [exportingBatch, setExportingBatch] = useState(false);
 
@@ -564,7 +562,7 @@ export default function InvoicesView() {
 
   useWorkspaceCommand("trash", () => {
     if (!isElectron) return false;
-    setShowTrash(true);
+    router.push("/trash");
     return true;
   });
   useWorkspaceCommand("record", (id) => {
@@ -2462,16 +2460,6 @@ export default function InvoicesView() {
             <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
             <span>Smart Capture</span>
           </button>
-          {isElectron && (
-            <button
-              type="button"
-              onClick={() => setShowTrash(true)}
-              className="zentra-control-pill"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Trash</span>
-            </button>
-          )}
           <Button variant="primary" type="button" onClick={handleOpenAddModal}>
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
@@ -4740,12 +4728,6 @@ export default function InvoicesView() {
       </MotionPresence>
 
       <MotionPresence>
-        {showTrash && (
-          <InvoiceTrash
-            onClose={() => setShowTrash(false)}
-            onRestore={refresh}
-          />
-        )}
         {trashTargets.length > 0 && (
           <Dialog onClose={() => setTrashTargets([])} width={460} compact>
             <div className="app-dialog-body app-dialog-confirmation">
@@ -4754,7 +4736,7 @@ export default function InvoicesView() {
               </h3>
               <p className="text-sm text-content-neutral-600 mt-2">
                 {isElectron
-                  ? `${trashTargets.length} selected. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Invoice Trash at any time.`
+                  ? `${trashTargets.length} selected. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Trash at any time.`
                   : "This removes the invoice from the browser preview."}
               </p>
             </div>

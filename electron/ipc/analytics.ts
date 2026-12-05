@@ -1,4 +1,5 @@
 import { ipcMain } from "../security";
+import { isNull } from "drizzle-orm";
 import { getDb } from "../db";
 import { clients, vendors } from "../db/schema";
 import { z } from "zod";
@@ -41,8 +42,16 @@ export function getAnalyticsSummary(
   return calculateFinancials({
     ...records,
     tasks: listTasks(),
-    clientCount: db.select({ id: clients.id }).from(clients).all().length,
-    vendorCount: db.select({ id: vendors.id }).from(vendors).all().length,
+    clientCount: db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(isNull(clients.trashedAt))
+      .all().length,
+    vendorCount: db
+      .select({ id: vendors.id })
+      .from(vendors)
+      .where(isNull(vendors.trashedAt))
+      .all().length,
     period,
     currency: selected,
     accountingMethod,

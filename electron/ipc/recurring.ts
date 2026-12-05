@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, lte, isNull, isNotNull } from "drizzle-orm";
 import { Notification } from "electron";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -86,10 +86,11 @@ function hydrateRecurringRules(
     isActive: Boolean(row.rule.isActive),
     createdAt: row.rule.createdAt,
     updatedAt: row.rule.updatedAt,
+    trashedAt: row.rule.trashedAt ?? null,
   }));
 }
 
-export function listRecurringRules(): RecurringRuleItem[] {
+export function listRecurringRules(trash = false): RecurringRuleItem[] {
   const rows = getDb()
     .select({
       rule: recurringRules,
@@ -100,6 +101,11 @@ export function listRecurringRules(): RecurringRuleItem[] {
     .from(recurringRules)
     .leftJoin(clients, eq(recurringRules.clientId, clients.id))
     .leftJoin(invoices, eq(recurringRules.lastInvoiceId, invoices.id))
+    .where(
+      trash
+        ? isNotNull(recurringRules.trashedAt)
+        : isNull(recurringRules.trashedAt),
+    )
     .orderBy(asc(recurringRules.nextRunDate), asc(recurringRules.createdAt))
     .all();
   return hydrateRecurringRules(rows);
@@ -201,7 +207,7 @@ export function updateRecurringRule(
     .from(recurringRules)
     .where(eq(recurringRules.id, id))
     .get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Recurring rule not found.");
   }
 
@@ -295,7 +301,7 @@ export function toggleRecurringRule(
     .from(recurringRules)
     .where(eq(recurringRules.id, id))
     .get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Recurring rule not found.");
   }
   getDb()
@@ -304,6 +310,58 @@ export function toggleRecurringRule(
     .where(eq(recurringRules.id, id))
     .run();
   return getRecurringRule(id)!;
+}
+
+export function setRecurringRuleTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(recurringRules)
+        .where(eq(recurringRules.id, id))
+        .get();
+      if (!existing) {
+        throw new AppError("NOT_FOUND", "Recurring rule not found.");
+      }
+      if (Boolean(existing.trashedAt) === trash) continue;
+      tx.update(recurringRules)
+        .set({ trashedAt: trash ? now : null, updatedAt: now })
+        .where(eq(recurringRules.id, id))
+        .run();
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedRecurringRules(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(recurringRules)
+        .where(eq(recurringRules.id, id))
+        .get();
+      if (!existing) {
+        throw new AppError("NOT_FOUND", "Recurring rule not found.");
+      }
+      if (!existing.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move recurring rules to Trash before deleting them permanently.",
+        );
+      }
+      tx.delete(recurringRules).where(eq(recurringRules.id, id)).run();
+    }
+    return { success: true, deletedCount: ids.length };
+  });
 }
 
 export function deleteRecurringRule(idInput: string): { success: boolean } {
@@ -384,7 +442,7 @@ export async function generateInvoiceForRule(
       .from(recurringRules)
       .where(eq(recurringRules.id, id))
       .get();
-    if (!rule) {
+    if (!rule || rule.trashedAt) {
       throw new AppError("NOT_FOUND", "Recurring rule not found.");
     }
     if (options?.expectedDate !== undefined && options.expectedDate !== rule.nextRunDate) {
@@ -506,6 +564,7 @@ export async function runDueRecurringRules(
     .where(
       and(
         eq(recurringRules.isActive, true),
+        isNull(recurringRules.trashedAt),
         lte(recurringRules.nextRunDate, today),
       ),
     )

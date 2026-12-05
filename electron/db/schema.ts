@@ -97,33 +97,38 @@ export const invoices = sqliteTable(
   ],
 );
 
-export const catalogItems = sqliteTable("catalog_items", {
-  id: text("id").primaryKey(),
-  title: text("title").notNull(),
-  category: text("category", {
-    enum: ["Development", "Design", "Consulting", "Licensing"],
-  })
-    .notNull()
-    .default("Development"),
-  sku: text("sku").notNull().unique(),
-  description: text("description").notNull().default(""),
-  priceCents: integer("price_cents").notNull().default(0),
-  currency: text("currency", { enum: ["USD", "LKR", "EUR", "GBP", "CAD"] })
-    .notNull()
-    .default("LKR"),
-  unit: text("unit").notNull().default("/ Hourly"),
-  iconType: text("icon_type", {
-    enum: ["code", "design", "cloud", "consulting"],
-  })
-    .notNull()
-    .default("code"),
-  createdAt: text("created_at")
-    .notNull()
-    .default(sql`(CURRENT_TIMESTAMP)`),
-  updatedAt: text("updated_at")
-    .notNull()
-    .default(sql`(CURRENT_TIMESTAMP)`),
-});
+export const catalogItems = sqliteTable(
+  "catalog_items",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    category: text("category", {
+      enum: ["Development", "Design", "Consulting", "Licensing"],
+    })
+      .notNull()
+      .default("Development"),
+    sku: text("sku").notNull().unique(),
+    description: text("description").notNull().default(""),
+    priceCents: integer("price_cents").notNull().default(0),
+    currency: text("currency", { enum: ["USD", "LKR", "EUR", "GBP", "CAD"] })
+      .notNull()
+      .default("LKR"),
+    unit: text("unit").notNull().default("/ Hourly"),
+    iconType: text("icon_type", {
+      enum: ["code", "design", "cloud", "consulting"],
+    })
+      .notNull()
+      .default("code"),
+    trashedAt: text("trashed_at"),
+    createdAt: text("created_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+    updatedAt: text("updated_at")
+      .notNull()
+      .default(sql`(CURRENT_TIMESTAMP)`),
+  },
+  (t) => [index("catalog_items_trashed_at_idx").on(t.trashedAt)],
+);
 
 export const appSetup = sqliteTable("app_setup", {
   id: integer("id").primaryKey(),
@@ -189,6 +194,7 @@ export const vendors = sqliteTable(
   "vendors",
   {
     archivedAt: text("archived_at"),
+    trashedAt: text("trashed_at"),
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     service: text("service").notNull(),
@@ -218,7 +224,10 @@ export const vendors = sqliteTable(
       .notNull()
       .default(sql`(CURRENT_TIMESTAMP)`),
   },
-  (table) => [index("vendors_linked_client_id_idx").on(table.linkedClientId)],
+  (table) => [
+    index("vendors_linked_client_id_idx").on(table.linkedClientId),
+    index("vendors_trashed_at_idx").on(table.trashedAt),
+  ],
 );
 
 export type ClientRow = typeof clients.$inferSelect;
@@ -406,6 +415,7 @@ export const expenses = sqliteTable(
     deductible: integer("deductible", { mode: "boolean" })
       .notNull()
       .default(true),
+    trashedAt: text("trashed_at"),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(CURRENT_TIMESTAMP)`),
@@ -414,6 +424,7 @@ export const expenses = sqliteTable(
     check("expense_amount", sql`${t.amountCents} >= 0`),
     index("expenses_invoice_id_idx").on(t.invoiceId),
     index("expenses_incurred_at_idx").on(t.incurredAt),
+    index("expenses_trashed_at_idx").on(t.trashedAt),
   ],
 );
 
@@ -449,6 +460,7 @@ export const workOrders = sqliteTable(
     discountCents: integer("discount_cents").notNull().default(0),
     paypalUrl: text("paypal_url"),
     stripeUrl: text("stripe_url"),
+    trashedAt: text("trashed_at"),
   },
   (t) => [
     check("work_order_amount", sql`${t.feeCents} >= 0`),
@@ -464,6 +476,7 @@ export const workOrders = sqliteTable(
     index("work_orders_vendor_id_idx").on(t.vendorId),
     index("work_orders_task_id_idx").on(t.taskId),
     index("work_orders_invoice_idx").on(t.invoiceId),
+    index("work_orders_trashed_at_idx").on(t.trashedAt),
   ],
 );
 
@@ -656,6 +669,7 @@ export const recurringRules = sqliteTable(
     isActive: integer("is_active", { mode: "boolean" })
       .notNull()
       .default(true),
+    trashedAt: text("trashed_at"),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(CURRENT_TIMESTAMP)`),
@@ -666,6 +680,7 @@ export const recurringRules = sqliteTable(
   (t) => [
     index("recurring_rules_client_id_idx").on(t.clientId),
     index("recurring_rules_active_next_idx").on(t.isActive, t.nextRunDate),
+    index("recurring_rules_trashed_at_idx").on(t.trashedAt),
   ],
 );
 
@@ -701,6 +716,7 @@ export const quotes = sqliteTable(
       .unique()
       .references(() => invoices.id, { onDelete: "set null" }),
     convertedAt: text("converted_at"),
+    trashedAt: text("trashed_at"),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(CURRENT_TIMESTAMP)`),
@@ -711,6 +727,7 @@ export const quotes = sqliteTable(
   (t) => [
     index("quotes_client_id_idx").on(t.clientId),
     index("quotes_status_idx").on(t.status),
+    index("quotes_trashed_at_idx").on(t.trashedAt),
   ],
 );
 

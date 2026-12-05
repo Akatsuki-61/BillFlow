@@ -6,7 +6,7 @@ import { captureWorkspace } from "../workspace-session";
 import { ipcMain } from "../security";
 import crypto from "crypto";
 import { z } from "zod";
-import { eq, desc, asc, and, isNull } from "drizzle-orm";
+import { eq, desc, asc, and, isNull, isNotNull, inArray } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   workOrders,
@@ -15,7 +15,9 @@ import {
   invoices,
   clients,
   vendorPayouts,
+  attachments,
 } from "../db/schema";
+import { reclaimUnreferencedReceipts } from "../receipt-cleanup";
 import {
   newWorkOrderSchema,
   workOrderPatchSchema,
@@ -59,13 +61,21 @@ function adjustVendorBalance(
  * Lists all payable work orders with hydrated vendor, task, invoice, and client details.
  * Tracks contractor work status and payout status separately.
  */
-export function listWorkOrders(filter?: {
-  vendorId?: string;
-  taskId?: string;
-  invoiceId?: string;
-}): WorkOrderItem[] {
+export function listWorkOrders(
+  filter?: {
+    vendorId?: string;
+    taskId?: string;
+    invoiceId?: string;
+  },
+  trash = false,
+): WorkOrderItem[] {
   const db = getDb();
-  let query = db.select().from(workOrders).orderBy(desc(workOrders.id)).all();
+  let query = db
+    .select()
+    .from(workOrders)
+    .where(trash ? isNotNull(workOrders.trashedAt) : isNull(workOrders.trashedAt))
+    .orderBy(desc(workOrders.id))
+    .all();
 
   if (filter?.vendorId) {
     query = query.filter((wo) => wo.vendorId === filter.vendorId);
@@ -212,7 +222,7 @@ export function createWorkOrder(
   const vendor = validated.vendorId
     ? db.select().from(vendors).where(eq(vendors.id, validated.vendorId)).get()
     : undefined;
-  if (validated.vendorId && !vendor)
+  if (validated.vendorId && (!vendor || vendor.trashedAt))
     throw new AppError("NOT_FOUND", "Vendor not found.");
   if (vendor?.archivedAt)
     throw new AppError(
@@ -316,7 +326,7 @@ export function updateWorkOrder(
     .from(workOrders)
     .where(eq(workOrders.id, id))
     .get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Work order not found");
   }
 
@@ -460,7 +470,7 @@ export function recordWorkOrderPayout(
     .from(workOrders)
     .where(eq(workOrders.id, validated.workOrderId))
     .get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Work order not found");
   }
 
@@ -547,7 +557,7 @@ export function removeWorkOrderPayout(
     .from(workOrders)
     .where(eq(workOrders.id, workOrderId))
     .get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Work order not found");
   }
 
@@ -590,6 +600,130 @@ export function setWorkOrderPayoutStatus(
   }
 }
 
+function syncTaskOutsourceStateInTx(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  taskId: string | null | undefined,
+) {
+  if (!taskId) return;
+  const sibling = tx
+    .select()
+    .from(workOrders)
+    .where(and(eq(workOrders.taskId, taskId), isNull(workOrders.trashedAt)))
+    .orderBy(desc(workOrders.createdAt))
+    .get();
+  if (!sibling) {
+    tx.update(tasks)
+      .set({
+        isOutsourced: false,
+        outsourcedVendor: null,
+        outsourceBudgetCents: null,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(tasks.id, taskId))
+      .run();
+  } else {
+    const siblingVendorName = sibling.vendorId
+      ? (tx
+          .select({ name: vendors.name })
+          .from(vendors)
+          .where(eq(vendors.id, sibling.vendorId))
+          .get()?.name ?? null)
+      : (sibling.vendorSnapshot?.name ?? null);
+    tx.update(tasks)
+      .set({
+        isOutsourced: true,
+        outsourcedVendor: siblingVendorName,
+        outsourceBudgetCents: sibling.feeCents,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(tasks.id, taskId))
+      .run();
+  }
+}
+
+export function setWorkOrderTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(workOrders)
+        .where(eq(workOrders.id, id))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Work order not found");
+      if (Boolean(existing.trashedAt) === trash) continue;
+      const activePaid = tx
+        .select({ amountCents: vendorPayouts.amountCents })
+        .from(vendorPayouts)
+        .where(
+          and(
+            eq(vendorPayouts.workOrderId, id),
+            isNull(vendorPayouts.voidedAt),
+          ),
+        )
+        .all()
+        .reduce((sum, p) => sum + p.amountCents, 0);
+      const unpaidCents = Math.max(0, existing.feeCents - activePaid);
+      tx.update(workOrders)
+        .set({ trashedAt: trash ? now : null })
+        .where(eq(workOrders.id, id))
+        .run();
+      adjustVendorBalance(
+        tx,
+        existing.vendorId,
+        trash ? -unpaidCents : unpaidCents,
+      );
+      syncTaskOutsourceStateInTx(tx, existing.taskId);
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedWorkOrders(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  const deletedCount = getDb().transaction((tx) => {
+    for (const id of ids) {
+      const existing = tx
+        .select()
+        .from(workOrders)
+        .where(eq(workOrders.id, id))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Work order not found");
+      if (!existing.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move work orders to Trash before deleting them permanently.",
+        );
+      }
+      const payoutIds = tx
+        .select({ id: vendorPayouts.id })
+        .from(vendorPayouts)
+        .where(eq(vendorPayouts.workOrderId, id))
+        .all()
+        .map((row) => row.id);
+      if (payoutIds.length) {
+        tx.delete(attachments)
+          .where(inArray(attachments.payoutId, payoutIds))
+          .run();
+        tx.delete(vendorPayouts)
+          .where(eq(vendorPayouts.workOrderId, id))
+          .run();
+      }
+      tx.delete(workOrders).where(eq(workOrders.id, id)).run();
+      syncTaskOutsourceStateInTx(tx, existing.taskId);
+    }
+    return ids.length;
+  });
+  reclaimUnreferencedReceipts();
+  return { success: true, deletedCount };
+}
+
 /**
  * Deletes a work order and resets task outsource flags.
  */
@@ -621,45 +755,12 @@ export function removeWorkOrder(
       );
     // 2. Remove work order and revert remaining committed fee on vendor balance
     tx.delete(workOrders).where(eq(workOrders.id, id)).run();
-    adjustVendorBalance(tx, existing.vendorId, -existing.feeCents);
+    if (!existing.trashedAt) {
+      adjustVendorBalance(tx, existing.vendorId, -existing.feeCents);
+    }
 
     // 3. Reset task outsource state only if no sibling work orders remain
-    if (existing.taskId) {
-      const sibling = tx
-        .select()
-        .from(workOrders)
-        .where(eq(workOrders.taskId, existing.taskId))
-        .orderBy(desc(workOrders.createdAt))
-        .get();
-      if (!sibling) {
-        tx.update(tasks)
-          .set({
-            isOutsourced: false,
-            outsourcedVendor: null,
-            outsourceBudgetCents: null,
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(tasks.id, existing.taskId))
-          .run();
-      } else {
-        const siblingVendorName = sibling.vendorId
-          ? (tx
-              .select({ name: vendors.name })
-              .from(vendors)
-              .where(eq(vendors.id, sibling.vendorId))
-              .get()?.name ?? null)
-          : (sibling.vendorSnapshot?.name ?? null);
-        tx.update(tasks)
-          .set({
-            isOutsourced: true,
-            outsourcedVendor: siblingVendorName,
-            outsourceBudgetCents: sibling.feeCents,
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(tasks.id, existing.taskId))
-          .run();
-      }
-    }
+    syncTaskOutsourceStateInTx(tx, existing.taskId);
   });
 
   broadcastDataChanged?.();

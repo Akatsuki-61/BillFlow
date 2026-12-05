@@ -530,11 +530,61 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                     variant="ghost"
                     size="icon"
                     onClick={async () => {
-                      await deleteRecurringRule(rule.id);
-                      await refresh(["recurringRules"]);
-                      showToast(`Deleted "${rule.title}"`);
+                      const canTrash = Boolean(
+                        isElectron && window.billflow?.trash,
+                      );
+                      try {
+                        if (canTrash) {
+                          await window.billflow!.trash!.move("recurring", [
+                            rule.id,
+                          ]);
+                          await refresh(["recurringRules"]);
+                          let undone = false;
+                          showToast(`Moved "${rule.title}" to Trash.`, {
+                            type: "success",
+                            durationMs: 6000,
+                            action: {
+                              label: "Undo",
+                              onClick: () => {
+                                if (undone) return;
+                                undone = true;
+                                void (async () => {
+                                  try {
+                                    await window.billflow!.trash!.restore(
+                                      "recurring",
+                                      [rule.id],
+                                    );
+                                    await refresh(["recurringRules"]);
+                                    showToast(
+                                      `Restored "${rule.title}" from Trash.`,
+                                    );
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Could not restore recurring rule from Trash.",
+                                      "error",
+                                    );
+                                  }
+                                })();
+                              },
+                            },
+                          });
+                        } else {
+                          await deleteRecurringRule(rule.id);
+                          await refresh(["recurringRules"]);
+                          showToast(`Deleted "${rule.title}"`);
+                        }
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not delete recurring rule.",
+                          "error",
+                        );
+                      }
                     }}
-                    title="Delete rule"
+                    title={isElectron ? "Move rule to Trash" : "Delete rule"}
                   >
                     <Trash2 className="w-4 h-4 text-content-rose-500" />
                   </Button>

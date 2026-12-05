@@ -75,6 +75,11 @@ import type {
   AiStatus,
 } from "./ai";
 import type { AppUpdateStatus } from "./updates";
+import type {
+  TrashItemKind,
+  TrashTarget,
+  UnifiedTrashList,
+} from "./trash";
 
 import type { ThemePreference } from "../lib/theme";
 import type {
@@ -216,6 +221,23 @@ export interface BillFlowAPI extends WorkflowAPI {
     restore: (ids: string[]) => Promise<{ success: boolean }>;
     purgeTrash: (
       ids: string[],
+    ) => Promise<{ success: boolean; deletedCount: number }>;
+  };
+  trash?: {
+    list: () => Promise<UnifiedTrashList>;
+    move: (
+      kind: TrashItemKind,
+      ids: string[],
+    ) => Promise<{ success: boolean }>;
+    restore: (
+      kind: TrashItemKind,
+      ids: string[],
+    ) => Promise<{ success: boolean }>;
+    purge: (
+      targets: TrashTarget[],
+    ) => Promise<{ success: boolean; deletedCount: number }>;
+    empty: (
+      kind?: TrashItemKind,
     ) => Promise<{ success: boolean; deletedCount: number }>;
   };
   invoices: {

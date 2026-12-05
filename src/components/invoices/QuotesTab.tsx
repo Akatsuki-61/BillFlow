@@ -483,10 +483,42 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   };
 
   const handleDeleteQuote = async (quote: QuoteWithClient) => {
+    const canTrash = Boolean(isElectron && window.billflow?.trash);
     try {
-      await deleteQuote(quote.id);
-      await refresh(["quotes"]);
-      showToast(`Deleted proposal ${quote.code}`);
+      if (canTrash) {
+        await window.billflow!.trash!.move("quote", [quote.id]);
+        await refresh(["quotes"]);
+        let undone = false;
+        showToast(`Moved proposal ${quote.code} to Trash.`, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (undone) return;
+              undone = true;
+              void (async () => {
+                try {
+                  await window.billflow!.trash!.restore("quote", [quote.id]);
+                  await refresh(["quotes"]);
+                  showToast(`Restored proposal ${quote.code} from Trash.`);
+                } catch (err) {
+                  showToast(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not restore proposal from Trash.",
+                    "error",
+                  );
+                }
+              })();
+            },
+          },
+        });
+      } else {
+        await deleteQuote(quote.id);
+        await refresh(["quotes"]);
+        showToast(`Deleted proposal ${quote.code}`);
+      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : "Could not delete proposal.",
@@ -713,7 +745,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                           variant="ghost"
                           size="icon"
                           onClick={() => void handleDeleteQuote(quote)}
-                          title={`Delete ${quote.code}`}
+                          title={
+                            isElectron
+                              ? `Move ${quote.code} to Trash`
+                              : `Delete ${quote.code}`
+                          }
                         >
                           <Trash2 className="w-4 h-4 text-content-rose-500" />
                         </Button>

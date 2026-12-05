@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, isNotNull } from "drizzle-orm";
+import { z } from "zod";
 import { dialog, shell } from "electron";
 import { getActiveProfileId, getDb } from "../db";
 import {
@@ -157,13 +158,20 @@ function hydrateQuotes(
       convertedAt: row.quote.convertedAt ?? null,
       createdAt: row.quote.createdAt,
       updatedAt: row.quote.updatedAt,
+      trashedAt: row.quote.trashedAt ?? null,
       items: itemMap.get(row.quote.id) || [],
     };
   });
 }
 
-export function listQuotes(clientId?: string): QuoteWithClient[] {
+export function listQuotes(
+  clientId?: string,
+  trash = false,
+): QuoteWithClient[] {
   const db = getDb();
+  const trashFilter = trash
+    ? isNotNull(quotes.trashedAt)
+    : isNull(quotes.trashedAt);
   const rows = db
     .select({
       quote: quotes,
@@ -178,7 +186,11 @@ export function listQuotes(clientId?: string): QuoteWithClient[] {
     .from(quotes)
     .leftJoin(clients, eq(quotes.clientId, clients.id))
     .leftJoin(invoices, eq(quotes.convertedInvoiceId, invoices.id))
-    .where(clientId ? eq(quotes.clientId, recordId.parse(clientId)) : undefined)
+    .where(
+      clientId
+        ? and(eq(quotes.clientId, recordId.parse(clientId)), trashFilter)
+        : trashFilter,
+    )
     .orderBy(desc(quotes.issueDate), desc(quotes.createdAt))
     .all();
   return hydrateQuotes(rows);
@@ -348,7 +360,7 @@ export function updateQuote(
 
   db.transaction((tx) => {
     const existing = tx.select().from(quotes).where(eq(quotes.id, id)).get();
-    if (!existing) {
+    if (!existing || existing.trashedAt) {
       throw new AppError("NOT_FOUND", "Proposal not found.");
     }
     if (existing.status === "CONVERTED" || existing.convertedInvoiceId) {
@@ -478,7 +490,7 @@ export function setQuoteStatus(
     );
   }
   const existing = getDb().select().from(quotes).where(eq(quotes.id, id)).get();
-  if (!existing) {
+  if (!existing || existing.trashedAt) {
     throw new AppError("NOT_FOUND", "Proposal not found.");
   }
   if (existing.status === "CONVERTED" || existing.convertedInvoiceId) {
@@ -493,6 +505,46 @@ export function setQuoteStatus(
     .where(eq(quotes.id, id))
     .run();
   return getQuoteWithClient(id)!;
+}
+
+export function setQuoteTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const existing = tx.select().from(quotes).where(eq(quotes.id, id)).get();
+      if (!existing) throw new AppError("NOT_FOUND", "Proposal not found.");
+      if (Boolean(existing.trashedAt) === trash) continue;
+      tx.update(quotes)
+        .set({ trashedAt: trash ? now : null, updatedAt: now })
+        .where(eq(quotes.id, id))
+        .run();
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedQuotes(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    for (const id of ids) {
+      const existing = tx.select().from(quotes).where(eq(quotes.id, id)).get();
+      if (!existing) throw new AppError("NOT_FOUND", "Proposal not found.");
+      if (!existing.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move proposals to Trash before deleting them permanently.",
+        );
+      }
+      tx.delete(quotes).where(eq(quotes.id, id)).run();
+    }
+    return { success: true, deletedCount: ids.length };
+  });
 }
 
 export function deleteQuote(idInput: string): { success: boolean } {
@@ -699,7 +751,7 @@ export function convertQuoteToInvoice(
       .from(quotes)
       .where(eq(quotes.id, parsed.quoteId))
       .get();
-    if (!quoteRow) {
+    if (!quoteRow || quoteRow.trashedAt) {
       throw new AppError("NOT_FOUND", "Proposal not found.");
     }
     if (quoteRow.status === "CONVERTED" || quoteRow.convertedInvoiceId) {

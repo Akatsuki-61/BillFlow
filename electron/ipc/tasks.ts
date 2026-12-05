@@ -3,7 +3,7 @@ import { compareBoardTasks } from "../../src/lib/task-order";
 import { listPayments } from "./invoices";
 import { ipcMain } from "../security";
 import { randomUUID, createHash } from "crypto";
-import { and, eq, isNull, asc, desc } from "drizzle-orm";
+import { and, eq, isNull, isNotNull, inArray, asc, desc } from "drizzle-orm";
 import { getActiveProfileId, getDb, getRootDb } from "../db";
 import {
   tasks,
@@ -71,13 +71,29 @@ function resolveDefaultAssignee(tx: Pick<ReturnType<typeof getDb>, "select">) {
 }
 
 export function listTasks(): TaskItem[] {
+  return hydrateTaskRows(
+    getDb()
+      .select()
+      .from(tasks)
+      .where(isNull(tasks.deletedAt))
+      .orderBy(desc(tasks.createdAt))
+      .all(),
+  );
+}
+
+export function listTrashedTasks(): Array<TaskItem & { deletedAt: string }> {
+  return hydrateTaskRows(
+    getDb()
+      .select()
+      .from(tasks)
+      .where(isNotNull(tasks.deletedAt))
+      .orderBy(desc(tasks.deletedAt))
+      .all(),
+  ) as Array<TaskItem & { deletedAt: string }>;
+}
+
+function hydrateTaskRows(rows: (typeof tasks.$inferSelect)[]): TaskItem[] {
   const db = getDb();
-  const rows = db
-    .select()
-    .from(tasks)
-    .where(isNull(tasks.deletedAt))
-    .orderBy(desc(tasks.createdAt))
-    .all();
   const invoiceMap = new Map(
     db
       .select({ id: invoices.id, code: invoices.code })
@@ -346,35 +362,78 @@ export function undoTaskDeletion(input: string) {
       .from(tasks)
       .where(eq(tasks.deletionToken, token))
       .all();
-    const now = new Date().toISOString();
-    for (const task of deleted) {
-      tx.update(tasks)
-        .set({
-          deletedAt: null,
-          deletionToken: null,
-          deletedEventIds: null,
-          activeSince: task.status === "in-progress" ? now : null,
-          updatedAt: now,
-        })
-        .where(eq(tasks.id, task.id))
+    return restoreTaskRowsInTx(tx, deleted);
+  });
+}
+
+function restoreTaskRowsInTx(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  deleted: (typeof tasks.$inferSelect)[],
+) {
+  const now = new Date().toISOString();
+  for (const task of deleted) {
+    tx.update(tasks)
+      .set({
+        deletedAt: null,
+        deletionToken: null,
+        deletedEventIds: null,
+        activeSince: task.status === "in-progress" ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(tasks.id, task.id))
+      .run();
+    if (!task.deletedAt || !task.deletedEventIds) continue;
+    for (const eventId of z
+      .array(recordId)
+      .parse(JSON.parse(task.deletedEventIds))) {
+      tx.update(calendarEvents)
+        .set({ taskId: task.id, updatedAt: now })
+        .where(
+          and(
+            eq(calendarEvents.id, eventId),
+            isNull(calendarEvents.taskId),
+            eq(calendarEvents.updatedAt, task.deletedAt),
+          ),
+        )
         .run();
-      if (!task.deletedAt || !task.deletedEventIds) continue;
-      for (const eventId of z
-        .array(recordId)
-        .parse(JSON.parse(task.deletedEventIds))) {
-        tx.update(calendarEvents)
-          .set({ taskId: task.id, updatedAt: now })
-          .where(
-            and(
-              eq(calendarEvents.id, eventId),
-              isNull(calendarEvents.taskId),
-              eq(calendarEvents.updatedAt, task.deletedAt),
-            ),
-          )
-          .run();
-      }
     }
-    return { restored: deleted.length };
+  }
+  return { restored: deleted.length };
+}
+
+export function restoreTasksByIds(idsInput: string[]): { restored: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const rows = tx
+      .select()
+      .from(tasks)
+      .where(and(inArray(tasks.id, ids), isNotNull(tasks.deletedAt)))
+      .all();
+    return restoreTaskRowsInTx(tx, rows);
+  });
+}
+
+export function purgeTrashedTasks(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    for (const id of ids) {
+      const task = tx.select().from(tasks).where(eq(tasks.id, id)).get();
+      if (!task) throw new AppError("NOT_FOUND", "Task no longer exists.");
+      if (!task.deletedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move tasks to Trash before deleting them permanently.",
+        );
+      }
+      tx.update(workOrders)
+        .set({ taskId: null, invoiceId: null })
+        .where(eq(workOrders.taskId, id))
+        .run();
+      tx.delete(tasks).where(eq(tasks.id, id)).run();
+    }
+    return { success: true, deletedCount: ids.length };
   });
 }
 

@@ -88,6 +88,7 @@ import {
   syncAppBadgeCount,
 } from "./digest";
 import { registerQuoteHandlers } from "./ipc/quotes";
+import { registerTrashHandlers } from "./ipc/trash";
 import { localDateKey } from "../src/lib/visual-metrics";
 
 import { registerThemeHandlers, windowThemeColors } from "./theme";
@@ -731,6 +732,7 @@ if (gotSingleInstanceLock) {
       registerFileHandlers(broadcastDataChanged);
       registerExpenseHandlers(broadcastDataChanged);
       registerCalendarHandlers(broadcastDataChanged);
+      registerTrashHandlers(broadcastDataChanged);
       registerAiHandlers(() => mainWindow);
       registerUpdateHandlers(() => mainWindow, quitWithoutPrompt);
       ipcMain.on("app:quit-confirm-ack", (_event, requestId: unknown) => {

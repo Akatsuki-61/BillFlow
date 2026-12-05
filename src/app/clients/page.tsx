@@ -12,7 +12,6 @@ import { clientBalanceInCurrency } from "@/lib/client-balances";
 import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 
 import { Dialog } from "@/components/ui/Dialog";
-import { ClientTrash } from "@/components/clients/ClientTrash";
 
 import { DataBreakdown } from "@/components/ui/DataGraphic";
 
@@ -137,7 +136,6 @@ function ClientsContent() {
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
-  const [showTrash, setShowTrash] = useState(false);
   const [clientToDelete, setClientToDelete] =
     useState<ClientWithStats | null>(null);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
@@ -600,16 +598,6 @@ function ClientsContent() {
             <Receipt className="w-3.5 h-3.5 text-accent" />
             <span>Issue Invoice</span>
           </button>
-          {isElectron && (
-            <button
-              type="button"
-              onClick={() => setShowTrash(true)}
-              className="zentra-control-pill"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Trash</span>
-            </button>
-          )}
           <Button
             variant="primary"
             onClick={() => {
@@ -2137,12 +2125,6 @@ function ClientsContent() {
       </MotionPresence>
 
       <MotionPresence>
-        {showTrash && (
-          <ClientTrash
-            onClose={() => setShowTrash(false)}
-            onChanged={refresh}
-          />
-        )}
         {clientToDelete && (
           <Dialog
             onClose={() => {
@@ -2157,8 +2139,8 @@ function ClientsContent() {
               </h3>
               <p className="text-sm text-content-neutral-600 mt-2">
                 {clientToDelete.invoicesCount > 0
-                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Moving them to Trash hides them from your directory while keeping all existing invoice details unchanged. You can restore or permanently delete them from Client Trash at any time.`
-                  : "This moves the client to Client Trash. You can restore them or permanently delete them at any time."}
+                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Moving them to Trash hides them from your directory while keeping all existing invoice details unchanged. You can restore or permanently delete them from Trash at any time.`
+                  : "This moves the client to Trash. You can restore them or permanently delete them at any time."}
               </p>
             </div>
             <div className="app-dialog-footer">
