@@ -473,9 +473,10 @@ function ClientsContent() {
     if (!clientToDelete || isDeletingClient) return;
     setIsDeletingClient(true);
     const target = clientToDelete;
+    const canTrash = Boolean(isElectron && window.billflow?.clients?.trash);
     try {
-      if (isElectron && window.billflow?.clients?.trash) {
-        await window.billflow.clients.trash([target.id]);
+      if (canTrash) {
+        await window.billflow!.clients.trash([target.id]);
         await refresh();
       } else {
         await deleteClient(target.id);
@@ -488,11 +489,39 @@ function ClientsContent() {
         setMarginDrawerClient(null);
       }
       setClientToDelete(null);
-      showToast(
-        isElectron
-          ? `Moved "${target.name}" to Client Trash.`
-          : `Client "${target.name}" removed from directory.`,
-      );
+      if (canTrash && window.billflow?.clients?.restore) {
+        let undone = false;
+        pushToast(`Moved "${target.name}" to Client Trash.`, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              if (undone) return;
+              undone = true;
+              void (async () => {
+                try {
+                  await window.billflow!.clients.restore([target.id]);
+                  await refresh();
+                  showToast(`Restored "${target.name}" from Trash.`);
+                } catch (err: unknown) {
+                  const msg =
+                    err && typeof err === "object" && "message" in err
+                      ? String(err.message)
+                      : "Failed to restore client";
+                  showToast(msg, "error");
+                }
+              })();
+            },
+          },
+        });
+      } else {
+        showToast(
+          canTrash
+            ? `Moved "${target.name}" to Client Trash.`
+            : `Client "${target.name}" removed from directory.`,
+        );
+      }
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err

@@ -1608,17 +1608,56 @@ export default function InvoicesView() {
 
   const confirmDelete = async () => {
     if (!trashTargets.length || movingToTrash) return;
+    const targets = [...trashTargets];
     setMovingToTrash(true);
     try {
       if (isElectron) {
-        await window.billflow!.invoices.trash(trashTargets);
+        await window.billflow!.invoices.trash(targets);
         await refresh();
       } else {
-        await deleteInvoice(trashTargets[0]);
+        await deleteInvoice(targets[0]);
       }
-      setSelectedIds((ids) => ids.filter((id) => !trashTargets.includes(id)));
-      showToast(isElectron ? "Moved to Invoice Trash." : "Invoice deleted.");
+      setSelectedIds((ids) => ids.filter((id) => !targets.includes(id)));
       setTrashTargets([]);
+      if (isElectron) {
+        let undone = false;
+        pushToast(
+          targets.length === 1
+            ? "Moved to Invoice Trash."
+            : `Moved ${targets.length} invoices to Invoice Trash.`,
+          {
+            type: "success",
+            durationMs: 6000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone) return;
+                undone = true;
+                void (async () => {
+                  try {
+                    await window.billflow!.invoices.restore(targets);
+                    await refresh();
+                    showToast(
+                      targets.length === 1
+                        ? "Invoice restored from Trash."
+                        : `Restored ${targets.length} invoices from Trash.`,
+                    );
+                  } catch (error) {
+                    showToast(
+                      error instanceof Error
+                        ? error.message
+                        : "Could not restore invoices from Trash.",
+                      "error",
+                    );
+                  }
+                })();
+              },
+            },
+          },
+        );
+      } else {
+        showToast("Invoice deleted.");
+      }
     } catch (error) {
       showToast(
         error instanceof Error
