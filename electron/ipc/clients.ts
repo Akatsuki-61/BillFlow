@@ -2,9 +2,16 @@ import { daysToFullPayment } from "../../src/lib/client-payment-days";
 import { listInvoicesWithClient } from "./invoices";
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { getDb } from "../db";
-import { clients, invoices, tasks, vendors } from "../db/schema";
+import {
+  clients,
+  invoices,
+  quotes,
+  recurringRules,
+  tasks,
+  vendors,
+} from "../db/schema";
 import { newClientSchema, clientPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError, formatError } from "./errors";
@@ -84,32 +91,111 @@ export function listClientsWithStats(
   });
 }
 
+function preserveClientSnapshot(
+  existingSnapshot: string | null,
+  client: typeof clients.$inferSelect,
+): string {
+  const fallback = {
+    name: client.name,
+    email: client.email,
+    contactPerson: client.contactPerson,
+    phone: client.phone,
+    whatsappPhone: client.whatsappPhone,
+    billingAddress: client.billingAddress,
+    driveUrl: client.driveUrl,
+    category: client.category,
+    currency: client.currency,
+  };
+  let parsed: Record<string, unknown> = {};
+  if (existingSnapshot) {
+    try {
+      const candidate = JSON.parse(existingSnapshot);
+      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+        parsed = candidate as Record<string, unknown>;
+      }
+    } catch {
+      parsed = {};
+    }
+  }
+  const mergedName =
+    typeof parsed.name === "string" && parsed.name.trim()
+      ? parsed.name
+      : fallback.name;
+  return JSON.stringify({
+    ...parsed,
+    name: mergedName,
+    email: parsed.email ?? fallback.email,
+    contactPerson: parsed.contactPerson ?? fallback.contactPerson,
+    phone: parsed.phone ?? fallback.phone,
+    whatsappPhone: parsed.whatsappPhone ?? fallback.whatsappPhone,
+    billingAddress: parsed.billingAddress ?? fallback.billingAddress,
+    driveUrl: parsed.driveUrl ?? fallback.driveUrl,
+    category: parsed.category ?? fallback.category,
+    currency: parsed.currency ?? fallback.currency,
+    deletedClient: true,
+  });
+}
+
 export function removeClient(idInput: string): { success: boolean } {
   const id = recordId.parse(idInput);
   const db = getDb();
-  const countRes = db
-    .select({ count: sql<number>`count(*)` })
-    .from(invoices)
-    .where(eq(invoices.clientId, id))
-    .get();
-
-  const count = countRes?.count || 0;
-  if (count > 0) {
-    throw new AppError(
-      "CLIENT_HAS_INVOICES",
-      `Cannot delete client. This client is linked to ${count} invoice${count > 1 ? "s" : ""}.`,
-    );
-  }
 
   return db.transaction((tx) => {
-    tx.update(tasks)
-      .set({ clientId: null })
+    const client = tx.select().from(clients).where(eq(clients.id, id)).get();
+    if (!client) {
+      throw new AppError("NOT_FOUND", "Client not found.");
+    }
+
+    const linkedInvoices = tx
+      .select({ id: invoices.id, clientSnapshot: invoices.clientSnapshot })
+      .from(invoices)
+      .where(eq(invoices.clientId, id))
+      .all();
+    for (const row of linkedInvoices) {
+      tx.update(invoices)
+        .set({
+          clientId: null,
+          clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
+        })
+        .where(eq(invoices.id, row.id))
+        .run();
+    }
+
+    const linkedQuotes = tx
+      .select({ id: quotes.id, clientSnapshot: quotes.clientSnapshot })
+      .from(quotes)
+      .where(eq(quotes.clientId, id))
+      .all();
+    for (const row of linkedQuotes) {
+      tx.update(quotes)
+        .set({
+          clientId: null,
+          clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
+        })
+        .where(eq(quotes.id, row.id))
+        .run();
+    }
+
+    const linkedTasks = tx
+      .select({ id: tasks.id, clientName: tasks.clientName })
+      .from(tasks)
       .where(eq(tasks.clientId, id))
-      .run();
+      .all();
+    for (const row of linkedTasks) {
+      tx.update(tasks)
+        .set({
+          clientId: null,
+          clientName: row.clientName?.trim() ? row.clientName : client.name,
+        })
+        .where(eq(tasks.id, row.id))
+        .run();
+    }
+
     tx.update(vendors)
       .set({ linkedClientId: null })
       .where(eq(vendors.linkedClientId, id))
       .run();
+    tx.delete(recurringRules).where(eq(recurringRules.clientId, id)).run();
     tx.delete(clients).where(eq(clients.id, id)).run();
     return { success: true };
   });

@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { eq } from "drizzle-orm";
-import { initDatabase, closeDatabaseForTesting, getDb } from "../db";
+import { initDatabase, closeDatabaseForTesting, getDb, getSqlite } from "../db";
 import {
   invoices,
   invoicePayments,
@@ -15,13 +15,19 @@ import {
   clients,
   vendors,
   catalogItems,
+  recurringRules,
 } from "../db/schema";
 import {
   createInvoice,
+  getInvoiceWithClient,
   recordPayment,
   removeInvoice,
   exportInvoicePdf,
+  buildInvoicePdfPayloadAndBuffer,
 } from "../ipc/invoices";
+import { createQuote, getQuoteWithClient } from "../ipc/quotes";
+import { createRecurringRule, listRecurringRules } from "../ipc/recurring";
+import { exportWorkspace, importWorkspace } from "../backup";
 import { decideTracking, createTask } from "../ipc/tasks";
 import { copyReceipt } from "../ipc/files";
 import { updateSettings } from "../ipc/settings";
@@ -208,7 +214,7 @@ describe("Database Foreign Key Integrity on Deletions", () => {
     expect(getDb().select().from(invoicePayments).all()).toHaveLength(1);
   });
 
-  it("deleting a client with invoices throws CLIENT_HAS_INVOICES", () => {
+  it("deletes a client with invoices while preserving invoice, quote, and task details", async () => {
     const invoice = createInvoice({
       requestId: crypto.randomUUID(),
       newClient: {
@@ -216,6 +222,10 @@ describe("Database Foreign Key Integrity on Deletions", () => {
         email: "cwi@example.com",
         currency: "USD",
         contactPerson: "Bob",
+        phone: "+1 555 0100",
+        whatsappPhone: "+1 555 0101",
+        billingAddress: "123 Harbor Rd",
+        driveUrl: "https://drive.google.com/drive/folders/cwi-folder",
       },
       code: "INV-2026-002",
       items: [
@@ -226,11 +236,121 @@ describe("Database Foreign Key Integrity on Deletions", () => {
       issueDate: "2026-10-01",
     });
 
-    expect(invoice.clientId).toBeDefined();
+    const clientId = invoice.clientId!;
+    expect(clientId).toBeDefined();
 
-    expect(() => removeClient(invoice.clientId!)).toThrowError(
-      /Cannot delete client/,
-    );
+    recordPayment({
+      requestId: crypto.randomUUID(),
+      invoiceId: invoice.id,
+      amountCents: 20000,
+      currency: "USD",
+      receivedAt: "2026-10-02T10:00:00.000Z",
+      reference: "PAY-001",
+    });
+    await exportInvoicePdf(invoice.id);
+
+    const legacyInvoice = createInvoice({
+      requestId: crypto.randomUUID(),
+      clientId,
+      code: "INV-2026-003",
+      items: [
+        { description: "Legacy Retainer", quantity: 1, unitPriceCents: 25000 },
+      ],
+      amountCents: 25000,
+      currency: "USD",
+      issueDate: "2026-10-03",
+    });
+    getSqlite()
+      .prepare("UPDATE invoices SET client_snapshot = NULL WHERE id = ?")
+      .run(legacyInvoice.id);
+
+    const quote = createQuote({
+      clientId,
+      code: "QT-2026-001",
+      items: [{ description: "Phase 2", quantity: 1, unitPriceCents: 30000 }],
+      amountCents: 30000,
+      currency: "USD",
+      issueDate: "2026-10-04",
+    });
+    const linkedTask = createTask({
+      id: crypto.randomUUID(),
+      clientId,
+      title: "Linked Deliverable",
+      description: "",
+      status: "todo",
+      priority: "medium",
+      category: "Development",
+      assignee: testAssignee,
+      dueDate: "2026-10-20",
+      subtasks: [],
+    });
+    createRecurringRule({
+      clientId,
+      title: "Monthly Retainer",
+      cadence: "monthly",
+      currency: "USD",
+      items: [{ description: "Retainer", quantity: 1, unitPriceCents: 15000 }],
+      amountCents: 15000,
+      dueDays: 7,
+      autoStatus: "UNPAID",
+      autoExportPdf: false,
+      nextRunDate: "2026-11-01",
+    });
+
+    const invoiceBefore = getInvoiceWithClient(invoice.id)!;
+    const legacyBefore = getInvoiceWithClient(legacyInvoice.id)!;
+
+    expect(removeClient(clientId)).toEqual({ success: true });
+    expect(
+      getDb().select().from(clients).where(eq(clients.id, clientId)).get(),
+    ).toBeUndefined();
+
+    const invoiceAfter = getInvoiceWithClient(invoice.id)!;
+    const legacyAfter = getInvoiceWithClient(legacyInvoice.id)!;
+    for (const [before, after] of [
+      [invoiceBefore, invoiceAfter],
+      [legacyBefore, legacyAfter],
+    ] as const) {
+      expect(after.clientId).toBeNull();
+      expect(after.clientName).toBe(before.clientName);
+      expect(after.clientEmail).toBe(before.clientEmail);
+      expect(after.clientContactPerson).toBe(before.clientContactPerson);
+      expect(after.clientPhone).toBe(before.clientPhone);
+      expect(after.clientWhatsAppPhone).toBe(before.clientWhatsAppPhone);
+      expect(after.clientBillingAddress).toBe(before.clientBillingAddress);
+      expect(after.amountCents).toBe(before.amountCents);
+      expect(after.paidCents).toBe(before.paidCents);
+      expect(after.status).toBe(before.status);
+      expect(after.items).toEqual(before.items);
+      expect(JSON.parse(after.clientSnapshot!)).toMatchObject({
+        deletedClient: true,
+        name: "Client With Invoices",
+      });
+    }
+
+    await expect(
+      buildInvoicePdfPayloadAndBuffer(invoice.id),
+    ).resolves.toMatchObject({ pdfBuffer: expect.any(Buffer) });
+    await expect(
+      buildInvoicePdfPayloadAndBuffer(legacyInvoice.id),
+    ).resolves.toMatchObject({ pdfBuffer: expect.any(Buffer) });
+
+    const quoteAfter = getQuoteWithClient(quote.id)!;
+    expect(quoteAfter.clientId).toBeNull();
+    expect(quoteAfter.clientName).toBe("Client With Invoices");
+    expect(quoteAfter.clientEmail).toBe("cwi@example.com");
+
+    const taskAfter = getDb()
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, linkedTask.id))
+      .get()!;
+    expect(taskAfter.clientId).toBeNull();
+    expect(taskAfter.clientName).toBe("Client With Invoices");
+
+    expect(listRecurringRules()).toEqual([]);
+    expect(getDb().select().from(recurringRules).all()).toEqual([]);
+    expect(() => importWorkspace(exportWorkspace())).not.toThrow();
   });
 
   it("deleting a client with tasks but no invoices unlinks tasks without FK errors", () => {

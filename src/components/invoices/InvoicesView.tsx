@@ -79,6 +79,16 @@ import type { AiPaymentSlipScanResult } from "@/types/ai";
 import dynamic from "next/dynamic";
 import { formatInvoicePaymentSummary } from "@/lib/payment-summary";
 
+function isDeletedClientSnapshot(snapshot?: string | null): boolean {
+  if (!snapshot) return false;
+  try {
+    const parsed = JSON.parse(snapshot) as { deletedClient?: unknown };
+    return parsed?.deletedClient === true;
+  } catch {
+    return false;
+  }
+}
+
 const OverdueSummaryDialog = dynamic(
   () =>
     import("./OverdueSummaryDialog").then((m) => m.OverdueSummaryDialog),
@@ -2879,7 +2889,10 @@ export default function InvoicesView() {
                             >
                               <span>{inv.code}</span>
                               <Eye className={`w-3 h-3 ${ACCENT_ICON_CLASS}`} />
-                              {!inv.clientId ? " · Temporary" : ""}
+                              {!inv.clientId &&
+                              !isDeletedClientSnapshot(inv.clientSnapshot)
+                                ? " · Temporary"
+                                : ""}
                             </button>
                             {inv.workflowStage && (
                               <p className="record-meta">
@@ -4180,7 +4193,12 @@ export default function InvoicesView() {
                         }}
                         className="ui-field w-full px-3.5 cursor-pointer"
                       >
-                        <option value="">(Temporary / Unlinked Client)</option>
+                        <option value="">
+                          {editingInvoice &&
+                          isDeletedClientSnapshot(editingInvoice.clientSnapshot)
+                            ? `${editingInvoice.clientName} (Deleted Client)`
+                            : "(Temporary / Unlinked Client)"}
+                        </option>
                         {clients
                           .filter((c) => !c.archivedAt || c.id === editClientId)
                           .map((c) => (

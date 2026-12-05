@@ -136,6 +136,9 @@ function ClientsContent() {
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [clientToDelete, setClientToDelete] =
+    useState<ClientWithStats | null>(null);
+  const [isDeletingClient, setIsDeletingClient] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
 
@@ -464,20 +467,33 @@ function ClientsContent() {
     }
   };
 
-  const handleDeleteClient = async (id: string, name: string) => {
+  const confirmDeleteClient = async () => {
+    if (!clientToDelete || isDeletingClient) return;
+    setIsDeletingClient(true);
+    const target = clientToDelete;
     try {
-      await deleteClient(id);
+      await deleteClient(target.id);
       setActiveMenuId(null);
-      if (selectedClientForHistory?.id === id) {
+      if (selectedClientForHistory?.id === target.id) {
         setSelectedClientForHistory(null);
       }
-      showToast(`Client "${name}" removed from directory.`);
+      if (marginDrawerClient?.id === target.id) {
+        setMarginDrawerClient(null);
+      }
+      setClientToDelete(null);
+      showToast(
+        target.invoicesCount > 0
+          ? `Client "${target.name}" deleted. Existing invoice details were preserved.`
+          : `Client "${target.name}" removed from directory.`,
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to remove client";
       showToast(msg, "error");
+    } finally {
+      setIsDeletingClient(false);
     }
   };
 
@@ -964,9 +980,10 @@ function ClientsContent() {
                             <div className="my-1 border-t border-line-neutral-100" />
                             <Button
                               variant="danger"
-                              onClick={() =>
-                                handleDeleteClient(client.id, client.name)
-                              }
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                setClientToDelete(client);
+                              }}
                               className="w-full"
                             >
                               <Trash2 className="w-3.5 h-3.5 text-content-red-400" />
@@ -2068,6 +2085,45 @@ function ClientsContent() {
                   </Button>
                 </div>
               </div>
+            </div>
+          </Dialog>
+        )}
+      </MotionPresence>
+
+      <MotionPresence>
+        {clientToDelete && (
+          <Dialog
+            onClose={() => {
+              if (!isDeletingClient) setClientToDelete(null);
+            }}
+            width={460}
+            compact
+          >
+            <div className="app-dialog-body app-dialog-confirmation">
+              <h3 className="text-base font-semibold text-content-neutral-900">
+                Delete client &ldquo;{clientToDelete.name}&rdquo;?
+              </h3>
+              <p className="text-sm text-content-neutral-600 mt-2">
+                {clientToDelete.invoicesCount > 0
+                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Deleting this client removes them from your directory, while all existing invoice details, amounts, and payment records stay unchanged.`
+                  : "This permanently removes the client from your directory. Any existing invoices, proposals, and tasks will keep their saved client details."}
+              </p>
+            </div>
+            <div className="app-dialog-footer">
+              <Button
+                variant="secondary"
+                disabled={isDeletingClient}
+                onClick={() => setClientToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={isDeletingClient}
+                onClick={() => void confirmDeleteClient()}
+              >
+                {isDeletingClient ? "Deleting..." : "Delete Client"}
+              </Button>
             </div>
           </Dialog>
         )}
