@@ -16,7 +16,10 @@ export function InvoiceTrash({
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [restoring, setRestoring] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const busy = restoring || deleting;
 
   useEffect(() => {
     let active = true;
@@ -46,6 +49,7 @@ export function InvoiceTrash({
       await window.billflow!.invoices.restore(ids);
       setInvoices((items) => items.filter((item) => !ids.includes(item.id)));
       setSelected((items) => items.filter((id) => !ids.includes(id)));
+      setConfirmDeleteIds((items) => items.filter((id) => !ids.includes(id)));
       await onRestore();
     } catch (err) {
       setError(
@@ -56,19 +60,97 @@ export function InvoiceTrash({
     }
   };
 
+  const purge = async (ids: string[]) => {
+    setDeleting(true);
+    setError("");
+    try {
+      await window.billflow!.invoices.purgeTrash(ids);
+      setInvoices((items) => items.filter((item) => !ids.includes(item.id)));
+      setSelected((items) => items.filter((id) => !ids.includes(id)));
+      setConfirmDeleteIds([]);
+      await onRestore();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not permanently delete invoices.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmTarget =
+    confirmDeleteIds.length === 1
+      ? invoices.find((item) => item.id === confirmDeleteIds[0])
+      : undefined;
+
   return (
-    <Dialog onClose={onClose} width={620}>
+    <Dialog
+      onClose={() => {
+        if (busy) return;
+        if (confirmDeleteIds.length) {
+          setConfirmDeleteIds([]);
+          return;
+        }
+        onClose();
+      }}
+      width={620}
+    >
       <div className="app-dialog-header">
         <div>
           <h3 className="text-base font-semibold">Invoice Trash</h3>
           <p className="mt-1 text-xs text-content-neutral-600">
-            Restore invoices to return them to the register and financial
-            totals.
+            Restore invoices to the register or permanently delete them.
           </p>
         </div>
       </div>
       <div className="app-dialog-body">
         <div className="app-dialog-section max-h-[55vh] overflow-y-auto space-y-2 p-5">
+          {confirmDeleteIds.length > 0 && (
+            <div
+              role="alertdialog"
+              aria-labelledby="invoice-trash-delete-title"
+              aria-describedby="invoice-trash-delete-desc"
+              className="rounded-lg border border-line-rose-200 bg-surface-rose-50 p-3.5 space-y-2.5"
+            >
+              <div>
+                <p
+                  id="invoice-trash-delete-title"
+                  className="text-sm font-semibold text-content-rose-700"
+                >
+                  {confirmTarget
+                    ? `Permanently delete ${confirmTarget.code}?`
+                    : `Permanently delete ${confirmDeleteIds.length} invoices?`}
+                </p>
+                <p
+                  id="invoice-trash-delete-desc"
+                  className="mt-1 text-xs text-content-neutral-700"
+                >
+                  This action cannot be undone. Any linked tasks or expenses
+                  will be kept and unlinked.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteIds([])}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => void purge(confirmDeleteIds)}
+                >
+                  {deleting ? "Deleting..." : "Delete permanently"}
+                </Button>
+              </div>
+            </div>
+          )}
           {loading && (
             <p className="text-sm" role="status">
               Loading Trash…
@@ -90,6 +172,7 @@ export function InvoiceTrash({
               <label className="flex flex-1 items-center gap-3">
                 <input
                   type="checkbox"
+                  disabled={busy}
                   checked={selected.includes(invoice.id)}
                   onChange={() =>
                     setSelected((ids) =>
@@ -108,25 +191,57 @@ export function InvoiceTrash({
                   </span>
                 </span>
               </label>
-              <Button
-                variant="secondary"
-                size="small"
-                disabled={restoring}
-                onClick={() => void restore([invoice.id])}
-              >
-                Restore
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => void restore([invoice.id])}
+                >
+                  Restore
+                </Button>
+                <Button
+                  variant="danger"
+                  size="small"
+                  disabled={busy}
+                  onClick={() => {
+                    setError("");
+                    setConfirmDeleteIds([invoice.id]);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
             </div>
           ))}
         </div>
       </div>
       <div className="app-dialog-footer">
-        <Button variant="secondary" onClick={onClose}>
+        {invoices.length > 0 && (
+          <Button
+            variant="danger"
+            className="mr-auto"
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              setConfirmDeleteIds(
+                selected.length
+                  ? selected
+                  : invoices.map((item) => item.id),
+              );
+            }}
+          >
+            {selected.length
+              ? `Delete selected (${selected.length})`
+              : "Empty Trash"}
+          </Button>
+        )}
+        <Button variant="secondary" disabled={busy} onClick={onClose}>
           Close
         </Button>
         <Button
           variant="primary"
-          disabled={restoring || !selected.length}
+          disabled={busy || !selected.length}
           onClick={() => void restore(selected)}
         >
           Restore selected{selected.length ? ` (${selected.length})` : ""}

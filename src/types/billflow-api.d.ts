@@ -221,6 +221,9 @@ export interface BillFlowAPI extends WorkflowAPI {
     listTrash: () => Promise<InvoiceWithClient[]>;
     trash: (ids: string[]) => Promise<{ success: boolean }>;
     restore: (ids: string[]) => Promise<{ success: boolean }>;
+    purgeTrash: (
+      ids: string[],
+    ) => Promise<{ success: boolean; deletedCount: number }>;
     correctPayment: (input: CorrectPaymentInput) => Promise<InvoiceWithClient>;
     exportBatch: (
       ids: string[],

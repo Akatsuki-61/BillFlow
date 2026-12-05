@@ -313,6 +313,10 @@ if (process.isMainFrame && trustedDocument)
         invoke("invoices:trashList"),
       trash: (ids: string[]) => invoke("invoices:trash", ids),
       restore: (ids: string[]) => invoke("invoices:restore", ids),
+      purgeTrash: (
+        ids: string[],
+      ): Promise<{ success: boolean; deletedCount: number }> =>
+        invoke("invoices:purgeTrash", ids),
       exportBatch: (ids: string[]) => invoke("invoices:exportBatch", ids),
       prepareShare: (id: string, template?: string) =>
         invoke("invoices:prepareShare", id, template),

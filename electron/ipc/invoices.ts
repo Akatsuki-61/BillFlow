@@ -11,12 +11,13 @@ import fs from "fs";
 import path from "path";
 import { formatCents } from "../../src/lib/format";
 import { buildInvoiceWhatsAppMessage } from "../../src/lib/whatsapp";
-import { eq, desc, asc, inArray, and, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, asc, inArray, and, or, isNull, isNotNull } from "drizzle-orm";
 import { getDb, getSqlite } from "../db";
 import { captureWorkspace } from "../workspace-session";
 import { atomicWrite } from "../managed-files";
 import {
   clients,
+  expenses,
   invoices,
   settings,
   catalogItems,
@@ -1404,6 +1405,70 @@ export function removeInvoice(id: string) {
   return setInvoiceTrash([id], true);
 }
 
+export function purgeTrashedInvoices(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const invoice = tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, id))
+        .get();
+      if (!invoice) throw new AppError("NOT_FOUND", "Invoice not found.");
+      if (!invoice.trashedAt)
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move invoices to Trash before deleting them permanently.",
+        );
+      if (
+        tx
+          .select({ id: invoicePayments.id })
+          .from(invoicePayments)
+          .where(eq(invoicePayments.invoiceId, id))
+          .get()
+      )
+        throw new AppError(
+          "HAS_PAYMENTS",
+          "Invoices with recorded payments cannot be deleted permanently.",
+        );
+      if (
+        tx
+          .select({ id: workOrders.id })
+          .from(workOrders)
+          .where(eq(workOrders.invoiceId, id))
+          .get()
+      )
+        throw new AppError(
+          "HAS_WORK_ORDERS",
+          "Invoices with contractor work orders cannot be deleted permanently.",
+        );
+      const itemIds = tx
+        .select({ id: invoiceItems.id })
+        .from(invoiceItems)
+        .where(eq(invoiceItems.invoiceId, id))
+        .all()
+        .map((row) => row.id);
+      tx.update(tasks)
+        .set({ invoiceId: null, invoiceItemId: null, updatedAt: now })
+        .where(
+          itemIds.length
+            ? or(eq(tasks.invoiceId, id), inArray(tasks.invoiceItemId, itemIds))
+            : eq(tasks.invoiceId, id),
+        )
+        .run();
+      tx.update(expenses)
+        .set({ invoiceId: null })
+        .where(eq(expenses.invoiceId, id))
+        .run();
+      tx.delete(invoices).where(eq(invoices.id, id)).run();
+    }
+    return { success: true, deletedCount: ids.length };
+  });
+}
+
 const invoiceStatusSchema = z.enum([
   "DRAFT",
   "UNPAID",
@@ -1870,6 +1935,15 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
       },
     );
   }
+  ipcMain.handle("invoices:purgeTrash", (_event, ids: string[]) => {
+    try {
+      const result = purgeTrashedInvoices(ids);
+      broadcastDataChanged();
+      return result;
+    } catch (error) {
+      throw formatError(error);
+    }
+  });
   ipcMain.handle(
     "invoices:correctPayment",
     (_event, input: CorrectPaymentInput) => {

@@ -28,6 +28,7 @@ import {
   recordPayment,
   removeInvoice,
   setInvoiceTrash,
+  purgeTrashedInvoices,
   setInvoiceStatuses,
   listInvoicesWithClient,
   listPayments,
@@ -73,7 +74,7 @@ import {
   openAttachment,
   openInvoicePdf,
 } from "../ipc/files";
-import { createExpense, removeExpense } from "../ipc/expenses";
+import { createExpense, listExpenses, removeExpense } from "../ipc/expenses";
 import { getAnalyticsSummary } from "../ipc/analytics";
 import { listClientsWithStats } from "../ipc/clients";
 import {
@@ -467,6 +468,77 @@ it("rolls back a multi-invoice trash action if any selected invoice is protected
   expect(listInvoicesWithClient(undefined, true)).toMatchObject([
     { id: eligible.id },
   ]);
+});
+
+it("permanently deletes trashed invoices while unlinking tasks and expenses", () => {
+  client();
+  const activeTask = task("active-task");
+  const deletedTask = task("deleted-task");
+  const inv = invoice("a", {
+    items: [
+      {
+        description: "Delivery 1",
+        quantity: 1,
+        unitPriceCents: 6000,
+        sourceTaskId: activeTask.id,
+      },
+      {
+        description: "Delivery 2",
+        quantity: 1,
+        unitPriceCents: 4000,
+        sourceTaskId: deletedTask.id,
+      },
+    ],
+  });
+  deleteTasks([deletedTask.id]);
+  const exp = createExpense({
+    invoiceId: inv.id,
+    merchant: "Cloud Host",
+    description: "Server hosting",
+    category: "Hosting",
+    amountCents: 1500,
+    currency: "USD",
+    incurredAt: "2026-11-12",
+  });
+
+  setInvoiceTrash([inv.id], true);
+  expect(purgeTrashedInvoices([inv.id])).toEqual({
+    success: true,
+    deletedCount: 1,
+  });
+
+  expect(listInvoicesWithClient(undefined, true)).toEqual([]);
+  expect(listInvoicesWithClient()).toEqual([]);
+  expect(listTasks()).toMatchObject([
+    { id: activeTask.id, invoiceId: null, invoiceItemId: null },
+  ]);
+  expect(getTaskHistory(activeTask.id)).toHaveLength(1);
+  expect(
+    getSqlite()
+      .prepare("SELECT invoice_id, invoice_item_id FROM tasks WHERE id = ?")
+      .get(deletedTask.id),
+  ).toEqual({ invoice_id: null, invoice_item_id: null });
+  expect(listExpenses()).toMatchObject([{ id: exp.id, invoiceId: null }]);
+  expect(() => importWorkspace(exportWorkspace())).not.toThrow();
+});
+
+it("rejects permanent deletion of active invoices and rolls back mixed batches", () => {
+  client();
+  const trashed = invoice("a", { code: "INV-TRASH-1" });
+  const active = invoice("a", { code: "INV-ACTIVE-1" });
+  setInvoiceTrash([trashed.id], true);
+
+  expect(() => purgeTrashedInvoices([active.id])).toThrow(
+    /Move invoices to Trash/,
+  );
+  expect(() => purgeTrashedInvoices([trashed.id, active.id])).toThrow(
+    /Move invoices to Trash/,
+  );
+
+  expect(listInvoicesWithClient(undefined, true)).toMatchObject([
+    { id: trashed.id },
+  ]);
+  expect(listInvoicesWithClient()).toMatchObject([{ id: active.id }]);
 });
 
 it("edits stable invoice items and prevents currency changes after settlement", async () => {
