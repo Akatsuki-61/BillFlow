@@ -2495,7 +2495,7 @@ export default function InvoicesView() {
       </div>
 
       {/* Invoice register */}
-      <details className="ui-card px-4 py-2">
+      <details open className="ui-card px-4 py-2">
         <summary className="cursor-pointer text-sm font-medium">Billing summary and export status</summary>
         <div className="mt-3 space-y-3">
           <WorkspaceActivityPanel exportsOnly />
