@@ -101,7 +101,9 @@ const expenseReceiptScanSchema = z
 
 function loadActiveClientsForMatching(): ClientMatchCandidate[] {
   const rows = getDb().select().from(clientsTable).all();
-  return rows.map((row) => ({
+  return rows
+    .filter((row) => !row.trashedAt)
+    .map((row) => ({
     id: row.id,
     name: row.name,
     email: row.email,

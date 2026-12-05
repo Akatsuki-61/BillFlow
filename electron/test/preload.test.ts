@@ -29,6 +29,7 @@ it.each([
   ["profiles:switch", "AppError", "Incorrect password for this profile.", () => api.profiles.switch("profile-1", "wrong")],
   ["clients:create", "AppError", "Please provide a valid email address", () => api.clients.create({ name: "Client", email: "billing@", currency: "USD" })],
   ["clients:remove", "AppError", "Cannot delete client. This client is linked to 1 invoice.", () => api.clients.remove("client-1")],
+  ["clients:purgeTrash", "AppError", "Move clients to Trash before deleting them permanently.", () => api.clients.purgeTrash(["client-1"])],
   ["invoices:purgeTrash", "AppError", "Move invoices to Trash before deleting them permanently.", () => api.invoices.purgeTrash(["invoice-1"])],
   ["invoices:recordPayment", "Error", "Payment exceeds the outstanding balance.", () => api.invoices.recordPayment({ invoiceId: "invoice-1", amountCents: 100 })],
 ] as const)("delivers a clean Error for %s", async (channel, name, message, call) => {

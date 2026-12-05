@@ -452,6 +452,7 @@ export function assertBackupBudget(input: ExportDataPayload) {
 const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
   clients: {
     archived_at: null,
+    trashed_at: null,
     whatsapp_phone: null,
     relationship_notes: null,
     billing_address: null,

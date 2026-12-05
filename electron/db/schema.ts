@@ -9,9 +9,12 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
-export const clients = sqliteTable("clients", {
-  archivedAt: text("archived_at"),
-  id: text("id").primaryKey(),
+export const clients = sqliteTable(
+  "clients",
+  {
+    archivedAt: text("archived_at"),
+    trashedAt: text("trashed_at"),
+    id: text("id").primaryKey(),
   name: text("name").notNull(),
   category: text("category").notNull().default("Enterprise"),
   contactPerson: text("contact_person").notNull(),
@@ -35,7 +38,9 @@ export const clients = sqliteTable("clients", {
   updatedAt: text("updated_at")
     .notNull()
     .default(sql`(CURRENT_TIMESTAMP)`),
-});
+  },
+  (table) => [index("clients_trashed_at_idx").on(table.trashedAt)],
+);
 
 export const invoices = sqliteTable(
   "invoices",

@@ -11,6 +11,7 @@ export type ClientCategory = "Enterprise" | "Startup" | "Agency" | string;
 
 export interface Client {
   archivedAt?: string | null;
+  trashedAt?: string | null;
   id: string;
   name: string;
   category: ClientCategory;

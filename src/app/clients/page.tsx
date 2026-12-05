@@ -12,6 +12,7 @@ import { clientBalanceInCurrency } from "@/lib/client-balances";
 import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 
 import { Dialog } from "@/components/ui/Dialog";
+import { ClientTrash } from "@/components/clients/ClientTrash";
 
 import { DataBreakdown } from "@/components/ui/DataGraphic";
 
@@ -136,6 +137,7 @@ function ClientsContent() {
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
   const [clientToDelete, setClientToDelete] =
     useState<ClientWithStats | null>(null);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
@@ -472,7 +474,12 @@ function ClientsContent() {
     setIsDeletingClient(true);
     const target = clientToDelete;
     try {
-      await deleteClient(target.id);
+      if (isElectron && window.billflow?.clients?.trash) {
+        await window.billflow.clients.trash([target.id]);
+        await refresh();
+      } else {
+        await deleteClient(target.id);
+      }
       setActiveMenuId(null);
       if (selectedClientForHistory?.id === target.id) {
         setSelectedClientForHistory(null);
@@ -482,8 +489,8 @@ function ClientsContent() {
       }
       setClientToDelete(null);
       showToast(
-        target.invoicesCount > 0
-          ? `Client "${target.name}" deleted. Existing invoice details were preserved.`
+        isElectron
+          ? `Moved "${target.name}" to Client Trash.`
           : `Client "${target.name}" removed from directory.`,
       );
     } catch (err: unknown) {
@@ -564,6 +571,16 @@ function ClientsContent() {
             <Receipt className="w-3.5 h-3.5 text-accent" />
             <span>Issue Invoice</span>
           </button>
+          {isElectron && (
+            <button
+              type="button"
+              onClick={() => setShowTrash(true)}
+              className="zentra-control-pill"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Trash</span>
+            </button>
+          )}
           <Button
             variant="primary"
             onClick={() => {
@@ -987,7 +1004,7 @@ function ClientsContent() {
                               className="w-full"
                             >
                               <Trash2 className="w-3.5 h-3.5 text-content-red-400" />
-                              <span>Delete Client</span>
+                              <span>Move to Trash</span>
                             </Button>
                           </m.div>
                         )}
@@ -2091,6 +2108,12 @@ function ClientsContent() {
       </MotionPresence>
 
       <MotionPresence>
+        {showTrash && (
+          <ClientTrash
+            onClose={() => setShowTrash(false)}
+            onChanged={refresh}
+          />
+        )}
         {clientToDelete && (
           <Dialog
             onClose={() => {
@@ -2101,12 +2124,12 @@ function ClientsContent() {
           >
             <div className="app-dialog-body app-dialog-confirmation">
               <h3 className="text-base font-semibold text-content-neutral-900">
-                Delete client &ldquo;{clientToDelete.name}&rdquo;?
+                Move &ldquo;{clientToDelete.name}&rdquo; to Trash?
               </h3>
               <p className="text-sm text-content-neutral-600 mt-2">
                 {clientToDelete.invoicesCount > 0
-                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Deleting this client removes them from your directory, while all existing invoice details, amounts, and payment records stay unchanged.`
-                  : "This permanently removes the client from your directory. Any existing invoices, proposals, and tasks will keep their saved client details."}
+                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Moving them to Trash hides them from your directory while keeping all existing invoice details unchanged. You can restore or permanently delete them from Client Trash at any time.`
+                  : "This moves the client to Client Trash. You can restore them or permanently delete them at any time."}
               </p>
             </div>
             <div className="app-dialog-footer">
@@ -2122,7 +2145,7 @@ function ClientsContent() {
                 disabled={isDeletingClient}
                 onClick={() => void confirmDeleteClient()}
               >
-                {isDeletingClient ? "Deleting..." : "Delete Client"}
+                {isDeletingClient ? "Moving..." : "Move to Trash"}
               </Button>
             </div>
           </Dialog>

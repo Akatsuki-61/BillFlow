@@ -2354,6 +2354,16 @@ export default function InvoicesView() {
             <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
             <span>Smart Capture</span>
           </button>
+          {isElectron && (
+            <button
+              type="button"
+              onClick={() => setShowTrash(true)}
+              className="zentra-control-pill"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Trash</span>
+            </button>
+          )}
           <Button variant="primary" type="button" onClick={handleOpenAddModal}>
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
@@ -2458,17 +2468,6 @@ export default function InvoicesView() {
               </button>
             )}
           </div>
-
-          {isElectron && (
-            <button
-              type="button"
-              onClick={() => setShowTrash(true)}
-              className="zentra-control-pill"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Trash</span>
-            </button>
-          )}
 
           <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
             Invoice Tools

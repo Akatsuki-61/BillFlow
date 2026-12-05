@@ -837,6 +837,11 @@ export function createInvoiceInTx(
       );
     }
 
+    if (client?.trashedAt)
+      throw new AppError(
+        "CLIENT_TRASHED",
+        "Restore this client from Trash before assigning an invoice.",
+      );
     if (client?.archivedAt)
       throw new AppError(
         "CLIENT_ARCHIVED",
@@ -1700,6 +1705,12 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
               throw new AppError(
                 "CLIENT_NOT_FOUND",
                 "The specified client does not exist.",
+              );
+            }
+            if (nextClient.trashedAt) {
+              throw new AppError(
+                "CLIENT_TRASHED",
+                "Restore this client from Trash before assigning an invoice.",
               );
             }
             if (nextClient.archivedAt) {

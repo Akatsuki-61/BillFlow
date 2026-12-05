@@ -211,6 +211,12 @@ export interface BillFlowAPI extends WorkflowAPI {
     create: (input: NewClientInput) => Promise<ClientWithStats>;
     update: (id: string, patch: ClientPatchInput) => Promise<ClientWithStats>;
     remove: (id: string) => Promise<{ success: boolean }>;
+    listTrash: () => Promise<ClientWithStats[]>;
+    trash: (ids: string[]) => Promise<{ success: boolean }>;
+    restore: (ids: string[]) => Promise<{ success: boolean }>;
+    purgeTrash: (
+      ids: string[],
+    ) => Promise<{ success: boolean; deletedCount: number }>;
   };
   invoices: {
     details: (ids: string[]) => Promise<InvoiceWithClient[]>;

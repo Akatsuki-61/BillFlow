@@ -137,6 +137,12 @@ export function createRecurringRule(
   if (!client) {
     throw new AppError("CLIENT_NOT_FOUND", "The selected client does not exist.");
   }
+  if (client.trashedAt) {
+    throw new AppError(
+      "CLIENT_TRASHED",
+      "Restore this client from Trash before scheduling recurring retainers.",
+    );
+  }
   if (client.archivedAt) {
     throw new AppError(
       "CLIENT_ARCHIVED",
@@ -208,6 +214,12 @@ export function updateRecurringRule(
       .get();
     if (!client) {
       throw new AppError("CLIENT_NOT_FOUND", "The selected client does not exist.");
+    }
+    if (client.trashedAt) {
+      throw new AppError(
+        "CLIENT_TRASHED",
+        "Restore this client from Trash before scheduling recurring retainers.",
+      );
     }
     if (client.archivedAt) {
       throw new AppError(

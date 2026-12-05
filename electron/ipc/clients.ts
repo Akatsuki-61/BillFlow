@@ -2,7 +2,8 @@ import { daysToFullPayment } from "../../src/lib/client-payment-days";
 import { listInvoicesWithClient } from "./invoices";
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, isNull, isNotNull } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "../db";
 import {
   clients,
@@ -24,11 +25,13 @@ import {
 
 export function listClientsWithStats(
   preloadedInvoices?: InvoiceWithClient[],
+  trash = false,
 ): ClientWithStats[] {
   const db = getDb();
   const allClients = db
     .select()
     .from(clients)
+    .where(trash ? isNotNull(clients.trashedAt) : isNull(clients.trashedAt))
     .orderBy(desc(clients.createdAt))
     .all();
   const allInvoices = preloadedInvoices ?? listInvoicesWithClient();
@@ -136,67 +139,112 @@ function preserveClientSnapshot(
   });
 }
 
+function permanentlyDeleteClientInTx(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  id: string,
+) {
+  const client = tx.select().from(clients).where(eq(clients.id, id)).get();
+  if (!client) {
+    throw new AppError("NOT_FOUND", "Client not found.");
+  }
+
+  const linkedInvoices = tx
+    .select({ id: invoices.id, clientSnapshot: invoices.clientSnapshot })
+    .from(invoices)
+    .where(eq(invoices.clientId, id))
+    .all();
+  for (const row of linkedInvoices) {
+    tx.update(invoices)
+      .set({
+        clientId: null,
+        clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
+      })
+      .where(eq(invoices.id, row.id))
+      .run();
+  }
+
+  const linkedQuotes = tx
+    .select({ id: quotes.id, clientSnapshot: quotes.clientSnapshot })
+    .from(quotes)
+    .where(eq(quotes.clientId, id))
+    .all();
+  for (const row of linkedQuotes) {
+    tx.update(quotes)
+      .set({
+        clientId: null,
+        clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
+      })
+      .where(eq(quotes.id, row.id))
+      .run();
+  }
+
+  const linkedTasks = tx
+    .select({ id: tasks.id, clientName: tasks.clientName })
+    .from(tasks)
+    .where(eq(tasks.clientId, id))
+    .all();
+  for (const row of linkedTasks) {
+    tx.update(tasks)
+      .set({
+        clientId: null,
+        clientName: row.clientName?.trim() ? row.clientName : client.name,
+      })
+      .where(eq(tasks.id, row.id))
+      .run();
+  }
+
+  tx.update(vendors)
+    .set({ linkedClientId: null })
+    .where(eq(vendors.linkedClientId, id))
+    .run();
+  tx.delete(recurringRules).where(eq(recurringRules.clientId, id)).run();
+  tx.delete(clients).where(eq(clients.id, id)).run();
+}
+
+export function setClientTrash(
+  idsInput: string[],
+  trash: boolean,
+): { success: boolean } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    const now = new Date().toISOString();
+    for (const id of ids) {
+      const client = tx.select().from(clients).where(eq(clients.id, id)).get();
+      if (!client) throw new AppError("NOT_FOUND", "Client not found.");
+      if (Boolean(client.trashedAt) === trash) continue;
+      tx.update(clients)
+        .set({ trashedAt: trash ? now : null, updatedAt: now })
+        .where(eq(clients.id, id))
+        .run();
+    }
+    return { success: true };
+  });
+}
+
+export function purgeTrashedClients(
+  idsInput: string[],
+): { success: boolean; deletedCount: number } {
+  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
+  return getDb().transaction((tx) => {
+    for (const id of ids) {
+      const client = tx.select().from(clients).where(eq(clients.id, id)).get();
+      if (!client) throw new AppError("NOT_FOUND", "Client not found.");
+      if (!client.trashedAt) {
+        throw new AppError(
+          "NOT_TRASHED",
+          "Move clients to Trash before deleting them permanently.",
+        );
+      }
+      permanentlyDeleteClientInTx(tx, id);
+    }
+    return { success: true, deletedCount: ids.length };
+  });
+}
+
 export function removeClient(idInput: string): { success: boolean } {
   const id = recordId.parse(idInput);
-  const db = getDb();
-
-  return db.transaction((tx) => {
-    const client = tx.select().from(clients).where(eq(clients.id, id)).get();
-    if (!client) {
-      throw new AppError("NOT_FOUND", "Client not found.");
-    }
-
-    const linkedInvoices = tx
-      .select({ id: invoices.id, clientSnapshot: invoices.clientSnapshot })
-      .from(invoices)
-      .where(eq(invoices.clientId, id))
-      .all();
-    for (const row of linkedInvoices) {
-      tx.update(invoices)
-        .set({
-          clientId: null,
-          clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
-        })
-        .where(eq(invoices.id, row.id))
-        .run();
-    }
-
-    const linkedQuotes = tx
-      .select({ id: quotes.id, clientSnapshot: quotes.clientSnapshot })
-      .from(quotes)
-      .where(eq(quotes.clientId, id))
-      .all();
-    for (const row of linkedQuotes) {
-      tx.update(quotes)
-        .set({
-          clientId: null,
-          clientSnapshot: preserveClientSnapshot(row.clientSnapshot, client),
-        })
-        .where(eq(quotes.id, row.id))
-        .run();
-    }
-
-    const linkedTasks = tx
-      .select({ id: tasks.id, clientName: tasks.clientName })
-      .from(tasks)
-      .where(eq(tasks.clientId, id))
-      .all();
-    for (const row of linkedTasks) {
-      tx.update(tasks)
-        .set({
-          clientId: null,
-          clientName: row.clientName?.trim() ? row.clientName : client.name,
-        })
-        .where(eq(tasks.id, row.id))
-        .run();
-    }
-
-    tx.update(vendors)
-      .set({ linkedClientId: null })
-      .where(eq(vendors.linkedClientId, id))
-      .run();
-    tx.delete(recurringRules).where(eq(recurringRules.clientId, id)).run();
-    tx.delete(clients).where(eq(clients.id, id)).run();
+  return getDb().transaction((tx) => {
+    permanentlyDeleteClientInTx(tx, id);
     return { success: true };
   });
 }
@@ -205,6 +253,33 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
   ipcMain.handle("clients:list", async () => {
     try {
       return listClientsWithStats();
+    } catch (err) {
+      throw formatError(err);
+    }
+  });
+
+  ipcMain.handle("clients:trashList", () =>
+    listClientsWithStats(undefined, true),
+  );
+  for (const trash of [true, false]) {
+    ipcMain.handle(
+      trash ? "clients:trash" : "clients:restore",
+      (_event, ids: string[]) => {
+        try {
+          const result = setClientTrash(ids, trash);
+          broadcastDataChanged();
+          return result;
+        } catch (err) {
+          throw formatError(err);
+        }
+      },
+    );
+  }
+  ipcMain.handle("clients:purgeTrash", (_event, ids: string[]) => {
+    try {
+      const result = purgeTrashedClients(ids);
+      broadcastDataChanged();
+      return result;
     } catch (err) {
       throw formatError(err);
     }
@@ -270,6 +345,12 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
           .get();
         if (!existing) {
           throw new AppError("NOT_FOUND", "Client not found");
+        }
+        if (existing.trashedAt) {
+          throw new AppError(
+            "CLIENT_TRASHED",
+            "Restore this client from Trash before editing.",
+          );
         }
 
         db.update(clients)

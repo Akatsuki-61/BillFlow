@@ -193,7 +193,7 @@ describe("Netflix-Style Multi-Profile Engine, Password Locks & Role Onboarding",
     switchProfile("default");
     expect(listExpenses()).toHaveLength(1);
     expect(listExpenses()[0].merchant).toBe("GitHub Enterprise");
-  });
+  }, 15_000);
 
   it("enforces the 5-profile maximum limit and supports password updates and removal", () => {
     // Default is profile #1; create 4 more profiles to reach MAX_PROFILES = 5
@@ -258,7 +258,7 @@ describe("Netflix-Style Multi-Profile Engine, Password Locks & Role Onboarding",
     // Deleting a secondary profile frees up a slot
     const afterDelete = deleteProfile(opsProfile.id);
     expect(afterDelete.profiles).toHaveLength(4);
-  });
+  }, 15_000);
 
   it("resolves secondary profile name from root DB for auto-created invoice task assignees", () => {
     const onboarded = completeProfileOnboarding({

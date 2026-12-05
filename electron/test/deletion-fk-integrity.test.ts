@@ -31,7 +31,12 @@ import { exportWorkspace, importWorkspace } from "../backup";
 import { decideTracking, createTask } from "../ipc/tasks";
 import { copyReceipt } from "../ipc/files";
 import { updateSettings } from "../ipc/settings";
-import { removeClient } from "../ipc/clients";
+import {
+  listClientsWithStats,
+  purgeTrashedClients,
+  removeClient,
+  setClientTrash,
+} from "../ipc/clients";
 import { removeVendor } from "../ipc/vendors";
 import { createCatalogItem, removeCatalogItem } from "../ipc/catalog";
 import { createWorkOrder, recordWorkOrderPayout } from "../ipc/workOrders";
@@ -350,6 +355,88 @@ describe("Database Foreign Key Integrity on Deletions", () => {
 
     expect(listRecurringRules()).toEqual([]);
     expect(getDb().select().from(recurringRules).all()).toEqual([]);
+    expect(() => importWorkspace(exportWorkspace())).not.toThrow();
+  });
+
+  it("moves clients to Trash, restores them, and permanently deletes trashed clients while preserving invoices", () => {
+    const inv = createInvoice({
+      requestId: crypto.randomUUID(),
+      newClient: {
+        name: "Trashable Client",
+        email: "trashable@example.com",
+        currency: "USD",
+        contactPerson: "Jane",
+      },
+      code: "INV-TRASH-CLIENT-1",
+      items: [{ description: "Design", quantity: 1, unitPriceCents: 40000 }],
+      amountCents: 40000,
+      currency: "USD",
+      issueDate: "2026-10-05",
+    });
+    const clientId = inv.clientId!;
+    const activeClientId = crypto.randomUUID();
+    getDb()
+      .insert(clients)
+      .values({
+        id: activeClientId,
+        name: "Active Client",
+        contactPerson: "Active",
+        email: "active@example.com",
+      })
+      .run();
+
+    setClientTrash([clientId], true);
+    expect(listClientsWithStats().map((c) => c.id)).toEqual([activeClientId]);
+    expect(listClientsWithStats(undefined, true)).toMatchObject([
+      { id: clientId, name: "Trashable Client", invoicesCount: 1 },
+    ]);
+    expect(getInvoiceWithClient(inv.id)).toMatchObject({
+      id: inv.id,
+      clientId,
+      clientName: "Trashable Client",
+    });
+    expect(() =>
+      createInvoice({
+        requestId: crypto.randomUUID(),
+        clientId,
+        code: "INV-BLOCKED-TRASH",
+        items: [{ description: "Work", quantity: 1, unitPriceCents: 1000 }],
+        amountCents: 1000,
+        currency: "USD",
+        issueDate: "2026-10-06",
+      }),
+    ).toThrow(/Restore this client from Trash/);
+
+    setClientTrash([clientId], false);
+    expect(listClientsWithStats().map((c) => c.id)).toContain(clientId);
+    expect(listClientsWithStats(undefined, true)).toEqual([]);
+
+    setClientTrash([clientId], true);
+    expect(() => purgeTrashedClients([activeClientId])).toThrow(
+      /Move clients to Trash/,
+    );
+    expect(() => purgeTrashedClients([clientId, activeClientId])).toThrow(
+      /Move clients to Trash/,
+    );
+    expect(listClientsWithStats(undefined, true)).toMatchObject([
+      { id: clientId },
+    ]);
+
+    expect(purgeTrashedClients([clientId])).toEqual({
+      success: true,
+      deletedCount: 1,
+    });
+    expect(listClientsWithStats(undefined, true)).toEqual([]);
+    const preserved = getInvoiceWithClient(inv.id)!;
+    expect(preserved.clientId).toBeNull();
+    expect(preserved.clientName).toBe("Trashable Client");
+    expect(preserved.clientEmail).toBe("trashable@example.com");
+    expect(preserved.amountCents).toBe(40000);
+    expect(preserved.items).toHaveLength(1);
+    expect(JSON.parse(preserved.clientSnapshot!)).toMatchObject({
+      deletedClient: true,
+      name: "Trashable Client",
+    });
     expect(() => importWorkspace(exportWorkspace())).not.toThrow();
   });
 

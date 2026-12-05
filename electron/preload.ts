@@ -305,6 +305,15 @@ if (process.isMainFrame && trustedDocument)
         invoke("clients:update", id, patch),
       remove: (id: string): Promise<{ success: boolean }> =>
         invoke("clients:remove", id),
+      listTrash: (): Promise<ClientWithStats[]> => invoke("clients:trashList"),
+      trash: (ids: string[]): Promise<{ success: boolean }> =>
+        invoke("clients:trash", ids),
+      restore: (ids: string[]): Promise<{ success: boolean }> =>
+        invoke("clients:restore", ids),
+      purgeTrash: (
+        ids: string[],
+      ): Promise<{ success: boolean; deletedCount: number }> =>
+        invoke("clients:purgeTrash", ids),
     },
     invoices: {
       setStatuses: (ids: string[], status: InvoiceStatus) =>

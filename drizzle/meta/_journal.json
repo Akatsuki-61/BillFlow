@@ -134,6 +134,13 @@
       "when": 1791260000000,
       "tag": "0018_default_invoice_due_days",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1791261000000,
+      "tag": "0019_client_trash",
+      "breakpoints": true
     }
   ]
 }
