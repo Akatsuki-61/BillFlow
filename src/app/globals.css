@@ -2929,9 +2929,17 @@ button.record-status:focus-visible {
   background: var(--status-color);
   flex-shrink: 0;
 }
-.record-status[data-status="in-progress"],
-.record-status[data-status="advance_paid"] {
+.record-status[data-status="in-progress"] {
   --status-color: var(--theme-accent);
+}
+.record-status[data-status="draft"] {
+  --status-color: #a1a1aa;
+}
+.record-status[data-status="unpaid"] {
+  --status-color: #3b82f6;
+}
+.record-status[data-status="advance_paid"] {
+  --status-color: #f59e0b;
 }
 .record-status[data-status="review"],
 .record-status[data-status="pending"] {

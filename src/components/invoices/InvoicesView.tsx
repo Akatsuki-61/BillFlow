@@ -149,6 +149,32 @@ const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   OVERDUE: "Overdue",
 };
 
+const INVOICE_STATUS_META: Record<
+  InvoiceStatus,
+  { dot: string; activeText: string }
+> = {
+  DRAFT: {
+    dot: "bg-neutral-400",
+    activeText: "text-content-neutral-800 dark:text-content-neutral-200",
+  },
+  UNPAID: {
+    dot: "bg-blue-500",
+    activeText: "text-blue-600 dark:text-blue-400",
+  },
+  ADVANCE_PAID: {
+    dot: "bg-amber-500",
+    activeText: "text-amber-600 dark:text-amber-400",
+  },
+  PAID: {
+    dot: "bg-emerald-500",
+    activeText: "text-emerald-600 dark:text-emerald-400",
+  },
+  OVERDUE: {
+    dot: "bg-rose-500",
+    activeText: "text-rose-600 dark:text-rose-400",
+  },
+};
+
 type FilterTab =
   "All Invoices" | "Advance Paid" | "Drafts" | "Overdue" | "Paid";
 
@@ -4875,37 +4901,33 @@ export default function InvoicesView() {
             </div>
             {[
               {
-                value: "UNPAID",
-                label: "Unpaid",
-                desc: "No payments recorded yet",
-                dot: "bg-accent",
-              },
-              {
-                value: "ADVANCE_PAID",
-                label: "Advance Paid",
-                desc: "Deposit received, ready to track",
-                dot: "bg-amber-500",
-              },
-              {
-                value: "PAID",
-                label: "Paid",
-                desc: "Fully settled invoice",
-                dot: "bg-emerald-500",
-              },
-              {
-                value: "OVERDUE",
-                label: "Overdue",
-                desc: "Past agreed payment date",
-                dot: "bg-rose-500",
-              },
-              {
-                value: "DRAFT",
+                value: "DRAFT" as InvoiceStatus,
                 label: "Draft",
                 desc: "Estimate or unfinalized invoice",
-                dot: "bg-neutral-400",
+              },
+              {
+                value: "UNPAID" as InvoiceStatus,
+                label: "Unpaid",
+                desc: "No payments recorded yet",
+              },
+              {
+                value: "ADVANCE_PAID" as InvoiceStatus,
+                label: "Advance Paid",
+                desc: "Deposit received, ready to track",
+              },
+              {
+                value: "PAID" as InvoiceStatus,
+                label: "Paid",
+                desc: "Fully settled invoice",
+              },
+              {
+                value: "OVERDUE" as InvoiceStatus,
+                label: "Overdue",
+                desc: "Past agreed payment date",
               },
             ].map((opt, idx) => {
               const isCurrent = statusMenu.invoice.status === opt.value;
+              const statusMeta = INVOICE_STATUS_META[opt.value];
               const paidCents = statusMenu.invoice.paidCents || 0;
               const advanceCents = statusMenu.invoice.advanceCents || 0;
               const isFullyPaid =
@@ -4929,14 +4951,11 @@ export default function InvoicesView() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={listRowTransition(idx)}
                   onClick={() =>
-                    void handleChangeStatus(
-                      statusMenu.invoice.id,
-                      opt.value as InvoiceStatus,
-                    )
+                    void handleChangeStatus(statusMenu.invoice.id, opt.value)
                   }
                   className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors ${
                     isCurrent
-                      ? "bg-surface-neutral-50/80 font-semibold text-accent"
+                      ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
                       : blockedReason
                         ? "opacity-65"
                         : ""
@@ -4944,7 +4963,7 @@ export default function InvoicesView() {
                 >
                   <div className="flex items-center gap-2">
                     <span
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
                     />
                     <div>
                       <div className="text-xs leading-none">{opt.label}</div>
@@ -4954,7 +4973,9 @@ export default function InvoicesView() {
                     </div>
                   </div>
                   {isCurrent && (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
+                    />
                   )}
                 </m.button>
               );
@@ -5019,37 +5040,33 @@ export default function InvoicesView() {
               </div>
               {[
                 {
-                  value: "UNPAID",
-                  label: "Unpaid",
-                  desc: "No payments recorded yet",
-                  dot: "bg-accent",
-                },
-                {
-                  value: "ADVANCE_PAID",
-                  label: "Advance Paid",
-                  desc: "Records missing deposit if needed",
-                  dot: "bg-amber-500",
-                },
-                {
-                  value: "PAID",
-                  label: "Paid",
-                  desc: "Records remaining balance as settled",
-                  dot: "bg-emerald-500",
-                },
-                {
-                  value: "OVERDUE",
-                  label: "Overdue",
-                  desc: "Past agreed payment date",
-                  dot: "bg-rose-500",
-                },
-                {
-                  value: "DRAFT",
+                  value: "DRAFT" as InvoiceStatus,
                   label: "Draft",
                   desc: "Estimate or unfinalized invoice",
-                  dot: "bg-neutral-400",
+                },
+                {
+                  value: "UNPAID" as InvoiceStatus,
+                  label: "Unpaid",
+                  desc: "No payments recorded yet",
+                },
+                {
+                  value: "ADVANCE_PAID" as InvoiceStatus,
+                  label: "Advance Paid",
+                  desc: "Records missing deposit if needed",
+                },
+                {
+                  value: "PAID" as InvoiceStatus,
+                  label: "Paid",
+                  desc: "Records remaining balance as settled",
+                },
+                {
+                  value: "OVERDUE" as InvoiceStatus,
+                  label: "Overdue",
+                  desc: "Past agreed payment date",
                 },
               ].map((opt, idx) => {
                 const isCurrent = commonSelectedStatus === opt.value;
+                const statusMeta = INVOICE_STATUS_META[opt.value];
                 return (
                   <m.button
                     key={opt.value}
@@ -5059,18 +5076,16 @@ export default function InvoicesView() {
                     initial={{ opacity: 0, y: -3 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={listRowTransition(idx)}
-                    onClick={() =>
-                      void handleBulkChangeStatus(opt.value as InvoiceStatus)
-                    }
+                    onClick={() => void handleBulkChangeStatus(opt.value)}
                     className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors disabled:opacity-50 ${
                       isCurrent
-                        ? "bg-surface-neutral-50/80 font-semibold text-accent"
+                        ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
                         : ""
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
                       />
                       <div>
                         <div className="text-xs leading-none">{opt.label}</div>
@@ -5080,7 +5095,9 @@ export default function InvoicesView() {
                       </div>
                     </div>
                     {isCurrent && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
+                      />
                     )}
                   </m.button>
                 );
@@ -5242,32 +5259,41 @@ export default function InvoicesView() {
             </div>
             {(
               [
+                { value: "DRAFT", label: "Draft" },
                 { value: "UNPAID", label: "Unpaid" },
                 { value: "ADVANCE_PAID", label: "Advance Paid" },
                 { value: "PAID", label: "Paid" },
                 { value: "OVERDUE", label: "Overdue" },
-                { value: "DRAFT", label: "Draft" },
               ] as { value: InvoiceStatus; label: string }[]
-            ).map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="menuitem"
-                onClick={() =>
-                  void handleChangeStatus(actionMenu.invoice.id, s.value)
-                }
-                className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
-                  actionMenu.invoice.status === s.value
-                    ? "font-bold text-accent"
-                    : ""
-                }`}
-              >
-                <span>{s.label}</span>
-                {actionMenu.invoice.status === s.value && (
-                  <CheckCircle2 className="w-3 h-3 text-accent" />
-                )}
-              </button>
-            ))}
+            ).map((s) => {
+              const isCurrent = actionMenu.invoice.status === s.value;
+              const statusMeta = INVOICE_STATUS_META[s.value];
+              return (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    void handleChangeStatus(actionMenu.invoice.id, s.value)
+                  }
+                  className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
+                    isCurrent ? `font-bold ${statusMeta.activeText}` : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
+                    />
+                    <span>{s.label}</span>
+                  </span>
+                  {isCurrent && (
+                    <CheckCircle2
+                      className={`w-3 h-3 shrink-0 ${statusMeta.activeText}`}
+                    />
+                  )}
+                </button>
+              );
+            })}
 
             <div className="my-1 border-t border-line-neutral-100" />
             <button
