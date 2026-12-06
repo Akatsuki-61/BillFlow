@@ -97,4 +97,19 @@ describe("desktop quit confirmation", () => {
     await tick();
     expect(quitApp).toHaveBeenCalledOnce();
   });
+
+  it("exposes markQuitting/isQuitting and bypasses prompts once window-all-closed marks quit", () => {
+    const { controller, confirm, quitApp } = fixture("win32");
+    expect(controller.isQuitting()).toBe(false);
+    controller.markQuitting();
+    expect(controller.isQuitting()).toBe(true);
+    const command = closeEvent();
+    const window = closeEvent();
+    controller.handleBeforeQuit(command);
+    controller.handleWindowClose(window);
+    expect(command.preventDefault).not.toHaveBeenCalled();
+    expect(window.preventDefault).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(quitApp).not.toHaveBeenCalled();
+  });
 });

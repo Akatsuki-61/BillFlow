@@ -138,6 +138,7 @@ function scheduleIdleDestroy() {
     }
     pooledPdfWindow = null;
   }, PDF_IDLE_DESTROY_MS);
+  idleDestroyTimer.unref?.();
 }
 
 function resetPooledPdfWindow() {

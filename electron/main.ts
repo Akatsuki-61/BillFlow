@@ -72,7 +72,7 @@ import { registerFileHandlers } from "./ipc/files";
 import { registerExpenseHandlers } from "./ipc/expenses";
 import { registerCalendarHandlers } from "./ipc/calendar";
 import { registerAiHandlers, disposeAiResources } from "./ipc/ai";
-import { registerUpdateHandlers } from "./updater";
+import { cancelUpdateDownload, registerUpdateHandlers } from "./updater";
 import {
   registerEncryptedBackupHandlers,
   runRollingEncryptedBackup,
@@ -144,6 +144,9 @@ if (!gotSingleInstanceLock) {
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let onNativeThemeUpdated: (() => void) | null = null;
+let isCleaningUpForQuit = false;
+let quitCleanupComplete = false;
 let maintenanceTimer: ReturnType<typeof setInterval> | null = null;
 let startupMaintenanceTimer: ReturnType<typeof setTimeout> | null = null;
 let maintenanceInFlight = false;
@@ -278,7 +281,9 @@ const closeConfirmController = createCloseConfirmController({
   isAutomated: () => Boolean(testProfile) && process.env.BILLFLOW_VERIFY_HIDDEN === "1",
   isSuppressed: (source) => readQuitPreferences(quitPreferencesPath())[source] === true,
   remember: (source) => saveQuitPreference(quitPreferencesPath(), source),
-  quitApp: () => app.quit(),
+  quitApp: () => {
+    setImmediate(() => app.quit());
+  },
   confirm: (source) => requestRendererQuitConfirm(source),
 });
 
@@ -385,7 +390,8 @@ function createTray() {
   );
   if (process.platform === "win32") {
     tray.on("click", showMainWindow);
-    nativeTheme.on("updated", () => tray?.setImage(trayImage()));
+    onNativeThemeUpdated = () => tray?.setImage(trayImage());
+    nativeTheme.on("updated", onNativeThemeUpdated);
   }
 }
 
@@ -629,6 +635,13 @@ function createWindow() {
   }
 
   mainWindow.on("closed", () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (process.platform !== "darwin" || closeConfirmController.isQuitting()) {
+      destroyPdfWindowPool();
+    }
     lockProfileSession();
     configureIpcSecurity(null, null, () => false);
     mainWindow = null;
@@ -802,10 +815,12 @@ if (gotSingleInstanceLock) {
         startupMaintenanceTimer = null;
         void runBackgroundMaintenance();
       }, 2000);
+      startupMaintenanceTimer.unref?.();
       maintenanceTimer = setInterval(
         () => void runBackgroundMaintenance(),
         15 * 60 * 1000,
       );
+      maintenanceTimer.unref?.();
       if (process.platform === "darwin") {
         app.dock?.setMenu(
           Menu.buildFromTemplate(
@@ -838,10 +853,19 @@ if (gotSingleInstanceLock) {
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin" && !startupRecoveryActive) quitWithoutPrompt();
+    if (process.platform !== "darwin" && !startupRecoveryActive) {
+      destroyPdfWindowPool();
+      closeConfirmController.markQuitting();
+      app.quit();
+    }
   });
 
-  app.on("will-quit", () => {
+  app.on("will-quit", (event) => {
+    if (quitCleanupComplete) return;
+    event.preventDefault();
+    if (isCleaningUpForQuit) return;
+    isCleaningUpForQuit = true;
+
     if (startupMaintenanceTimer) {
       clearTimeout(startupMaintenanceTimer);
       startupMaintenanceTimer = null;
@@ -851,9 +875,31 @@ if (gotSingleInstanceLock) {
       maintenanceTimer = null;
     }
     destroyPdfWindowPool();
-    void disposeAiResources();
+    cancelUpdateDownload();
+    if (onNativeThemeUpdated) {
+      nativeTheme.off("updated", onNativeThemeUpdated);
+      onNativeThemeUpdated = null;
+    }
     tray?.destroy();
     tray = null;
     closeAllDatabases();
+
+    let disposeTimeout: ReturnType<typeof setTimeout> | null = null;
+    void Promise.race([
+      disposeAiResources().catch(() => {}),
+      new Promise<void>((resolve) => {
+        disposeTimeout = setTimeout(resolve, 1500);
+        disposeTimeout.unref?.();
+      }),
+    ]).finally(() => {
+      if (disposeTimeout) {
+        clearTimeout(disposeTimeout);
+        disposeTimeout = null;
+      }
+      quitCleanupComplete = true;
+      const failsafe = setTimeout(() => app.exit(0), 1000);
+      failsafe.unref?.();
+      app.quit();
+    });
   });
 }
