@@ -2547,14 +2547,6 @@ export default function InvoicesView() {
                   invoiceTools.current?.hidePopover();
                   setShowOverdueSummary(true);
                 }}>Overdue summary and CSV</button>
-                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-                  invoiceTools.current?.hidePopover();
-                  void openPreview(allInvoices[0] ?? getSampleInvoice());
-                }}>Preview invoice template</button>
-                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-                  invoiceTools.current?.hidePopover();
-                  setActiveTab("Advance Paid");
-                }}>Advance queue</button>
               </div>
             </div>
           </div>

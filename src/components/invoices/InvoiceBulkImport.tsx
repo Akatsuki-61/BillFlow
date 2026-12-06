@@ -178,22 +178,22 @@ export function InvoiceBulkImportControl({
         className="relative inline-flex items-stretch"
         onMouseLeave={() => setInfoOpen(false)}
       >
-        <div className="inline-flex items-center rounded-full border border-[var(--ui-border-strong)] bg-[var(--ui-surface-pill)] text-content-neutral-900 shadow-xs overflow-hidden transition-colors hover:border-accent/50">
+        <div className="zentra-control-pill !p-0 !gap-0 overflow-hidden hover:!border-accent/50">
           <button
             type="button"
             onClick={() => {
               setInfoOpen(false);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium hover:bg-surface-neutral-100/70 transition-colors cursor-pointer"
+            className="h-full inline-flex items-center gap-2 px-3.5 text-[13px] font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
             title="Import multiple invoices from a CSV spreadsheet"
           >
-            <Download className="w-3.5 h-3.5 text-accent" />
+            <Download className="w-3.5 h-3.5 text-accent-deep-solid dark:text-accent" />
             <span>Bulk Import CSV</span>
           </button>
           <span
             aria-hidden="true"
-            className="w-px self-stretch my-1.5 bg-[var(--ui-border)]"
+            className="w-px h-5 bg-[var(--ui-border)]"
           />
           <button
             type="button"
@@ -207,7 +207,7 @@ export function InvoiceBulkImportControl({
             onClick={() => setInfoOpen((prev) => !prev)}
             aria-label="CSV format guide and sample template"
             aria-expanded={infoOpen}
-            className="inline-flex items-center justify-center px-2.5 py-2 text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100/70 transition-colors cursor-pointer"
+            className="h-full inline-flex items-center justify-center px-2.5 text-content-neutral-500 hover:text-accent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <Info className="w-3.5 h-3.5" />
           </button>
