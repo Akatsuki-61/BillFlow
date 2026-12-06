@@ -1743,7 +1743,7 @@ function SettingsContent() {
                       disabled={!isElectron}
                       onClick={() => void exportWorkspaceCsv()}
                     >
-                      <Download className="w-4 h-4" /> Export Workspace CSV
+                      <Upload className="w-4 h-4" /> Export Workspace CSV
                     </Button>
                   </section>
                   {/* Backup & Restore */}

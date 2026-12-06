@@ -37,6 +37,7 @@ export interface WorkflowAPI {
   attachments: {
     list: (owner: AttachmentOwner) => Promise<AttachmentItem[]>;
     select: (owner: AttachmentOwner, requestId: string, filePath?: string) => Promise<AttachmentItem | null>;
+    replace: (attachmentId: string, filePath?: string) => Promise<AttachmentItem | null>;
     chooseFile?: () => Promise<ChosenAttachmentFile | null>;
     stageFile?: (file: File) => Promise<ChosenAttachmentFile | null>;
     stageDroppedFile?: (

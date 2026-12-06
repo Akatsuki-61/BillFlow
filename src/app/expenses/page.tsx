@@ -26,7 +26,6 @@ import { useToast } from "@/context/ToastContext";
 
 import React, { useState, useMemo, useEffect, useRef, Suspense } from "react";
 import {
-  Download,
   FileSpreadsheet,
   FileText,
   Printer,
@@ -1003,7 +1002,7 @@ function ExpensesContent() {
             title="Export as PDF, print, or download CSV"
             className="group"
           >
-            <Download className="w-4 h-4" strokeWidth={2} />
+            <Upload className="w-4 h-4" strokeWidth={2} />
             <span>Export Report</span>
           </Button>
 

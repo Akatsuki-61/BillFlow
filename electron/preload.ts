@@ -610,6 +610,8 @@ if (process.isMainFrame && trustedDocument)
       list: (owner: AttachmentOwner) => invoke("attachments:list", owner),
       select: (owner: AttachmentOwner, requestId: string, filePath?: string) =>
         invoke("attachments:select", owner, requestId, filePath),
+      replace: (attachmentId: string, filePath?: string) =>
+        invoke("attachments:replace", attachmentId, filePath),
       chooseFile: () => invoke("attachments:chooseFile"),
       stageFile: async (file: File) => {
         const filePath =

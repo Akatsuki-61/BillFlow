@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Clock,
   Download,
+  Upload,
   FileSpreadsheet,
   Mail,
   MessageCircle,
@@ -498,7 +499,7 @@ export function OverdueSummaryDialog({
               {exportFormat === "excel" ? (
                 <FileSpreadsheet className="w-3.5 h-3.5" />
               ) : (
-                <Download className="w-3.5 h-3.5" />
+                <Upload className="w-3.5 h-3.5" />
               )}
               <span>
                 {exportFormat === "excel"
@@ -1414,7 +1415,7 @@ export function OverdueSummaryDialog({
               className={ACCENT_EXPORT_BUTTON_CLASS}
               title="Download RFC 4180 CSV (.csv)"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5" />
               <span>Export CSV (.csv)</span>
             </Button>
 

@@ -19,6 +19,10 @@ interface PaymentInspectionModalProps {
   onUpdateInvoice: (updated: InvoiceWithClient) => void;
   onRefresh: () => Promise<void>;
   onAttachReceipt: (paymentId: string) => void;
+  onReplaceReceipt?: (
+    paymentId: string,
+    attachmentId: string,
+  ) => Promise<void> | void;
   onToast: (message: string) => void;
 }
 
@@ -32,8 +36,13 @@ export function PaymentInspectionModal({
   onUpdateInvoice,
   onRefresh,
   onAttachReceipt,
+  onReplaceReceipt,
   onToast,
 }: PaymentInspectionModalProps) {
+  const [replacingAttachmentId, setReplacingAttachmentId] = React.useState<
+    string | null
+  >(null);
+
   return (
     <Dialog onClose={onClose} width={620}>
       <div className="app-dialog-header">
@@ -124,24 +133,47 @@ export function PaymentInspectionModal({
                         {slips.map((att) => (
                           <div
                             key={att.id}
-                            className="flex items-center justify-between p-2 rounded-lg bg-surface border border-line-neutral-200 text-xs"
+                            className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface border border-line-neutral-200 text-xs"
                           >
-                            <div className="flex items-center gap-1.5 truncate">
-                              <Paperclip className="w-3.5 h-3.5 text-accent" />
+                            <div className="flex items-center gap-1.5 min-w-0 truncate">
+                              <Paperclip className="w-3.5 h-3.5 text-accent shrink-0" />
                               <span className="truncate">
                                 {att.originalName}
                               </span>
-                              <span className="text-[10px] text-content-neutral-400">
+                              <span className="text-[10px] text-content-neutral-400 shrink-0">
                                 ({Math.round(att.sizeBytes / 1024)} KB)
                               </span>
                             </div>
-                            <Button
-                              variant="ghost"
-                              size="small"
-                              onClick={() => workflow?.attachments.open(att.id)}
-                            >
-                              View Slip
-                            </Button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isElectron && onReplaceReceipt && (
+                                <Button
+                                  variant="ghost"
+                                  size="small"
+                                  type="button"
+                                  disabled={replacingAttachmentId === att.id}
+                                  onClick={async () => {
+                                    setReplacingAttachmentId(att.id);
+                                    try {
+                                      await onReplaceReceipt(payment.id, att.id);
+                                    } finally {
+                                      setReplacingAttachmentId(null);
+                                    }
+                                  }}
+                                >
+                                  {replacingAttachmentId === att.id
+                                    ? "Updating..."
+                                    : "Update Slip"}
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="small"
+                                type="button"
+                                onClick={() => workflow?.attachments.open(att.id)}
+                              >
+                                View Slip
+                              </Button>
+                            </div>
                           </div>
                         ))}
                       </div>

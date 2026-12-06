@@ -22,7 +22,6 @@ import { DataBreakdown } from "@/components/ui/DataGraphic";
 
 import React, { useState, useRef } from "react";
 import {
-  Upload,
   Plus,
   Search,
   Code2,
@@ -575,7 +574,7 @@ export default function CatalogView() {
             onClick={() => setShowBulkImportModal(true)}
             className="gap-2"
           >
-            <Upload className="w-4 h-4" strokeWidth={1.8} />
+            <Download className="w-4 h-4" strokeWidth={1.8} />
             <span>Bulk Import</span>
           </Button>
 

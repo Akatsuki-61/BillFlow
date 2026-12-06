@@ -63,11 +63,8 @@ import {
   Upload,
   Eye,
   AlertTriangle,
-  Download,
   FileSpreadsheet,
   ListChecks,
-  Copy,
-  TrendingUp,
   Sparkles,
   Loader2,
 } from "@/components/icons";
@@ -75,7 +72,6 @@ import { useAiCapture } from "@/context/AiCaptureContext";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiPaymentSlipScanResult } from "@/types/ai";
 import dynamic from "next/dynamic";
-import { formatInvoicePaymentSummary } from "@/lib/payment-summary";
 
 function isDeletedClientSnapshot(snapshot?: string | null): boolean {
   if (!snapshot) return false;
@@ -135,13 +131,6 @@ const QuotesTab = dynamic(
 );
 const RecurringRulesTab = dynamic(
   () => import("./RecurringRulesTab").then((m) => m.RecurringRulesTab),
-  { ssr: false, loading: () => null },
-);
-const ProjectMarginDrawer = dynamic(
-  () =>
-    import("@/components/analytics/ProjectMarginDrawer").then(
-      (m) => m.ProjectMarginDrawer,
-    ),
   { ssr: false, loading: () => null },
 );
 
@@ -246,9 +235,6 @@ export default function InvoicesView() {
 
   // Document Design Preview Sheet Modal
   const [previewInvoice, setPreviewInvoice] =
-    useState<InvoiceWithClient | null>(null);
-  const [marginReturnFocus, setMarginReturnFocus] = useState<HTMLElement | null>(null);
-  const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
 
   const requestedViewParam = searchParams.get("view");
@@ -1080,16 +1066,6 @@ export default function InvoicesView() {
     setShowAddInvoiceModal(true);
   };
 
-  const handleCopyInvoiceSummary = async (inv: InvoiceWithClient) => {
-    try {
-      const text = formatInvoicePaymentSummary(inv, settings);
-      await navigator.clipboard.writeText(text);
-      showToast(`Copied payment summary for ${inv.code}`);
-    } catch {
-      showToast("Could not copy payment summary", "error");
-    }
-  };
-
   // Filter invoices according to selected client, search query and tabs
   const [invoicePage, setInvoicePage] = useState(1);
   const filteredInvoices = allInvoices.filter((inv) => {
@@ -1685,21 +1661,6 @@ export default function InvoicesView() {
       );
     } finally {
       setExportingBatch(false);
-    }
-  };
-
-  const prepareShare = async (id: string) => {
-    setActionMenu(null);
-    try {
-      const result = await window.billflow!.invoices.prepareShare(id);
-      if (result.success) showToast("PDF saved and share message copied.");
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Could not prepare the invoice for sharing.",
-        "error",
-      );
     }
   };
 
@@ -2446,6 +2407,29 @@ export default function InvoicesView() {
     }
   };
 
+  // Replace an existing payment slip if the wrong file was uploaded
+  const handleReplaceReceiptOnPayment = async (
+    paymentId: string,
+    attachmentId: string,
+  ) => {
+    if (!workflow) return;
+    try {
+      const slip = await workflow.attachments.replace(attachmentId);
+      if (slip) {
+        showToast(`Payment slip updated to "${slip.originalName}".`);
+        const list = await workflow.attachments.list({
+          type: "payment",
+          id: paymentId,
+        });
+        setPaymentAttachments((prev) => ({ ...prev, [paymentId]: list }));
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to update payment slip";
+      showToast(msg, "error");
+    }
+  };
+
   return (
     <div className="workspace-page motion-page">
       {/* Zentra Top Header */}
@@ -2467,36 +2451,21 @@ export default function InvoicesView() {
         </div>
       </PageHeader>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl
-          label="Billing section switcher"
-          value={viewMode}
-          onChange={(val) =>
-            setViewMode(val as "invoices" | "quotes" | "recurring")
-          }
-          options={[
-            { value: "invoices", label: "Invoices" },
-            { value: "quotes", label: "Proposals & Quotes" },
-            { value: "recurring", label: "Recurring Retainers" },
-          ]}
-        />
-      </div>
-
-      {/* =====================================================================
-          ZENTRA 3-CARD INVOICES BENTO HEADER ROW
-         ===================================================================== */}
-      {viewMode === "quotes" ? (
-        <QuotesTab onConvertedToInvoice={() => setViewMode("invoices")} />
-      ) : viewMode === "recurring" ? (
-        <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
-      ) : (
-        <>
-
-
-      {/* Filters, Search and Active Client Chip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 w-full pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 w-full">
         <div className="flex flex-wrap items-center gap-2">
-          {activeClientFilterObj && (
+          <SegmentedControl
+            label="Billing section switcher"
+            value={viewMode}
+            onChange={(val) =>
+              setViewMode(val as "invoices" | "quotes" | "recurring")
+            }
+            options={[
+              { value: "invoices", label: "Invoices" },
+              { value: "quotes", label: "Proposals & Quotes" },
+              { value: "recurring", label: "Recurring Retainers" },
+            ]}
+          />
+          {viewMode === "invoices" && activeClientFilterObj && (
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
               <span>Client: {activeClientFilterObj.name}</span>
               <Button
@@ -2510,85 +2479,85 @@ export default function InvoicesView() {
               </Button>
             </div>
           )}
-
-          <SegmentedControl
-            value={activeTab}
-            onChange={setActiveTab}
-            label="Invoice status"
-            options={(
-              [
-                "All Invoices",
-                "Advance Paid",
-                "Drafts",
-                "Overdue",
-                "Paid",
-              ] as FilterTab[]
-            ).map((value) => ({ value, label: value }))}
-          />
-
-          {activeTab === "Overdue" && (
-            <Button
-              variant="secondary"
-              size="small"
-              type="button"
-              onClick={() => setShowOverdueSummary(true)}
-              className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
-              title="Open Overdue Summary & Aging Analysis"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Overdue Summary</span>
-            </Button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search invoices and clients"
-              placeholder="Search invoices, clients..."
-              className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-              style={{ paddingLeft: "38px" }}
+        {viewMode === "invoices" && (
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+            <SegmentedControl
+              value={activeTab}
+              onChange={setActiveTab}
+              label="Invoice status"
+              options={(
+                [
+                  "All Invoices",
+                  "Advance Paid",
+                  "Drafts",
+                  "Overdue",
+                  "Paid",
+                ] as FilterTab[]
+              ).map((value) => ({ value, label: value }))}
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
 
-          <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
-            Invoice Tools
-          </button>
-          <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
-            className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setIsExportDialogOpen(true);
-            }}>Export invoices</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setShowOverdueSummary(true);
-            }}>Overdue summary and CSV</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              void openPreview(allInvoices[0] ?? getSampleInvoice());
-            }}>Preview invoice template</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setActiveTab("Advance Paid");
-            }}>Advance queue</button>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search invoices and clients"
+                  placeholder="Search invoices, clients..."
+                  className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
+                  style={{ paddingLeft: "38px" }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
+                Invoice Tools
+              </button>
+              <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
+                className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  setIsExportDialogOpen(true);
+                }}>Export invoices</button>
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  setShowOverdueSummary(true);
+                }}>Overdue summary and CSV</button>
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  void openPreview(allInvoices[0] ?? getSampleInvoice());
+                }}>Preview invoice template</button>
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  setActiveTab("Advance Paid");
+                }}>Advance queue</button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
+
+      {/* =====================================================================
+          ZENTRA 3-CARD INVOICES BENTO HEADER ROW
+         ===================================================================== */}
+      {viewMode === "quotes" ? (
+        <QuotesTab onConvertedToInvoice={() => setViewMode("invoices")} />
+      ) : viewMode === "recurring" ? (
+        <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
+      ) : (
+        <>
 
       {/* Invoice register */}
       <details open className="ui-card px-4 py-2">
@@ -2695,7 +2664,7 @@ export default function InvoicesView() {
                       aria-label="Export overdue invoices to CSV"
                       title="Export Overdue Invoices to CSV (.csv)"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -2812,7 +2781,7 @@ export default function InvoicesView() {
                   onClick={() => handleExportInvoicesCsv("selected", "csv")}
                   title="Export selected invoices to CSV (.csv)"
                 >
-                  <Download className="w-3.5 h-3.5 text-accent" />
+                  <Upload className="w-3.5 h-3.5 text-accent" />
                   <span>Export CSV</span>
                 </Button>
                 <Button
@@ -2826,6 +2795,19 @@ export default function InvoicesView() {
                   <span>Export Excel</span>
                 </Button>
               </div>
+            )}
+            {activeTab === "Overdue" && (
+              <Button
+                variant="secondary"
+                size="small"
+                type="button"
+                onClick={() => setShowOverdueSummary(true)}
+                className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+                title="Open Overdue Summary & Aging Analysis"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Overdue Summary</span>
+              </Button>
             )}
           </div>
         </div>
@@ -4231,6 +4213,9 @@ export default function InvoicesView() {
             onUpdateInvoice={(updated) => setInspectingInvoice(updated)}
             onRefresh={refresh}
             onAttachReceipt={(paymentId) => handleAttachReceiptToPayment(paymentId)}
+            onReplaceReceipt={(paymentId, attachmentId) =>
+              handleReplaceReceiptOnPayment(paymentId, attachmentId)
+            }
             onToast={(msg) => showToast(msg)}
           />
         )}
@@ -5095,21 +5080,6 @@ export default function InvoicesView() {
               onClick={() => {
                 const inv = actionMenu.invoice;
                 setActionMenu(null);
-                setMarginReturnFocus(invoiceMenuTrigger.current);
-                setMarginDrawerInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
-            >
-              <TrendingUp className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-              <span>Project Margin (P&amp;L)</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
                 void handleOpenPdf(inv);
               }}
               className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
@@ -5131,18 +5101,6 @@ export default function InvoicesView() {
               <FolderOpen className="w-3.5 h-3.5 text-content-neutral-500" />
               <span>Reveal PDF in folder</span>
             </button>
-
-            {isElectron && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void prepareShare(actionMenu.invoice.id)}
-                className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-content-neutral-500" />
-                <span>Prepare PDF and copy share message</span>
-              </button>
-            )}
 
             {actionMenu.invoice.payments &&
               actionMenu.invoice.payments.length > 0 && (
@@ -5180,20 +5138,6 @@ export default function InvoicesView() {
                 <span>Save as Permanent Client</span>
               </button>
             )}
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleCopyInvoiceSummary(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Copy className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Copy Payment Summary</span>
-            </button>
 
             <button
               type="button"
@@ -5335,7 +5279,7 @@ export default function InvoicesView() {
                 className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
               >
                 <span className="w-10 h-10 rounded-[12px] bg-accent/12 text-accent flex items-center justify-center shrink-0">
-                  <Download className="w-4.5 h-4.5" strokeWidth={1.9} />
+                  <Upload className="w-4.5 h-4.5" strokeWidth={1.9} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium text-content-neutral-950">
@@ -5382,16 +5326,6 @@ export default function InvoicesView() {
               </Button>
             </div>
           </Dialog>
-        )}
-      </MotionPresence>
-      <MotionPresence>
-        {marginDrawerInvoice && (
-          <ProjectMarginDrawer
-            mode="invoice"
-            invoice={marginDrawerInvoice}
-            returnFocusTo={marginReturnFocus}
-            onClose={() => setMarginDrawerInvoice(null)}
-          />
         )}
       </MotionPresence>
     </div>
