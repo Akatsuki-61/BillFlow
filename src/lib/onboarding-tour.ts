@@ -22,7 +22,7 @@ export const TOUR_STEPS: ReadonlyArray<TourStep> = [
     body: "Pull rate cards from Catalog, set a deposit rule (such as 50%), and compile offline vector PDFs ready for WhatsApp or email dispatch.",
     route: "/invoices",
     targetSelector: "[data-tour='nav-invoices']",
-    shortcutHint: "Cmd+2",
+    shortcutHint: "Cmd+4",
   },
   {
     id: "tasks",
