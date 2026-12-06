@@ -1,3 +1,9 @@
+/**
+ * Statement HTML Generator Tests (`electron/test/statements.test.ts`)
+ *
+ * Verifies table wrapping/escaping invariants for both Client and Vendor statements
+ * and confirms the CV-style sidebar renders vendor profile and bank details.
+ */
 import { expect, it } from "vitest";
 import { statementHtml } from "../ipc/statements";
 
@@ -28,4 +34,38 @@ it.each([
   expect(html).toContain(
     `<td class="reference"><span>${reference}</span></td><td>2026-12-05</td><td class="wrap">Deposit &lt;confirmed&gt;</td><td>LKR</td>`,
   );
+});
+
+it("renders CV-style sidebar profile details and bank info for vendor statements", () => {
+  const html = statementHtml(
+    "PixelCraft",
+    "Chethaka Lakshitha",
+    "Vendor",
+    [
+      {
+        code: "VND-INV-6216ADD3",
+        date: "2026-12-10",
+        description: "UI Design System",
+        currency: "LKR",
+        amount: 20000000,
+        paid: 10000000,
+        balance: 10000000,
+        payments: [{ date: "2026-12-06", amount: 10000000 }],
+      },
+    ],
+    {
+      subtitle: "UI Designer",
+      email: "hello@pixelcraft.lk",
+      phone: "+94760180500",
+      paymentDetails: "Commercial Bank\nA/C 8001234567",
+      notes: "Preferred UI partner",
+    },
+  );
+
+  expect(html).toContain("cv-sidebar");
+  expect(html).toContain("UI Designer");
+  expect(html).toContain("+94760180500");
+  expect(html).toContain("Commercial Bank");
+  expect(html).toContain("A/C 8001234567");
+  expect(html).toContain("Preferred UI partner");
 });
