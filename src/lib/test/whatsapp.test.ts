@@ -14,7 +14,10 @@ import type { WorkOrderItem } from "@/types/outsourcing";
 describe("Contractor WhatsApp Integration", () => {
   it("normalizes phone numbers to standard international digits", () => {
     expect(normalizeWhatsAppPhone("+94 77 123 4567")).toBe("94771234567");
+    expect(normalizeWhatsAppPhone("+94 077 123 4567")).toBe("94771234567");
+    expect(normalizeWhatsAppPhone("0094 77 123 4567")).toBe("94771234567");
     expect(normalizeWhatsAppPhone("0771234567")).toBe("94771234567");
+    expect(normalizeWhatsAppPhone("771234567")).toBe("94771234567");
     expect(normalizeWhatsAppPhone("+1 (555) 234-5678")).toBe("15552345678");
     expect(normalizeWhatsAppPhone("")).toBe("");
     expect(normalizeWhatsAppPhone(null)).toBe("");

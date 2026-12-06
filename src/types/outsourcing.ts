@@ -49,6 +49,7 @@ export interface PayableVendor {
   email?: string | null;
   phone?: string | null;
   billingAddress?: string | null;
+  paymentDetails?: string | null;
 }
 
 export interface PayableItem {
@@ -68,6 +69,7 @@ export interface VendorItem {
   email?: string | null;
   phone?: string | null;
   billingAddress?: string | null;
+  paymentDetails?: string | null;
   photoData?: string | null;
   linkedClientId?: string | null;
   linkedClientName?: string | null;
@@ -87,6 +89,7 @@ export interface NewVendorInput {
   email?: string;
   phone?: string;
   billingAddress?: string | null;
+  paymentDetails?: string | null;
   photoData?: string | null;
   linkedClientId?: string;
   linkedClientName?: string;
@@ -104,6 +107,7 @@ export interface VendorPatchInput {
   email?: string | null;
   phone?: string | null;
   billingAddress?: string | null;
+  paymentDetails?: string | null;
   photoData?: string | null;
   linkedClientId?: string | null;
   linkedClientName?: string | null;
@@ -143,6 +147,7 @@ export interface WorkOrderItem {
   vendorEmail?: string | null;
   vendorPhone?: string | null;
   vendorBillingAddress?: string | null;
+  vendorPaymentDetails?: string | null;
   vendorIconType?: "design" | "devops" | "legal" | "development";
   taskTitle?: string;
   invoiceCode?: string;

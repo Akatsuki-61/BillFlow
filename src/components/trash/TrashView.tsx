@@ -1,5 +1,12 @@
 "use client";
-
+/**
+ * TrashView — Unified Workspace Trash Page (`/trash`)
+ *
+ * Linked from the Profile Dropdown Menu directly after Settings. Displays all
+ * soft-deleted items across Invoices, Clients, Catalog, Expenses, Outsourcing
+ * (Work Orders & Vendors), Tasks, Quotes, and Recurring Rules with section filter
+ * tabs, search, bulk restore, permanent delete, and Empty Trash confirmation.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Search, Trash2, X } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";

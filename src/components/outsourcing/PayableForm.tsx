@@ -1,5 +1,11 @@
 "use client";
-
+/**
+ * PayableForm — Standalone Contractor Payable Voucher Dialog
+ *
+ * Allows creating or editing an itemized contractor payable without requiring
+ * a linked Kanban task. Supports either a saved directory vendor or an inline
+ * vendor snapshot, itemized rows or flat fee, discounts, and PayPal/Stripe links.
+ */
 import { useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { PhoneField } from "@/components/ui/PhoneField";
@@ -23,6 +29,7 @@ const blankVendor: PayableVendor = {
   email: "",
   phone: "",
   billingAddress: "",
+  paymentDetails: "",
 };
 
 export function PayableForm({
@@ -35,13 +42,18 @@ export function PayableForm({
   onSave: (order: WorkOrderItem) => void;
 }) {
   const { vendors } = useVendors();
-  const { createWorkOrder, updateWorkOrder } = useWorkOrders();
+  const { createWorkOrder, updateWorkOrder, recordWorkOrderPayout } =
+    useWorkOrders();
   const { activeCurrency } = useActiveCurrency();
   const [vendorId, setVendorId] = useState(order?.vendorId ?? "");
   const [vendor, setVendor] = useState(order?.vendorSnapshot ?? blankVendor);
   const [scope, setScope] = useState(order?.scope ?? "");
   const [currency, setCurrency] = useState(order?.currency ?? activeCurrency);
   const [due, setDue] = useState(order?.payoutDueDate ?? "");
+  const [advanceAmount, setAdvanceAmount] = useState("");
+  const [advanceDate, setAdvanceDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
   const [paypal, setPaypal] = useState(order?.paypalUrl ?? "");
   const [stripe, setStripe] = useState(order?.stripeUrl ?? "");
   const [discount, setDiscount] = useState(
@@ -112,7 +124,20 @@ export function PayableForm({
               phone: vendor.phone?.trim() || null,
               email: vendor.email?.trim() || null,
               billingAddress: vendor.billingAddress?.trim() || null,
+              paymentDetails: vendor.paymentDetails?.trim() || null,
             };
+            const advanceCents =
+              !order && advanceAmount.trim() ? toCents(advanceAmount) : 0;
+            if (
+              !order &&
+              advanceAmount.trim() &&
+              (!Number.isFinite(advanceCents) || advanceCents < 0)
+            ) {
+              throw new Error("Enter a valid non-negative advance payment.");
+            }
+            if (!order && advanceCents > common.feeCents) {
+              throw new Error("Advance payment cannot exceed the total fee.");
+            }
             const saved = order
               ? await updateWorkOrder(order.id, {
                   ...common,
@@ -122,7 +147,15 @@ export function PayableForm({
                   ...common,
                   ...(vendorId ? { vendorId } : { vendorSnapshot }),
                 });
-            onSave(saved);
+            const finalOrder =
+              !order && advanceCents > 0
+                ? await recordWorkOrderPayout({
+                    workOrderId: saved.id,
+                    amountCents: advanceCents,
+                    paidAt: advanceDate || new Date().toISOString().slice(0, 10),
+                  })
+                : saved;
+            onSave(finalOrder);
           } catch (error) {
             setError(
               error instanceof Error
@@ -214,8 +247,36 @@ export function PayableForm({
                     }
                   />
                 </label>
+                <label className="space-y-1 text-xs sm:col-span-2">
+                  <span>Payment / Bank details</span>
+                  <textarea
+                    className="ui-field w-full"
+                    rows={2}
+                    maxLength={2000}
+                    placeholder="Bank name, account number, branch, SWIFT/IBAN, or PayPal/Wise..."
+                    value={vendor.paymentDetails ?? ""}
+                    onChange={(event) =>
+                      editVendor({ paymentDetails: event.target.value })
+                    }
+                  />
+                </label>
               </fieldset>
             )}
+            {vendorId &&
+              (() => {
+                const selectedVendor = vendors.find((v) => v.id === vendorId);
+                if (!selectedVendor?.paymentDetails) return null;
+                return (
+                  <div className="rounded-lg border border-line-neutral-200 bg-surface-neutral-50 px-3 py-2 text-xs">
+                    <p className="font-semibold text-content-neutral-800">
+                      Linked vendor payment details
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line font-mono text-[11.5px] text-content-neutral-600">
+                      {selectedVendor.paymentDetails}
+                    </p>
+                  </div>
+                );
+              })()}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs">
                 <span>Currency</span>
@@ -375,6 +436,53 @@ export function PayableForm({
                   onChange={(event) => setFlatFee(event.target.value)}
                 />
               </label>
+            )}
+            {!order && (
+              <div className="rounded-lg border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">
+                    Advance payment given now (Optional)
+                  </span>
+                  {total !== null && total > 0 && (
+                    <button
+                      type="button"
+                      className="text-[11px] font-medium text-accent hover:underline"
+                      onClick={() =>
+                        setAdvanceAmount(
+                          (Math.round(total / 2) / 100).toFixed(2),
+                        )
+                      }
+                    >
+                      Fill 50% advance
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs">
+                    <span className="block">Advance amount ({currency})</span>
+                    <input
+                      className="ui-field w-full font-mono"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      value={advanceAmount}
+                      onChange={(event) =>
+                        setAdvanceAmount(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="block">Advance paid on</span>
+                    <input
+                      className="ui-field w-full"
+                      type="date"
+                      value={advanceDate}
+                      onChange={(event) => setAdvanceDate(event.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
             )}
             <p className="text-sm font-semibold">
               Total {total === null ? "—" : formatCents(total, currency)}

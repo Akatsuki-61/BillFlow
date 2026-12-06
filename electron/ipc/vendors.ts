@@ -1,3 +1,10 @@
+/**
+ * Vendors IPC Controller (`electron/ipc/vendors.ts`)
+ *
+ * Manages subcontractor profiles in SQLite (`vendors` table) for Outsourcing,
+ * including listing active vs. trashed contractors, soft-delete to Trash, and
+ * permanent purge with automatic `vendorSnapshot` preservation on linked work orders.
+ */
 import { ipcMain } from "../security";
 import crypto from "crypto";
 import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
@@ -42,6 +49,7 @@ export function listVendors(trash = false): VendorItem[] {
     email: v.email,
     phone: v.phone,
     billingAddress: v.billingAddress,
+    paymentDetails: v.paymentDetails,
     photoData: v.photoData,
     linkedClientId: v.linkedClientId,
     linkedClientName:
@@ -54,6 +62,10 @@ export function listVendors(trash = false): VendorItem[] {
   }));
 }
 
+/**
+ * Soft-deletes or restores contractor profiles by toggling `vendors.trashedAt`.
+ * Preserves all foreign keys to existing work orders while hiding trashed vendors.
+ */
 export function setVendorTrash(
   idsInput: string[],
   trash: boolean,
@@ -78,6 +90,12 @@ export function setVendorTrash(
   });
 }
 
+/**
+ * Permanently deletes trashed contractor profiles.
+ * Before deleting each vendor row, populates `workOrders.vendorSnapshot` (if absent)
+ * and sets `vendorId = null` so historical work orders keep contractor details
+ * and satisfy the `work_order_vendor` SQLite CHECK constraint.
+ */
 export function purgeTrashedVendors(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
@@ -111,6 +129,7 @@ export function purgeTrashedVendors(
               email: existing.email,
               phone: existing.phone,
               billingAddress: existing.billingAddress,
+              paymentDetails: existing.paymentDetails,
             },
           })
           .where(eq(workOrders.id, wo.id))
@@ -188,6 +207,7 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           phone: validated.phone || null,
           photoData: validated.photoData,
           billingAddress: validated.billingAddress,
+          paymentDetails: validated.paymentDetails || null,
           linkedClientId: validated.linkedClientId || null,
           linkedClientName: validated.linkedClientName || null,
           payoutDueDate: validated.payoutDueDate || null,
@@ -238,6 +258,8 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           updateData.photoData = validated.photoData;
         if (validated.billingAddress !== undefined)
           updateData.billingAddress = validated.billingAddress;
+        if (validated.paymentDetails !== undefined)
+          updateData.paymentDetails = validated.paymentDetails || null;
         if (validated.name !== undefined) updateData.name = validated.name;
         if (validated.service !== undefined)
           updateData.service = validated.service;

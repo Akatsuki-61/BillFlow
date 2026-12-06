@@ -35,10 +35,23 @@ export interface WhatsAppInvoicePayload {
  */
 export function normalizeWhatsAppPhone(phone?: string | null): string {
   if (!phone) return "";
-  const cleaned = phone.replace(/[^0-9]/g, "");
+  let cleaned = phone.replace(/[^0-9]/g, "");
+  if (!cleaned) return "";
+  // Strip international dialing prefix "00" (e.g. 0094771234567 -> 94771234567)
+  if (cleaned.startsWith("00") && cleaned.length > 8) {
+    cleaned = cleaned.slice(2);
+  }
+  // Handle Sri Lanka country code with extra trunk zero (e.g. +94 077 123 4567 -> 94771234567)
+  if (cleaned.startsWith("940") && cleaned.length === 12) {
+    return `94${cleaned.slice(3)}`;
+  }
   // If Sri Lanka local number starts with 0 (e.g. 0771234567), map to 94771234567
   if (cleaned.startsWith("0") && cleaned.length === 10) {
     return `94${cleaned.slice(1)}`;
+  }
+  // If 9-digit Sri Lanka mobile without leading 0 or country code (e.g. 771234567), map to 94771234567
+  if (/^7\d{8}$/.test(cleaned)) {
+    return `94${cleaned}`;
   }
   return cleaned;
 }

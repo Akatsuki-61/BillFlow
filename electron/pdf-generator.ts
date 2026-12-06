@@ -42,6 +42,7 @@ export interface WorkOrderPdfPayload {
   vendor: {
     name: string;
     billingAddress?: string | null;
+    paymentDetails?: string | null;
     service?: string;
     email?: string | null;
     phone?: string | null;
@@ -333,6 +334,11 @@ export async function generateInvoicePdfBuffer(
   return generateInvoicePdfBufferFallback(data);
 }
 
+/**
+ * Converts a WorkOrderPdfPayload into BillFlow's shared InvoicePdfPayload so
+ * vendor vouchers reuse all 5 Invoice Design Templates (with "VOUCHER" labels,
+ * vendor recipient info, business signature, and auto-synthesized line item).
+ */
 export function workOrderToInvoicePdfPayload(
   data: WorkOrderPdfPayload,
 ): InvoicePdfPayload {
@@ -363,6 +369,11 @@ export function workOrderToInvoicePdfPayload(
   }
   if (data.paypalUrl && data.stripeUrl) {
     noteLines.push(`Stripe: ${data.stripeUrl}`);
+  }
+  if (data.vendor.paymentDetails?.trim()) {
+    noteLines.push(
+      `Vendor Payment Details:\n${data.vendor.paymentDetails.trim()}`,
+    );
   }
   if (data.notes?.trim()) {
     noteLines.push(data.notes.trim());
@@ -406,16 +417,21 @@ export function workOrderToInvoicePdfPayload(
       website: data.business.website,
       address: data.business.address,
       taxId: data.business.taxId ?? null,
-      paymentDetails: data.business.paymentDetails ?? null,
+      paymentDetails:
+        data.vendor.paymentDetails?.trim() ||
+        data.business.paymentDetails ||
+        null,
       signatureData: data.business.signatureData ?? null,
     },
   };
 }
 
+/** Renders the HTML document for a vendor payable voucher using the active invoice template. */
 export function buildWorkOrderHtml(data: WorkOrderPdfPayload): string {
   return buildInvoiceHtml(workOrderToInvoicePdfPayload(data));
 }
 
+/** Prints a vendor voucher PDF via Electron's pooled Chromium window (or pdf-lib fallback in tests). */
 export async function generateWorkOrderPdfBuffer(
   data: WorkOrderPdfPayload,
 ): Promise<Buffer> {

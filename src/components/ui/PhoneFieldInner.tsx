@@ -48,7 +48,7 @@ export function PhoneFieldInner({
             const national =
               parsed?.nationalNumber ||
               value.replace(/\D/g, "").replace(/^0+/, "");
-            if (national) onChange(`+${code}${national}`);
+            onChange(national ? `+${code}${national}` : `+${code} `);
           }}
         >
           <option value="">Country code</option>

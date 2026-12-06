@@ -1,3 +1,11 @@
+/**
+ * Unified Trash IPC Controller (`electron/ipc/trash.ts`)
+ *
+ * Aggregates soft-deleted items across all 9 BillFlow domains (invoices, clients,
+ * catalog items, expenses, vendors, work orders, tasks, quotes, recurring rules)
+ * behind a single IPC interface (`trash:list`, `trash:move`, `trash:restore`,
+ * `trash:purge`, `trash:empty`) powering the `/trash` page.
+ */
 import { desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { ipcMain } from "../security";
@@ -66,6 +74,8 @@ const trashTargetSchema = z.object({
 });
 const trashTargetsSchema = z.array(trashTargetSchema).min(1).max(2000);
 
+// Dependents are purged before parent entities so multi-kind purge / Empty Trash
+// never violates SQLite foreign-key RESTRICT rules.
 const PURGE_ORDER: TrashItemKind[] = [
   "invoice",
   "workOrder",

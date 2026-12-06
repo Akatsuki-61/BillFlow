@@ -1,5 +1,11 @@
 "use client";
-
+/**
+ * AdvanceTrackingPrompt — Automatic Invoice-to-Tasks Conversion Prompt
+ *
+ * Appears after an advance payment is recorded on an invoice (Workflow A, Step 6),
+ * offering one-click conversion of every invoice line item into tracked Kanban
+ * deliverables on `/tasks`, or deferring the decision for later review.
+ */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useData } from "@/lib/data/DataProvider";

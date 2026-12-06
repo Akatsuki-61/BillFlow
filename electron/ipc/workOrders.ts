@@ -1,3 +1,11 @@
+/**
+ * Work Orders IPC Controller (`electron/ipc/workOrders.ts`)
+ *
+ * Manages subcontractor work orders & payable vouchers in SQLite (`work_orders`,
+ * `vendor_payouts`), keeping contractor balances, linked Kanban task outsource
+ * flags (`tasks.isOutsourced`), Trash soft-deletes/purges, and template-based
+ * PDF voucher exports synchronized transactionally.
+ */
 import { payableAmount } from "../../src/lib/payable-math";
 import { recordId } from "../workflow-validation";
 import { updateTask } from "./tasks";
@@ -41,16 +49,60 @@ function adjustVendorBalance(
   vendorId: string | null | undefined,
   deltaCents: number,
 ) {
-  if (!vendorId || !deltaCents) return;
+  if (!vendorId) return;
   const vendor = tx
     .select()
     .from(vendors)
     .where(eq(vendors.id, vendorId))
     .get();
   if (!vendor) return;
+
+  const activeOrders = tx
+    .select({ id: workOrders.id, feeCents: workOrders.feeCents })
+    .from(workOrders)
+    .where(and(eq(workOrders.vendorId, vendor.id), isNull(workOrders.trashedAt)))
+    .all();
+
+  let nextStatus = vendor.status;
+  if (activeOrders.length > 0) {
+    const orderIds = activeOrders.map((o) => o.id);
+    const activePayouts = tx
+      .select({
+        workOrderId: vendorPayouts.workOrderId,
+        amountCents: vendorPayouts.amountCents,
+      })
+      .from(vendorPayouts)
+      .where(
+        and(
+          inArray(vendorPayouts.workOrderId, orderIds),
+          isNull(vendorPayouts.voidedAt),
+        ),
+      )
+      .all();
+    const paidByOrder = new Map<string, number>();
+    for (const p of activePayouts) {
+      paidByOrder.set(
+        p.workOrderId,
+        (paidByOrder.get(p.workOrderId) ?? 0) + p.amountCents,
+      );
+    }
+    const totalUnpaid = activeOrders.reduce(
+      (sum, o) =>
+        sum + Math.max(0, o.feeCents - (paidByOrder.get(o.id) ?? 0)),
+      0,
+    );
+    nextStatus = totalUnpaid === 0 ? "PAID" : "PENDING";
+  }
+
+  const nextBalance = Math.max(0, vendor.balanceCents + deltaCents);
+  if (nextBalance === vendor.balanceCents && nextStatus === vendor.status) {
+    return;
+  }
+
   tx.update(vendors)
     .set({
-      balanceCents: Math.max(0, vendor.balanceCents + deltaCents),
+      balanceCents: nextBalance,
+      status: nextStatus,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(vendors.id, vendor.id))
@@ -177,6 +229,7 @@ export function listWorkOrders(
       vendorEmail: v?.email,
       vendorPhone: v?.phone,
       vendorBillingAddress: v?.billingAddress,
+      vendorPaymentDetails: v?.paymentDetails ?? null,
       vendorIconType: wo.vendorId
         ? vendorMap.get(wo.vendorId)?.iconType
         : undefined,
@@ -600,6 +653,11 @@ export function setWorkOrderPayoutStatus(
   }
 }
 
+/**
+ * Re-synchronizes a linked Kanban task's outsource flags (`isOutsourced`,
+ * `outsourcedVendor`, `outsourceBudgetCents`) using only active (non-trashed)
+ * work orders for that task.
+ */
 function syncTaskOutsourceStateInTx(
   tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
   taskId: string | null | undefined,
@@ -641,6 +699,11 @@ function syncTaskOutsourceStateInTx(
   }
 }
 
+/**
+ * Moves work orders to Trash or restores them from Trash.
+ * Subtracts/restores the unpaid portion of `feeCents` on the vendor's balance
+ * and re-syncs the linked Kanban task's outsource status transactionally.
+ */
 export function setWorkOrderTrash(
   idsInput: string[],
   trash: boolean,
@@ -683,6 +746,11 @@ export function setWorkOrderTrash(
   });
 }
 
+/**
+ * Permanently deletes trashed work orders along with their `vendor_payouts`
+ * and payout receipt `attachments`, then reclaims unreferenced receipt files
+ * from disk and re-syncs linked task outsource state.
+ */
 export function purgeTrashedWorkOrders(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
@@ -810,6 +878,7 @@ export async function exportWorkOrderPdf(
       email: wo.vendorEmail,
       phone: wo.vendorPhone,
       billingAddress: wo.vendorBillingAddress,
+      paymentDetails: wo.vendorPaymentDetails,
     },
     task: {
       title: task?.title || wo.taskTitle,

@@ -1,4 +1,14 @@
 "use client";
+/**
+ * TasksView — 4-Stage Kanban Execution Board, List & Calendar Workspace
+ *
+ * Linked BillFlow workflows:
+ * - Invoices (`/invoices`): Supports batch invoicing completed Done tasks (`?importTaskIds=...`),
+ *   live preview of linked client invoices, and synchronized hover highlights across cards sharing an invoice.
+ * - Outsourcing (`/outsourcing`): Delegates any task to a subcontractor via `?taskId=...` work order creation.
+ * - Submit Work (`SubmitWorkModal`): Prompts for Google Drive / repository handoff when moving cards to Done.
+ * - Unified Trash (`/trash`): Soft-deletes tasks (`deletedAt`) with a 6-second Undo toast and full Trash restore.
+ */
 import { localDateKey } from "@/lib/visual-metrics";
 import { workspaceDraft } from "@/lib/workspace-drafts";
 
@@ -696,6 +706,10 @@ export default function TasksView({
     );
   };
 
+  /**
+   * Navigates to `/invoices` with the selected completed task IDs so they can be
+   * imported as line items into a new client invoice (Workflow B: Task-First Invoicing).
+   */
   const handleSubmitBatchInvoice = () => {
     if (selectedBatchTaskIds.length === 0) {
       showToast("Select at least one completed task to invoice");
@@ -709,6 +723,10 @@ export default function TasksView({
     router.push(`/invoices?${params.toString()}`);
   };
 
+  /**
+   * Opens the live `InvoiceDocumentSheet` preview for the invoice linked to this task,
+   * or redirects to Trash if the linked invoice has been trashed.
+   */
   const handleOpenLinkedInvoicePreview = (
     task: TaskItem,
     e?: React.MouseEvent,
@@ -846,6 +864,10 @@ export default function TasksView({
     setSelectedForDeletion((ids) =>
       ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
     );
+  /**
+   * Soft-deletes all selected tasks into Trash (sets `deletedAt` + deletion token)
+   * and shows a 6-second Undo action toast to restore them immediately.
+   */
   const deleteSelectedTasks = async () => {
     if (!selectedForDeletion.length || saving) return;
     setSaving(true);
@@ -963,6 +985,10 @@ export default function TasksView({
     (task) => task.id === selectedTaskForDetail?.id,
   );
 
+  /**
+   * Soft-deletes a single task into Trash and shows a 6-second Undo toast.
+   * Restorable either via the Undo button or from Profile Menu → Trash (`/trash`).
+   */
   const handleDeleteTask = async (taskId: string) => {
     if (saving) return;
     const target = tasks.find((t) => t.id === taskId);

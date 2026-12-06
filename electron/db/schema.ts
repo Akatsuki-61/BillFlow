@@ -216,6 +216,7 @@ export const vendors = sqliteTable(
     payoutDueDate: text("payout_due_date"),
     notes: text("notes"),
     billingAddress: text("billing_address"),
+    paymentDetails: text("payment_details"),
     photoData: text("photo_data"),
     createdAt: text("created_at")
       .notNull()
