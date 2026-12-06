@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Search, Trash2, X } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button, EmptyState, PageHeader } from "@/components/ui/Workspace";
+import { useProfiles } from "@/context/ProfileContext";
 import { useToast } from "@/context/ToastContext";
 import { useData } from "@/lib/data/DataProvider";
 import { formatCents, formatDateDisplay } from "@/lib/format";
@@ -74,9 +75,25 @@ function itemKey(item: Pick<UnifiedTrashItem, "kind" | "id">): string {
 }
 
 export default function TrashView() {
+  const { activeProfile } = useProfiles();
+  const activeProfileId = activeProfile?.id ?? null;
+  return (
+    <TrashViewContent
+      key={activeProfileId ?? "default"}
+      activeProfileId={activeProfileId}
+    />
+  );
+}
+
+function TrashViewContent({
+  activeProfileId,
+}: {
+  activeProfileId: string | null;
+}) {
   const { isElectron, refresh } = useData();
   const { showToast } = useToast();
 
+  const requestRef = useRef(0);
   const [trashData, setTrashData] = useState<UnifiedTrashList | null>(null);
   const [error, setError] = useState("");
   const loading = isElectron && trashData === null && !error;
@@ -89,40 +106,84 @@ export default function TrashView() {
   >(null);
   const [confirmEmptyAll, setConfirmEmptyAll] = useState(false);
 
-  const loadTrash = useCallback(async () => {
+  const resetTrashViewState = useCallback(() => {
+    setTrashData(null);
+    setSelectedKeys([]);
+    setConfirmPurgeTargets(null);
+    setConfirmEmptyAll(false);
+    setError("");
+  }, []);
+
+  const fetchTrash = useCallback(async () => {
     if (!isElectron || !window.billflow?.trash) {
       return;
     }
-    setError("");
+    const reqId = ++requestRef.current;
     try {
       const data = await window.billflow.trash.list();
+      if (reqId !== requestRef.current) return;
+      setError("");
       setTrashData(data);
+      const validKeys = new Set(data.items.map(itemKey));
+      setSelectedKeys((prev) => {
+        const next = prev.filter((key) => validKeys.has(key));
+        return next.length === prev.length ? prev : next;
+      });
     } catch (err) {
+      if (reqId !== requestRef.current) return;
       setError(
         err instanceof Error ? err.message : "Could not load Trash items.",
       );
     }
   }, [isElectron]);
 
+  const loadTrash = fetchTrash;
+
   useEffect(() => {
     if (!isElectron || !window.billflow?.trash) return;
-    let active = true;
+    const reqId = ++requestRef.current;
     window.billflow.trash
       .list()
       .then((data) => {
-        if (active) setTrashData(data);
+        if (reqId !== requestRef.current) return;
+        setError("");
+        setTrashData(data);
       })
       .catch((err: unknown) => {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Could not load Trash items.",
-          );
-        }
+        if (reqId !== requestRef.current) return;
+        setError(
+          err instanceof Error ? err.message : "Could not load Trash items.",
+        );
       });
-    return () => {
-      active = false;
+
+    const handleLocked = () => {
+      requestRef.current += 1;
+      resetTrashViewState();
     };
-  }, [isElectron]);
+    const handleProfileSwitched = () => {
+      resetTrashViewState();
+      void fetchTrash();
+    };
+
+    window.addEventListener("billflow:workspace-locked", handleLocked);
+    window.addEventListener("billflow:profile-switched", handleProfileSwitched);
+    const unsubscribe = window.billflow.onDataChanged?.((change) => {
+      if (change && activeProfileId && change.profileId !== activeProfileId) {
+        return;
+      }
+      void fetchTrash();
+    });
+
+    return () => {
+      requestRef.current += 1;
+      unsubscribe?.();
+      window.removeEventListener("billflow:workspace-locked", handleLocked);
+      window.removeEventListener(
+        "billflow:profile-switched",
+        handleProfileSwitched,
+      );
+    };
+  }, [isElectron, activeProfileId, fetchTrash, resetTrashViewState]);
 
   const tabCounts = useMemo(() => {
     const counts = trashData?.counts;

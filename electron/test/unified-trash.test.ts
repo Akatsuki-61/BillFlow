@@ -406,5 +406,119 @@ describe("Unified Trash across all BillFlow sections", () => {
     });
     expect(runResult.generated).toHaveLength(0);
     expect(listInvoicesWithClient()).toHaveLength(0);
+
+    // Restoring the recurring rule re-enables scheduled invoice generation
+    restoreItemsFromTrash("recurring", [rule.id]);
+    const restoredRun = await runDueRecurringRules(today, {
+      autoExport: false,
+      notify: false,
+    });
+    expect(restoredRun.generated).toHaveLength(1);
+    expect(listInvoicesWithClient()).toHaveLength(1);
+  });
+
+  it("faithfully restores financial totals, vendor balances, and task outsource state after moving items to Trash and back", () => {
+    const clientId = createClientRecord("Restore Corp", "restore@example.com");
+    const invoice = createInvoice({
+      clientId,
+      code: "INV-RESTORE-001",
+      title: "Platform Migration",
+      items: [{ description: "Migration", quantity: 1, unitPriceCents: 100000 }],
+      amountCents: 100000,
+      advanceCents: 40000,
+      currency: "LKR",
+      issueDate: "2026-12-01",
+      dueDate: "2026-12-20",
+      status: "UNPAID",
+    });
+    recordPayment({
+      requestId: crypto.randomUUID(),
+      invoiceId: invoice.id,
+      amountCents: 40000,
+      currency: "LKR",
+      receivedAt: "2026-12-01T10:00:00.000Z",
+      reference: "DEP-RESTORE-1",
+    });
+    const tracking = decideTracking(invoice.id, "yes");
+    const taskId = tracking.taskIds[0];
+
+    const expense = createExpense({
+      merchant: "Vercel Pro",
+      description: "Hosting",
+      category: "HOSTING",
+      amountCents: 15000,
+      currency: "LKR",
+      incurredAt: "2026-12-01",
+      deductible: true,
+    });
+    const vendorId = createVendorRecord("Subcontractor Ltd");
+    const workOrder = createWorkOrder({
+      vendorId,
+      taskId,
+      invoiceId: invoice.id,
+      scope: "Database Migration",
+      feeCents: 30000,
+      currency: "LKR",
+      dueDate: "2026-12-10",
+    });
+
+    const getVendorBalance = () =>
+      getDb()
+        .select({ balanceCents: vendors.balanceCents })
+        .from(vendors)
+        .where(eq(vendors.id, vendorId))
+        .get()?.balanceCents;
+
+    const baselineAnalytics = getAnalyticsSummary("all", "LKR");
+    expect(baselineAnalytics.totalRevenueCents).toBe(100000);
+    expect(baselineAnalytics.paidCents).toBe(40000);
+    expect(baselineAnalytics.generalExpensesCents).toBe(15000);
+    expect(baselineAnalytics.committedCostCents).toBe(30000);
+    expect(getVendorBalance()).toBe(30000);
+    expect(listTasks()[0]).toMatchObject({
+      isOutsourced: true,
+      outsourcedVendor: "Subcontractor Ltd",
+      outsourceBudgetCents: 30000,
+    });
+
+    // Move invoice, expense, and work order to Trash
+    moveItemsToTrash("invoice", [invoice.id]);
+    moveItemsToTrash("expense", [expense.id]);
+    moveItemsToTrash("workOrder", [workOrder.id]);
+
+    const trashedAnalytics = getAnalyticsSummary("all", "LKR");
+    expect(trashedAnalytics.totalRevenueCents).toBe(0);
+    expect(trashedAnalytics.paidCents).toBe(0);
+    expect(trashedAnalytics.generalExpensesCents).toBe(0);
+    expect(trashedAnalytics.committedCostCents).toBe(0);
+    expect(getVendorBalance()).toBe(0);
+    expect(listTasks()[0]).toMatchObject({
+      isOutsourced: false,
+      outsourcedVendor: undefined,
+      outsourceBudgetCents: null,
+    });
+
+    // Restore all three and confirm exact state recovery
+    restoreItemsFromTrash("invoice", [invoice.id]);
+    restoreItemsFromTrash("expense", [expense.id]);
+    restoreItemsFromTrash("workOrder", [workOrder.id]);
+
+    const restoredAnalytics = getAnalyticsSummary("all", "LKR");
+    expect(restoredAnalytics.totalRevenueCents).toBe(100000);
+    expect(restoredAnalytics.paidCents).toBe(40000);
+    expect(restoredAnalytics.generalExpensesCents).toBe(15000);
+    expect(restoredAnalytics.committedCostCents).toBe(30000);
+    expect(listInvoicesWithClient()[0]).toMatchObject({
+      id: invoice.id,
+      status: "ADVANCE_PAID",
+      paidCents: 40000,
+    });
+    expect(getVendorBalance()).toBe(30000);
+    expect(listTasks()[0]).toMatchObject({
+      isOutsourced: true,
+      outsourcedVendor: "Subcontractor Ltd",
+      outsourceBudgetCents: 30000,
+    });
+    assertWorkspaceIntegrity(getSqlite());
   });
 });
