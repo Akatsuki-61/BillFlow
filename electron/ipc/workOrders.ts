@@ -770,7 +770,10 @@ export function removeWorkOrder(
 /**
  * Generates and saves a formal PDF voucher for a work order.
  */
-export async function exportWorkOrderPdf(id: string): Promise<string> {
+export async function exportWorkOrderPdf(
+  id: string,
+  templateOverride?: string,
+): Promise<string> {
   const workspace = captureWorkspace();
   const wo = getWorkOrder(id);
   if (!wo) throw new AppError("NOT_FOUND", "Work order not found");
@@ -783,6 +786,8 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
 
   const pdfBuffer = await generateWorkOrderPdfBuffer({
     voucherNumber: wo.id.slice(-8).toUpperCase(),
+    template:
+      templateOverride || profile.defaultInvoiceTemplate || "geometric-teal",
     scope: wo.scope,
     items: wo.items,
     discountCents: wo.discountCents,
@@ -821,6 +826,9 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
       phone: profile.phone,
       website: profile.website,
       address: profile.address,
+      taxId: profile.taxId,
+      paymentDetails: profile.paymentDetails,
+      signatureData: profile.signatureData,
     },
   });
 
@@ -946,14 +954,27 @@ export function registerWorkOrderHandlers(broadcastDataChanged: () => void) {
     }
   });
 
-  ipcMain.handle("workOrders:exportPdf", async (_event, id: string) => {
-    try {
-      const filePath = await exportWorkOrderPdf(recordId.parse(id));
-      return { success: true, filePath };
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle(
+    "workOrders:exportPdf",
+    async (_event, id: string, template?: string) => {
+      try {
+        const parsedTemplate = z
+          .string()
+          .trim()
+          .min(1)
+          .max(40)
+          .optional()
+          .parse(template);
+        const filePath = await exportWorkOrderPdf(
+          recordId.parse(id),
+          parsedTemplate,
+        );
+        return { success: true, filePath };
+      } catch (err) {
+        throw formatError(err);
+      }
+    },
+  );
 
   ipcMain.handle(
     "workOrders:openPdf",

@@ -317,7 +317,10 @@ export interface BillFlowAPI extends WorkflowAPI {
       status: "PENDING" | "PAID",
     ) => Promise<WorkOrderItem>;
     remove: (id: string) => Promise<{ success: boolean }>;
-    exportPdf: (id: string) => Promise<{ success: boolean; filePath: string }>;
+    exportPdf: (
+      id: string,
+      template?: string,
+    ) => Promise<{ success: boolean; filePath: string }>;
     openPdf: (
       workOrderId: string,
       reveal?: boolean,

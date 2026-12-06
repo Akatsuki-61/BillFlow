@@ -186,6 +186,7 @@ interface DataContextType {
   deleteWorkOrder: (id: string) => Promise<void>;
   exportWorkOrderPdf: (
     id: string,
+    template?: string,
   ) => Promise<{ success: boolean; filePath: string }>;
   openWorkOrderPdf: (filePath: string, reveal?: boolean) => Promise<void>;
   getAnalyticsSummary: (
@@ -892,8 +893,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const exportWorkOrderPdf = async (
     id: string,
+    template?: string,
   ): Promise<{ success: boolean; filePath: string }> =>
-    requireDesktop().workOrders.exportPdf(id);
+    requireDesktop().workOrders.exportPdf(id, template);
 
   const openWorkOrderPdf = async (
     filePath: string,

@@ -9,7 +9,6 @@ import {
   buildInvoiceHtmlNoirCrimson,
   InvoicePdfPayload,
   InvoicePdfItem,
-  formatMoney,
 } from "./pdf-templates";
 
 export type { InvoicePdfPayload, InvoicePdfItem };
@@ -23,6 +22,7 @@ export {
 
 export interface WorkOrderPdfPayload {
   voucherNumber: string;
+  template?: string;
   scope: string;
   feeCents: number;
   items?: InvoicePdfItem[] | null;
@@ -61,6 +61,9 @@ export interface WorkOrderPdfPayload {
     phone?: string | null;
     website?: string | null;
     address?: string | null;
+    taxId?: string | null;
+    paymentDetails?: string | null;
+    signatureData?: string | null;
   };
 }
 
@@ -330,59 +333,95 @@ export async function generateInvoicePdfBuffer(
   return generateInvoicePdfBufferFallback(data);
 }
 
-function payableVoucherHtml(data: WorkOrderPdfPayload) {
-  const money = (amount: number) =>
-    escapeHtml(formatMoney(amount, data.currency));
-  const paid = data.paidCents ?? 0;
-  const rows = (data.items ?? []).map(
-    (item) => `
-    <tr><td>${escapeHtml(item.description)}</td><td>${item.quantity}</td>
-    <td>${money(item.unitPriceCents)}</td><td>${money(item.quantity * item.unitPriceCents)}</td></tr>`,
-  );
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Vendor Payable</title>
-  <style>
-    body{font:10pt system-ui,sans-serif;color:#172d3e;margin:0}
-    header{border-top:5px solid #14786b;border-bottom:1px solid #bdcfcc;padding:16px 0;margin-bottom:22px}
-    h1{font-size:24pt;margin:4px 0}h2{font-size:13pt;margin:22px 0 8px;break-after:avoid}
-    p{margin:4px 0;overflow-wrap:anywhere}
-    table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-    tr{break-inside:avoid}thead{display:table-header-group}
-    td,th{border-bottom:1px solid #d8e2e3;padding:7px 9px;text-align:right;white-space:nowrap}
-    td:first-child,th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
-    th{background:#eaf3f1;color:#174b44}
-    .address{white-space:pre-line}.totals{text-align:right;margin-top:15px;break-inside:avoid}
-  </style></head><body>
-  <header><p>${escapeHtml(data.business.businessName || "BillFlow")}</p>
-    <h1>Vendor payable</h1><p>VND-INV-${escapeHtml(data.voucherNumber)}</p>
-  </header>
-  <h2>${escapeHtml(data.vendor.name)}</h2>
-  ${data.vendor.billingAddress ? `<p class="address">${escapeHtml(data.vendor.billingAddress)}</p>` : ""}
-  ${data.vendor.email ? `<p>${escapeHtml(data.vendor.email)}</p>` : ""}
-  ${data.parentInvoice?.code ? `<p>Client invoice ${escapeHtml(data.parentInvoice.code)}</p>` : ""}
-  ${data.payoutDueDate ? `<p>Scheduled payout ${escapeHtml(data.payoutDueDate)}</p>` : ""}
-  <h2>${escapeHtml(data.scope)}</h2>
-  ${
-    rows.length
-      ? `<table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Total</th></tr></thead>
-    <tbody>${rows.join("")}</tbody></table>`
-      : ""
+export function workOrderToInvoicePdfPayload(
+  data: WorkOrderPdfPayload,
+): InvoicePdfPayload {
+  const paidCents = data.paidCents ?? 0;
+  const discountCents = data.discountCents ?? 0;
+  const items: InvoicePdfItem[] =
+    data.items && data.items.length > 0
+      ? data.items
+      : [
+          {
+            description: data.scope?.trim() || "Contractor Deliverable",
+            quantity: 1,
+            unitPriceCents: data.feeCents + discountCents,
+          },
+        ];
+
+  const noteLines: string[] = [];
+  if (data.parentInvoice?.code) {
+    noteLines.push(
+      `Client Invoice: ${data.parentInvoice.code}${data.parentInvoice.clientName ? ` (${data.parentInvoice.clientName})` : ""}`,
+    );
   }
-  <div class="totals">
-    ${data.discountCents ? `<p>Discount ${money(data.discountCents)}</p>` : ""}
-    <p>Agreed fee ${money(data.feeCents)}</p>
-    <p>Paid ${money(paid)}</p>
-    <p><strong>Outstanding ${money(Math.max(0, data.feeCents - paid))}</strong></p>
-  </div>
-  ${data.paypalUrl ? `<p><a href="${escapeHtml(data.paypalUrl)}">PayPal</a></p>` : ""}
-  ${data.stripeUrl ? `<p><a href="${escapeHtml(data.stripeUrl)}">Stripe</a></p>` : ""}
-  </body></html>`;
+  if (data.task?.title && data.task.title !== data.scope) {
+    noteLines.push(`Task: ${data.task.title}`);
+  }
+  if (data.deliveryUrl) {
+    noteLines.push(`Delivery: ${data.deliveryUrl}`);
+  }
+  if (data.paypalUrl && data.stripeUrl) {
+    noteLines.push(`Stripe: ${data.stripeUrl}`);
+  }
+  if (data.notes?.trim()) {
+    noteLines.push(data.notes.trim());
+  }
+
+  const issueDate = (
+    data.paidAt ||
+    data.completedAt ||
+    new Date().toISOString()
+  ).slice(0, 10);
+
+  return {
+    documentKind: "voucher",
+    documentTitle: "VOUCHER",
+    code: `VND-INV-${data.voucherNumber}`,
+    issueDate,
+    dueDate: data.payoutDueDate || data.dueDate || null,
+    currency: data.currency,
+    status: data.payoutStatus === "PAID" ? "PAID" : "UNPAID",
+    template: data.template || "geometric-teal",
+    items,
+    discountCents,
+    taxCents: 0,
+    advanceCents: 0,
+    amountCents: data.feeCents,
+    paidCents,
+    paymentUrl: data.paypalUrl || data.stripeUrl || null,
+    publicTerms: noteLines.length > 0 ? noteLines.join("\n") : null,
+    client: {
+      name: data.vendor.name,
+      billingAddress: data.vendor.billingAddress ?? null,
+      email: data.vendor.email ?? undefined,
+      contactPerson: data.vendor.service || undefined,
+      phone: data.vendor.phone ?? undefined,
+    },
+    business: {
+      businessName: data.business.businessName,
+      professionalTitle: data.business.professionalTitle,
+      email: data.business.email,
+      phone: data.business.phone,
+      website: data.business.website,
+      address: data.business.address,
+      taxId: data.business.taxId ?? null,
+      paymentDetails: data.business.paymentDetails ?? null,
+      signatureData: data.business.signatureData ?? null,
+    },
+  };
+}
+
+export function buildWorkOrderHtml(data: WorkOrderPdfPayload): string {
+  return buildInvoiceHtml(workOrderToInvoicePdfPayload(data));
 }
 
 export async function generateWorkOrderPdfBuffer(
   data: WorkOrderPdfPayload,
 ): Promise<Buffer> {
-  if (electron?.BrowserWindow)
-    return printLocalPdf(payableVoucherHtml(data), 0.55);
+  if (electron?.BrowserWindow) {
+    return printLocalPdf(buildWorkOrderHtml(data));
+  }
   const { generateWorkOrderPdfFallback } = await import("./pdf-fallback");
   return generateWorkOrderPdfFallback(data);
 }

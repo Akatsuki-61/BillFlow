@@ -59,7 +59,7 @@ interface InvoiceDocumentSheetProps {
   onRecordPayment?: () => void;
   initialTemplate?: InvoiceTemplateId;
   onSelectTemplate?: (templateId: InvoiceTemplateId) => void;
-  documentKind?: "invoice" | "quote";
+  documentKind?: "invoice" | "quote" | "voucher";
   onSavePdfAs?: (
     templateId: InvoiceTemplateId,
   ) => Promise<
@@ -193,7 +193,10 @@ export default function InvoiceDocumentSheet({
   const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
 
   const delivery = resolveDeliveryUrl(invoice, { clients });
-  const publicTerms = documentKind === "quote" ? invoice.notes : settings?.defaultNotes;
+  const publicTerms =
+    documentKind === "quote" || documentKind === "voucher"
+      ? invoice.notes
+      : settings?.defaultNotes;
   const client = clients.find((c) => c.id === invoice.clientId);
 
   // Close dropdowns when clicking outside
@@ -255,7 +258,7 @@ export default function InvoiceDocumentSheet({
         }
         return;
       }
-      if (documentKind === "quote") return;
+      if (documentKind === "quote" || documentKind === "voucher") return;
       const draft: NewInvoiceInput | undefined =
         invoice.id === "draft-preview"
           ? {
@@ -480,7 +483,11 @@ export default function InvoiceDocumentSheet({
       <div className="app-dialog-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3>
-            {documentKind === "quote" ? "Proposal Preview" : "Invoice Preview"}
+            {documentKind === "quote"
+              ? "Proposal Preview"
+              : documentKind === "voucher"
+                ? "Voucher Preview"
+                : "Invoice Preview"}
           </h3>
           <p className="flex items-center gap-2 mt-1 text-xs">
             <span className="font-bold text-accent">{invoice.code}</span>
@@ -730,7 +737,7 @@ export default function InvoiceDocumentSheet({
         </Button>
 
         {/* Share Button & Dropdown */}
-        {documentKind !== "quote" && (
+        {documentKind === "invoice" && (
           <div className="relative" ref={shareDropdownRef}>
           <Button
             variant="secondary"
@@ -821,7 +828,7 @@ export default function InvoiceDocumentSheet({
           </div>
         )}
 
-        {documentKind !== "quote" &&
+        {documentKind === "invoice" &&
           onRecordPayment &&
           invoice.status !== "PAID" && (
           <Button variant="secondary" type="button" onClick={onRecordPayment}>

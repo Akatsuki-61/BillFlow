@@ -5,7 +5,7 @@ export interface InvoicePdfItem {
 }
 
 export interface InvoicePdfPayload {
-  documentKind?: "invoice" | "quote";
+  documentKind?: "invoice" | "quote" | "voucher";
   documentTitle?: string;
   code: string;
   issueDate: string;

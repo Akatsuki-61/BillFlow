@@ -53,20 +53,52 @@ export function formatMoney(cents: number, currency: string = "USD"): string {
 }
 
 export function getDocumentLabels(data: {
-  documentKind?: "invoice" | "quote";
+  documentKind?: "invoice" | "quote" | "voucher";
   documentTitle?: string;
 }) {
   const isQuote = data.documentKind === "quote";
+  const isVoucher = data.documentKind === "voucher";
   return {
     isQuote,
-    title: data.documentTitle || (isQuote ? "PROPOSAL" : "INVOICE"),
-    codeLabel: isQuote ? "Quote No.:" : "Invoice No.:",
-    dueDateLabel: isQuote ? "Valid Until:" : "Due Date:",
-    recipientHeading: isQuote ? "Prepared for:" : "Invoice to:",
-    recipientHeadingUpper: isQuote ? "PREPARED FOR:" : "INVOICE TO:",
-    recipientToPrefix: isQuote ? "Prepared for:" : "To:",
-    totalLabel: isQuote ? "Estimated Total:" : "Total:",
-    grandTotalBannerLabel: isQuote ? "ESTIMATED TOTAL" : "GRAND TOTAL",
+    isVoucher,
+    title:
+      data.documentTitle ||
+      (isQuote ? "PROPOSAL" : isVoucher ? "VOUCHER" : "INVOICE"),
+    codeLabel: isQuote
+      ? "Quote No.:"
+      : isVoucher
+        ? "Voucher No.:"
+        : "Invoice No.:",
+    dueDateLabel: isQuote
+      ? "Valid Until:"
+      : isVoucher
+        ? "Payout Due:"
+        : "Due Date:",
+    recipientHeading: isQuote
+      ? "Prepared for:"
+      : isVoucher
+        ? "Payable to:"
+        : "Invoice to:",
+    recipientHeadingUpper: isQuote
+      ? "PREPARED FOR:"
+      : isVoucher
+        ? "PAYABLE TO:"
+        : "INVOICE TO:",
+    recipientToPrefix: isQuote
+      ? "Prepared for:"
+      : isVoucher
+        ? "Payable to:"
+        : "To:",
+    totalLabel: isQuote
+      ? "Estimated Total:"
+      : isVoucher
+        ? "Agreed Fee:"
+        : "Total:",
+    grandTotalBannerLabel: isQuote
+      ? "ESTIMATED TOTAL"
+      : isVoucher
+        ? "TOTAL PAYABLE"
+        : "GRAND TOTAL",
   };
 }
 

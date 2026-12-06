@@ -438,8 +438,9 @@ if (process.isMainFrame && trustedDocument)
         invoke("workOrders:remove", id),
       exportPdf: (
         id: string,
+        template?: string,
       ): Promise<{ success: boolean; filePath: string }> =>
-        invoke("workOrders:exportPdf", id),
+        invoke("workOrders:exportPdf", id, template),
       openPdf: (
         workOrderId: string,
         reveal?: boolean,

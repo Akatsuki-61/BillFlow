@@ -7,6 +7,7 @@ import {
   ReportedMoney,
 } from "@/context/ReportingContext";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { PayableForm } from "./PayableForm";
 import { PhoneField } from "@/components/ui/PhoneField";
@@ -27,6 +28,7 @@ import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
 import { recentMonths } from "@/lib/visual-metrics";
 
 import React, { useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -45,6 +47,7 @@ import {
   MessageCircle,
   Copy,
   Trash2,
+  Eye,
 } from "@/components/icons";
 import { formatWorkOrderPaymentSummary } from "@/lib/payment-summary";
 
@@ -72,12 +75,101 @@ import {
   openExternalLink,
 } from "@/lib/deliveryUrl";
 import type { VendorItem, WorkOrderItem } from "@/types/outsourcing";
-import type { Currency } from "@/types/billing";
+import type {
+  Currency,
+  InvoiceTemplateId,
+  InvoiceWithClient,
+} from "@/types/billing";
 import {
   buildContractorWhatsAppMessage,
   createWhatsAppPayloadFromWorkOrder,
 } from "@/lib/whatsapp";
 import "./outsourcing.css";
+
+const InvoiceDocumentSheet = dynamic(
+  () => import("@/components/invoices/InvoiceDocumentSheet"),
+  { ssr: false },
+);
+
+function toPreviewInvoiceFromWorkOrder(wo: WorkOrderItem): InvoiceWithClient {
+  const discountCents = wo.discountCents ?? 0;
+  const items =
+    wo.items && wo.items.length > 0
+      ? wo.items.map((item, idx) => ({
+          id: `${wo.id}-item-${idx}`,
+          invoiceId: wo.id,
+          catalogId: null,
+          description: item.description,
+          quantity: item.quantity,
+          unitPriceCents: item.unitPriceCents,
+          position: idx,
+        }))
+      : [
+          {
+            id: `${wo.id}-item-0`,
+            invoiceId: wo.id,
+            catalogId: null,
+            description: wo.scope?.trim() || "Contractor Deliverable",
+            quantity: 1,
+            unitPriceCents: wo.feeCents + discountCents,
+            position: 0,
+          },
+        ];
+
+  const noteLines: string[] = [];
+  if (wo.invoiceCode) {
+    noteLines.push(
+      `Client Invoice: ${wo.invoiceCode}${wo.clientName ? ` (${wo.clientName})` : ""}`,
+    );
+  }
+  if (wo.taskTitle && wo.taskTitle !== wo.scope) {
+    noteLines.push(`Task: ${wo.taskTitle}`);
+  }
+  if (wo.deliveryUrl) {
+    noteLines.push(`Delivery: ${wo.deliveryUrl}`);
+  }
+  if (wo.paypalUrl && wo.stripeUrl) {
+    noteLines.push(`Stripe: ${wo.stripeUrl}`);
+  }
+  if (wo.notes?.trim()) {
+    noteLines.push(wo.notes.trim());
+  }
+
+  const issueDate = (
+    wo.paidAt ||
+    wo.completedAt ||
+    wo.createdAt ||
+    new Date().toISOString()
+  ).slice(0, 10);
+
+  return {
+    id: wo.id,
+    code: `VND-INV-${wo.id.slice(-8).toUpperCase()}`,
+    clientId: null,
+    clientName: wo.vendorName || "Contractor",
+    clientEmail: wo.vendorEmail ?? undefined,
+    clientPhone: wo.vendorPhone ?? undefined,
+    clientBillingAddress: wo.vendorBillingAddress ?? null,
+    clientContactPerson: wo.vendorService ?? undefined,
+    title: wo.scope,
+    amountCents: wo.feeCents,
+    paidCents: wo.payoutAmountCents ?? 0,
+    discountCents,
+    taxCents: 0,
+    advanceCents: 0,
+    currency: wo.currency,
+    issueDate,
+    dueDate: wo.payoutDueDate || wo.dueDate || null,
+    status: wo.payoutStatus === "PAID" ? "PAID" : "UNPAID",
+    deliveryUrl: wo.deliveryUrl ?? null,
+    paymentUrl: wo.paypalUrl || wo.stripeUrl || null,
+    notes: noteLines.length > 0 ? noteLines.join("\n") : null,
+    createdAt: wo.createdAt || new Date().toISOString(),
+    updatedAt: wo.createdAt || new Date().toISOString(),
+    items,
+    payments: [],
+  };
+}
 
 export type { VendorItem, WorkOrderItem };
 
@@ -113,6 +205,8 @@ export default function OutsourcingView() {
   // Modal dialog states
   const [selectedWorkOrder, setSelectedWorkOrder] =
     useState<WorkOrderItem | null>(null);
+  const [previewWorkOrder, setPreviewWorkOrder] =
+    useState<WorkOrderItem | null>(null);
   const [selectedVendor, setSelectedVendor] = useState<VendorItem | null>(null);
   const [payableForm, setPayableForm] = useState<"new" | WorkOrderItem | null>(
     null,
@@ -127,6 +221,28 @@ export default function OutsourcingView() {
     null,
   );
   const [movingToTrash, setMovingToTrash] = useState(false);
+  const [headerTooltip, setHeaderTooltip] = useState<{
+    kind: "payable" | "workorder";
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const openHeaderTooltip = (
+    kind: "payable" | "workorder",
+    el: HTMLElement,
+  ) => {
+    const rect = el.getBoundingClientRect();
+    const tooltipHalfWidth = 144;
+    const center = rect.left + rect.width / 2;
+    setHeaderTooltip({
+      kind,
+      top: rect.bottom + 10,
+      left: Math.max(
+        tooltipHalfWidth + 12,
+        Math.min(center, window.innerWidth - tooltipHalfWidth - 12),
+      ),
+    });
+  };
 
   // Review Contractor Deliverable Dialog states
   const [reviewingWorkOrder, setReviewingWorkOrder] =
@@ -604,19 +720,25 @@ export default function OutsourcingView() {
   };
 
   // Export PDF Voucher
-  const handleExportWorkOrderPdf = async (workOrderId: string) => {
+  const handleExportWorkOrderPdf = async (
+    workOrderId: string,
+    templateId?: InvoiceTemplateId,
+  ): Promise<{ success: boolean; filePath?: string } | undefined> => {
     try {
       setIsExportingPdf(true);
-      const res = await exportWorkOrderPdf(workOrderId);
+      const res = await exportWorkOrderPdf(workOrderId, templateId);
       if (res?.filePath) {
         showToast("Work Order PDF Voucher generated successfully!");
         await openWorkOrderPdf(workOrderId, false);
+        return { success: true, filePath: res.filePath };
       } else {
         if (typeof window !== "undefined") window.print();
+        return { success: false };
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to export PDF";
       showToast(msg, "error");
+      return { success: false };
     } finally {
       setIsExportingPdf(false);
     }
@@ -942,15 +1064,54 @@ export default function OutsourcingView() {
         <div className="outsourcing-header-actions">
           <Button
             variant="secondary"
+            title="Standalone Contractor Payable: Create an itemized payout voucher with line items, discounts, and payment links without needing a linked task."
+            aria-describedby={
+              headerTooltip?.kind === "payable"
+                ? "outsourcing-header-tooltip"
+                : undefined
+            }
+            onPointerEnter={(e) =>
+              openHeaderTooltip("payable", e.currentTarget)
+            }
+            onMouseEnter={(e) => openHeaderTooltip("payable", e.currentTarget)}
+            onPointerLeave={() => setHeaderTooltip(null)}
+            onMouseLeave={() => setHeaderTooltip(null)}
+            onFocus={(e) => openHeaderTooltip("payable", e.currentTarget)}
+            onBlur={() => setHeaderTooltip(null)}
             onClick={() => {
+              setHeaderTooltip(null);
               setActiveTab("work-orders");
               setPayableForm("new");
             }}
           >
             <Plus className="w-3.5 h-3.5" /> New Payable
           </Button>
+
           {/* New Work Order button (Primary) */}
-          <Button variant="primary" type="button" onClick={openNewWorkOrder}>
+          <Button
+            variant="primary"
+            type="button"
+            title="Task-Linked Work Order: Delegate an active task from your Kanban board to a subcontractor with milestone due date and deliverable review tracking."
+            aria-describedby={
+              headerTooltip?.kind === "workorder"
+                ? "outsourcing-header-tooltip"
+                : undefined
+            }
+            onPointerEnter={(e) =>
+              openHeaderTooltip("workorder", e.currentTarget)
+            }
+            onMouseEnter={(e) =>
+              openHeaderTooltip("workorder", e.currentTarget)
+            }
+            onPointerLeave={() => setHeaderTooltip(null)}
+            onMouseLeave={() => setHeaderTooltip(null)}
+            onFocus={(e) => openHeaderTooltip("workorder", e.currentTarget)}
+            onBlur={() => setHeaderTooltip(null)}
+            onClick={() => {
+              setHeaderTooltip(null);
+              openNewWorkOrder();
+            }}
+          >
             <Plus className="text-[12px]" />
             <span>New Work Order</span>
           </Button>
@@ -2037,11 +2198,10 @@ export default function OutsourcingView() {
                       variant="secondary"
                       size="small"
                       disabled={isExportingPdf}
-                      onClick={() =>
-                        void handleExportWorkOrderPdf(selectedWorkOrder.id)
-                      }
+                      onClick={() => setPreviewWorkOrder(selectedWorkOrder)}
                     >
-                      Download PDF Voucher
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Preview &amp; Download PDF</span>
                     </Button>
                   </>
                 )}
@@ -2840,6 +3000,56 @@ export default function OutsourcingView() {
           </Dialog>
         )}
       </MotionPresence>
+      <MotionPresence>
+        {previewWorkOrder && (
+          <InvoiceDocumentSheet
+            invoice={toPreviewInvoiceFromWorkOrder(previewWorkOrder)}
+            documentKind="voucher"
+            initialTemplate={
+              (settings?.defaultInvoiceTemplate as InvoiceTemplateId) ||
+              "geometric-teal"
+            }
+            onSavePdfAs={(templateId) =>
+              handleExportWorkOrderPdf(previewWorkOrder.id, templateId)
+            }
+            onClose={() => setPreviewWorkOrder(null)}
+          />
+        )}
+      </MotionPresence>
+
+      {headerTooltip &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            id="outsourcing-header-tooltip"
+            role="tooltip"
+            style={{
+              position: "fixed",
+              top: `${headerTooltip.top}px`,
+              left: `${headerTooltip.left}px`,
+              transform: "translateX(-50%)",
+              zIndex: 99999,
+              width: "288px",
+              backgroundColor: "var(--ui-surface)",
+              border: "1px solid var(--ui-border)",
+              color: "var(--ui-text)",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.32)",
+            }}
+            className="pointer-events-none rounded-xl px-3.5 py-2.5 text-left text-xs leading-snug"
+          >
+            <p className="font-semibold text-content-neutral-900">
+              {headerTooltip.kind === "payable"
+                ? "Standalone Contractor Payable"
+                : "Task-Linked Work Order"}
+            </p>
+            <p className="mt-1 text-[11.5px] text-content-neutral-500">
+              {headerTooltip.kind === "payable"
+                ? "Create an itemized payout voucher with line items, discounts, and payment links without needing a linked task."
+                : "Delegate an active task from your Kanban board to a subcontractor with milestone due date and deliverable review tracking."}
+            </p>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

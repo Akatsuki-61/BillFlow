@@ -26,7 +26,10 @@ import {
 } from "../ipc/workOrders";
 import { updateSettings } from "../ipc/settings";
 import { saveWorkOrderPdf } from "../ipc/files";
-import { generateWorkOrderPdfBuffer } from "../pdf-generator";
+import {
+  buildWorkOrderHtml,
+  generateWorkOrderPdfBuffer,
+} from "../pdf-generator";
 import { getAnalyticsSummary } from "../ipc/analytics";
 import {
   newVendorSchema,
@@ -1430,9 +1433,10 @@ describe("Outsourcing & Analytics Pages Test Suite", () => {
         status: "in-progress",
       });
 
-      // 1. Direct PDF Buffer Generation
-      const pdfBuffer = await generateWorkOrderPdfBuffer({
+      // 1. Direct PDF Buffer Generation & Invoice-Template HTML
+      const voucherPayload = {
         voucherNumber: createdWo.id.slice(-8).toUpperCase(),
+        template: "geometric-teal",
         scope: createdWo.scope,
         feeCents: createdWo.feeCents,
         currency: createdWo.currency,
@@ -1460,7 +1464,32 @@ describe("Outsourcing & Analytics Pages Test Suite", () => {
           phone: "+94 77 123 4567",
           address: "Colombo, Sri Lanka",
         },
-      });
+      };
+
+      const voucherHtml = buildWorkOrderHtml(voucherPayload);
+      expect(voucherHtml).toContain("VOUCHER");
+      expect(voucherHtml).toContain(`VND-INV-${voucherPayload.voucherNumber}`);
+      expect(voucherHtml).toContain("Kasun Jayasuriya");
+      expect(voucherHtml).toContain(createdWo.scope);
+      expect(voucherHtml).toContain("Payable to:");
+
+      // Verify switching templates updates voucher HTML layout cleanly
+      for (const templateId of [
+        "executive-wave",
+        "scarlet-modern",
+        "apex-orange",
+        "noir-crimson",
+      ] as const) {
+        const html = buildWorkOrderHtml({
+          ...voucherPayload,
+          template: templateId,
+        });
+        expect(html).toContain("VOUCHER");
+        expect(html).toContain(`VND-INV-${voucherPayload.voucherNumber}`);
+        expect(html).toContain("Kasun Jayasuriya");
+      }
+
+      const pdfBuffer = await generateWorkOrderPdfBuffer(voucherPayload);
 
       expect(pdfBuffer).toBeInstanceOf(Buffer);
       expect(pdfBuffer.subarray(0, 5).toString()).toBe("%PDF-");
