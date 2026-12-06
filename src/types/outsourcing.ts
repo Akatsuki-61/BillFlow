@@ -187,6 +187,8 @@ export interface NewWorkOrderInput {
   status?: "todo" | "in-progress" | "review" | "done";
   deliveryUrl?: string | null;
   notes?: string | null;
+  initialAdvanceCents?: number;
+  initialAdvancePaidAt?: string | null;
 }
 
 export interface WorkOrderPatchInput {

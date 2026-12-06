@@ -316,19 +316,46 @@ export function createWorkOrder(
       "INVALID_DISCOUNT",
       "Add line items before applying a discount.",
     );
+  const initialAdvanceCents = validated.initialAdvanceCents ?? 0;
+  if (initialAdvanceCents > fee)
+    throw new AppError(
+      "PAYOUT_EXCEEDS_BALANCE",
+      "Advance payment cannot exceed the agreed contractor fee.",
+    );
+
+  const {
+    initialAdvanceCents: _omitAdvance,
+    initialAdvancePaidAt,
+    ...workOrderValues
+  } = validated;
+  void _omitAdvance;
 
   const id = validated.id || crypto.randomUUID();
+  const now = new Date().toISOString();
   db.transaction((tx) => {
     tx.insert(workOrders)
       .values({
-        ...validated,
+        ...workOrderValues,
         invoiceId: effectiveInvoiceId,
         id,
         feeCents: fee,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
         deliveryUrl: validated.deliveryUrl || task?.deliveryUrl || null,
       })
       .run();
+    if (initialAdvanceCents > 0) {
+      const payoutId = crypto.randomUUID();
+      tx.insert(vendorPayouts)
+        .values({
+          id: payoutId,
+          workOrderId: id,
+          amountCents: initialAdvanceCents,
+          currency: validated.currency,
+          paidAt: initialAdvancePaidAt || now,
+          requestId: payoutId,
+        })
+        .run();
+    }
     if (task) {
       tx.update(tasks)
         .set({
@@ -338,7 +365,7 @@ export function createWorkOrder(
           invoiceId: effectiveInvoiceId,
           clientId: invoice?.clientId || task.clientId,
           deliveryUrl: validated.deliveryUrl || task.deliveryUrl,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         })
         .where(eq(tasks.id, task.id))
         .run();
@@ -350,7 +377,7 @@ export function createWorkOrder(
       }
     }
     if (vendor) {
-      adjustVendorBalance(tx, vendor.id, fee);
+      adjustVendorBalance(tx, vendor.id, fee - initialAdvanceCents);
     }
   });
 
@@ -868,6 +895,7 @@ export async function exportWorkOrderPdf(
     status: wo.status,
     payoutStatus: wo.payoutStatus || "PENDING",
     dueDate: wo.dueDate,
+    createdAt: wo.createdAt,
     completedAt: wo.completedAt,
     paidAt: wo.paidAt,
     deliveryUrl: wo.deliveryUrl,

@@ -34,9 +34,9 @@ import { Dialog } from "@/components/ui/Dialog";
 import { ReviewDeliverableModal } from "./ReviewDeliverableModal";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
-import { recentMonths } from "@/lib/visual-metrics";
+import { localDateKey, recentMonths } from "@/lib/visual-metrics";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -173,9 +173,6 @@ function toPreviewInvoiceFromWorkOrder(wo: WorkOrderItem): InvoiceWithClient {
     clientPhone: wo.vendorPhone ?? undefined,
     clientBillingAddress: wo.vendorBillingAddress ?? null,
     clientContactPerson: wo.vendorService ?? undefined,
-    businessSnapshot: wo.vendorPaymentDetails?.trim()
-      ? JSON.stringify({ paymentDetails: wo.vendorPaymentDetails.trim() })
-      : null,
     title: wo.scope,
     amountCents: wo.feeCents,
     paidCents: wo.payoutAmountCents ?? 0,
@@ -203,11 +200,12 @@ export default function OutsourcingView() {
   const searchParams = useSearchParams();
   const { clients, createClient } = useClients();
   const { invoices } = useInvoices();
-  const { tasks, isElectron, settings, refresh } = useData();
+  const { tasks, isElectron, isLoading, settings, refresh } = useData();
   const { vendors, createVendor, updateVendor, setVendorStatus } = useVendors();
   const {
     workOrders,
     createWorkOrder,
+    updateWorkOrder,
     reviewWorkOrder,
     recordWorkOrderPayout,
     exportWorkOrderPdf,
@@ -228,12 +226,30 @@ export default function OutsourcingView() {
     "ALL",
   );
 
-  // Modal dialog states
-  const [selectedWorkOrder, setSelectedWorkOrder] =
+  // Modal dialog states (derived against live arrays so open modals never go stale)
+  const [selectedWorkOrderState, setSelectedWorkOrder] =
     useState<WorkOrderItem | null>(null);
+  const selectedWorkOrder = useMemo(
+    () =>
+      selectedWorkOrderState
+        ? (workOrders.find((wo) => wo.id === selectedWorkOrderState.id) ??
+          selectedWorkOrderState)
+        : null,
+    [selectedWorkOrderState, workOrders],
+  );
   const [previewWorkOrder, setPreviewWorkOrder] =
     useState<WorkOrderItem | null>(null);
-  const [selectedVendor, setSelectedVendor] = useState<VendorItem | null>(null);
+  const [selectedVendorState, setSelectedVendor] = useState<VendorItem | null>(
+    null,
+  );
+  const selectedVendor = useMemo(
+    () =>
+      selectedVendorState
+        ? (vendors.find((v) => v.id === selectedVendorState.id) ??
+          selectedVendorState)
+        : null,
+    [selectedVendorState, vendors],
+  );
   const [payableForm, setPayableForm] = useState<"new" | WorkOrderItem | null>(
     null,
   );
@@ -291,9 +307,7 @@ export default function OutsourcingView() {
     null,
   );
   const [quickPayAmount, setQuickPayAmount] = useState("");
-  const [quickPayDate, setQuickPayDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [quickPayDate, setQuickPayDate] = useState(() => localDateKey());
   const [isRecordingQuickPay, setIsRecordingQuickPay] = useState(false);
 
   // Popup prompt when clicking WhatsApp without a saved vendor mobile number
@@ -311,7 +325,7 @@ export default function OutsourcingView() {
     const hasPaidSome = (wo.payoutAmountCents ?? 0) > 0;
     const defaultCents = hasPaidSome ? remaining : Math.round(remaining / 2);
     setQuickPayAmount(defaultCents > 0 ? (defaultCents / 100).toFixed(2) : "");
-    setQuickPayDate(new Date().toISOString().slice(0, 10));
+    setQuickPayDate(localDateKey());
     setPayingWorkOrder(wo);
   };
 
@@ -338,7 +352,7 @@ export default function OutsourcingView() {
       const updated = await recordWorkOrderPayout({
         workOrderId: payingWorkOrder.id,
         amountCents,
-        paidAt: quickPayDate || new Date().toISOString().slice(0, 10),
+        paidAt: quickPayDate || localDateKey(),
       });
       if (selectedWorkOrder?.id === updated.id) {
         setSelectedWorkOrder(updated);
@@ -415,9 +429,7 @@ export default function OutsourcingView() {
   const [woScope, setWoScope] = useState("");
   const [woFee, setWoFee] = useState("");
   const [woAdvanceAmount, setWoAdvanceAmount] = useState("");
-  const [woAdvanceDate, setWoAdvanceDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [woAdvanceDate, setWoAdvanceDate] = useState(() => localDateKey());
   const [woCurrency, setWoCurrency] = useState<Currency>(
     activeCurrency || "LKR",
   );
@@ -433,9 +445,11 @@ export default function OutsourcingView() {
     return Boolean(
       woScope.trim() ||
       woFee.trim() ||
+      woAdvanceAmount.trim() ||
       woNotes.trim() ||
       woDeliveryUrl.trim() ||
-      newVendorInlineName.trim(),
+      newVendorInlineName.trim() ||
+      newVendorInlinePaymentDetails.trim(),
     );
   };
 
@@ -449,6 +463,7 @@ export default function OutsourcingView() {
       newVendorInlineCategory,
       newVendorInlineEmail,
       newVendorInlinePhone,
+      newVendorInlinePaymentDetails,
       woTaskId,
       woTaskTitle,
       woInvoiceId,
@@ -457,6 +472,8 @@ export default function OutsourcingView() {
       woClientName,
       woScope,
       woFee,
+      woAdvanceAmount,
+      woAdvanceDate,
       woCurrency,
       woDueDate,
       woPayoutDue,
@@ -494,6 +511,8 @@ export default function OutsourcingView() {
         setNewVendorInlineEmail(draft.newVendorInlineEmail);
       if (draft.newVendorInlinePhone !== undefined)
         setNewVendorInlinePhone(draft.newVendorInlinePhone);
+      if (draft.newVendorInlinePaymentDetails !== undefined)
+        setNewVendorInlinePaymentDetails(draft.newVendorInlinePaymentDetails);
       if (draft.woTaskId !== undefined) setWoTaskId(draft.woTaskId);
       if (draft.woTaskTitle !== undefined) setWoTaskTitle(draft.woTaskTitle);
       if (draft.woInvoiceId !== undefined) setWoInvoiceId(draft.woInvoiceId);
@@ -503,6 +522,10 @@ export default function OutsourcingView() {
       if (draft.woClientName !== undefined) setWoClientName(draft.woClientName);
       if (draft.woScope !== undefined) setWoScope(draft.woScope);
       if (draft.woFee !== undefined) setWoFee(draft.woFee);
+      if (draft.woAdvanceAmount !== undefined)
+        setWoAdvanceAmount(draft.woAdvanceAmount);
+      if (draft.woAdvanceDate !== undefined)
+        setWoAdvanceDate(draft.woAdvanceDate);
       if (draft.woCurrency !== undefined) setWoCurrency(draft.woCurrency);
       if (draft.woDueDate !== undefined) setWoDueDate(draft.woDueDate);
       if (draft.woPayoutDue !== undefined) setWoPayoutDue(draft.woPayoutDue);
@@ -640,26 +663,38 @@ export default function OutsourcingView() {
   };
 
   // Handle task redirection deep link / query params from Sprint Board (/tasks)
+  // Waits until DataProvider finishes loading so existing vendors & invoices match accurately.
   const voucherQueryKey = searchParams.toString();
-  const [previousVoucherQueryKey, setPreviousVoucherQueryKey] = useState<
-    string | null
-  >(null);
-  if (previousVoucherQueryKey !== voucherQueryKey) {
-    setPreviousVoucherQueryKey(voucherQueryKey);
+  const handledVoucherQueryRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isLoading) return;
+    if (handledVoucherQueryRef.current === voucherQueryKey) return;
+    handledVoucherQueryRef.current = voucherQueryKey;
     const action = searchParams.get("action");
-    if (action === "create-voucher") {
-      const paramTaskId = searchParams.get("taskId") || "";
-      const paramTaskTitle = searchParams.get("taskTitle") || "";
-      const paramScope = searchParams.get("scope") || "";
-      const paramInvoiceId = searchParams.get("invoiceId") || "";
-      const paramClientId = searchParams.get("clientId") || "";
-      const paramClientName = searchParams.get("clientName") || "";
-      const paramDeliveryUrl = searchParams.get("deliveryUrl") || "";
-      const paramCurrency =
-        (searchParams.get("currency") as Currency) || activeCurrency || "LKR";
-      const paramVendor = searchParams.get("vendor") || "";
-      const paramBudget = searchParams.get("budget") || "";
+    if (action !== "create-voucher") return;
 
+    const paramTaskId = searchParams.get("taskId") || "";
+    const paramTaskTitle = searchParams.get("taskTitle") || "";
+    const paramScope = searchParams.get("scope") || "";
+    const paramInvoiceId = searchParams.get("invoiceId") || "";
+    const paramClientId = searchParams.get("clientId") || "";
+    const paramClientName = searchParams.get("clientName") || "";
+    const paramDeliveryUrl = searchParams.get("deliveryUrl") || "";
+    const paramCurrency =
+      (searchParams.get("currency") as Currency) || activeCurrency || "LKR";
+    const paramVendor = searchParams.get("vendor") || "";
+    const paramBudget = searchParams.get("budget") || "";
+    const inv = invoices.find((i) => i.id === paramInvoiceId);
+    const activeVendors = vendors.filter((v) => !v.archivedAt);
+    const matchedVendor = paramVendor
+      ? activeVendors.find(
+          (v) => v.name.toLowerCase() === paramVendor.trim().toLowerCase(),
+        )
+      : undefined;
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       setWoTaskId(paramTaskId);
       setWoTaskTitle(paramTaskTitle);
       setWoScope(paramScope || paramTaskTitle);
@@ -676,13 +711,9 @@ export default function OutsourcingView() {
         setWoFee("");
       }
 
-      // Check if vendor matches existing reusable profile
       if (paramVendor) {
-        const matched = vendors.find(
-          (v) => v.name.toLowerCase() === paramVendor.trim().toLowerCase(),
-        );
-        if (matched) {
-          setWoVendorId(matched.id);
+        if (matchedVendor) {
+          setWoVendorId(matchedVendor.id);
           setIsCreatingNewVendorInline(false);
         } else {
           setWoVendorId("__new__");
@@ -690,23 +721,23 @@ export default function OutsourcingView() {
           setNewVendorInlineName(paramVendor);
           setNewVendorInlineService(paramTaskTitle || "Outsourced Development");
         }
-      } else if (vendors.some((vendor) => !vendor.archivedAt)) {
-        setWoVendorId(vendors.find((vendor) => !vendor.archivedAt)!.id);
+      } else if (activeVendors.length > 0) {
+        setWoVendorId(activeVendors[0].id);
         setIsCreatingNewVendorInline(false);
       } else {
         setWoVendorId("__new__");
         setIsCreatingNewVendorInline(true);
       }
 
-      // Resolve invoice code for display
-      const inv = invoices.find((i) => i.id === paramInvoiceId);
       setWoInvoiceCode(inv?.code || "");
-
       setActiveTab("work-orders");
       setWoFormErrors({});
       setIsWorkOrderModalOpen(true);
-    }
-  }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, voucherQueryKey, searchParams, activeCurrency, vendors, invoices]);
 
   const openNewWorkOrder = () => {
     if (tasks.length > 0 && !woTaskId) {
@@ -813,8 +844,8 @@ export default function OutsourcingView() {
       const updated = await reviewWorkOrder({
         workOrderId: reviewingWorkOrder.id,
         status: reviewStatus,
-        deliveryUrl: reviewDeliveryUrl.trim() || undefined,
-        notes: reviewNotes.trim() || undefined,
+        deliveryUrl: reviewDeliveryUrl.trim() || null,
+        notes: reviewNotes.trim() || null,
         updateTask: reviewUpdateTask,
       });
       if (selectedWorkOrder?.id === updated.id) {
@@ -1086,7 +1117,7 @@ export default function OutsourcingView() {
 
     setIsSubmittingWorkOrder(true);
     try {
-      // 1. Create vendor profile if created inline
+      // 1. Create vendor profile if created inline, then immediately bind its ID so retries never duplicate it
       if (isCreatingNewVendorInline || targetVendorId === "__new__") {
         const createdV = await createVendor({
           name: newVendorInlineName.trim(),
@@ -1102,10 +1133,12 @@ export default function OutsourcingView() {
           linkedClientName: woClientName || undefined,
         });
         targetVendorId = createdV.id;
+        setWoVendorId(createdV.id);
+        setIsCreatingNewVendorInline(false);
       }
 
-      // 2. Create persistent work order in SQLite
-      const createdOrder = await createWorkOrder({
+      // 2. Create persistent work order + optional initial advance atomically in SQLite
+      await createWorkOrder({
         vendorId: targetVendorId,
         taskId: woTaskId,
         invoiceId: woInvoiceId || undefined,
@@ -1117,16 +1150,13 @@ export default function OutsourcingView() {
         deliveryUrl: woDeliveryUrl.trim() || undefined,
         notes: woNotes.trim() || undefined,
         status: "todo",
+        ...(advanceCents > 0
+          ? {
+              initialAdvanceCents: advanceCents,
+              initialAdvancePaidAt: woAdvanceDate || localDateKey(),
+            }
+          : {}),
       });
-
-      // 3. Record optional advance payment immediately on the vendor payout ledger
-      if (advanceCents > 0) {
-        await recordWorkOrderPayout({
-          workOrderId: createdOrder.id,
-          amountCents: advanceCents,
-          paidAt: woAdvanceDate || new Date().toISOString().slice(0, 10),
-        });
-      }
 
       clearWorkOrderDraft();
       closeWorkOrderModal(false);
@@ -1148,10 +1178,12 @@ export default function OutsourcingView() {
       setWoTaskTitle("");
       setWoInvoiceId("");
       setWoInvoiceCode("");
+      setWoClientId("");
+      setWoClientName("");
       setWoScope("");
       setWoFee("");
       setWoAdvanceAmount("");
-      setWoAdvanceDate(new Date().toISOString().slice(0, 10));
+      setWoAdvanceDate(localDateKey());
       setWoDueDate("");
       setWoPayoutDue("");
       setWoDeliveryUrl("");
@@ -1403,7 +1435,11 @@ export default function OutsourcingView() {
                   points={recentMonths().map((month) => ({
                     ...month,
                     value: orders
-                      .filter((order) => order.dueDate?.startsWith(month.key))
+                      .filter((order) =>
+                        (order.dueDate || order.payoutDueDate)?.startsWith(
+                          month.key,
+                        ),
+                      )
                       .reduce((sum, order) => sum + order.feeCents, 0),
                   }))}
                 />
@@ -1428,7 +1464,7 @@ export default function OutsourcingView() {
                   },
                   {
                     id: "vendors",
-                    label: `Vendor Directory (${vendors.length})`,
+                    label: `Vendor Directory (${vendors.filter((v) => !v.archivedAt).length})`,
                   },
                 ] as const
               ).map((tab) => {
@@ -1542,7 +1578,7 @@ export default function OutsourcingView() {
                       variant="primary"
                       onClick={() => {
                         setWoFormErrors({});
-                        openWorkOrderModal();
+                        openNewWorkOrder();
                       }}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1642,15 +1678,20 @@ export default function OutsourcingView() {
                             </span>
                           </td>
                           <td className="record-date">
-                            {wo.dueDate
-                              ? new Date(
-                                  `${wo.dueDate}T12:00:00`,
-                                ).toLocaleDateString("en-US", {
-                                  month: "short",
-                                  day: "numeric",
-                                  year: "numeric",
-                                })
-                              : "No due date"}
+                            {(() => {
+                              const rawDate = wo.dueDate || wo.payoutDueDate;
+                              if (!rawDate) return "No due date";
+                              const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+                              if (!isoMatch) return rawDate;
+                              const parsed = new Date(`${isoMatch[1]}T12:00:00`);
+                              return Number.isNaN(parsed.getTime())
+                                ? rawDate
+                                : parsed.toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  });
+                            })()}
                           </td>
                           <td className="record-align-right">
                             <strong className="record-amount">
@@ -1864,7 +1905,7 @@ export default function OutsourcingView() {
                         {vendor.phone && <span>Phone: {vendor.phone}</span>}
                         {vendor.paymentDetails && (
                           <span
-                            className="inline-flex items-center gap-1 text-emerald-500 font-medium"
+                            className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium"
                             title={vendor.paymentDetails}
                           >
                             Payment details saved
@@ -1887,7 +1928,7 @@ export default function OutsourcingView() {
                               <span className="text-content-neutral-300">·</span>
                               <span className="text-content-neutral-500">
                                 Paid:{" "}
-                                <strong className="font-mono text-emerald-500">
+                                <strong className="font-mono text-emerald-700 dark:text-emerald-400">
                                   {formatCents(totals.paid, curr)}
                                 </strong>
                               </span>
@@ -1897,8 +1938,8 @@ export default function OutsourcingView() {
                                 <strong
                                   className={
                                     totals.remaining > 0
-                                      ? "font-mono text-amber-500"
-                                      : "font-mono text-emerald-500"
+                                      ? "font-mono text-amber-700 dark:text-amber-400"
+                                      : "font-mono text-emerald-700 dark:text-emerald-400"
                                   }
                                 >
                                   {totals.remaining > 0
@@ -1947,27 +1988,49 @@ export default function OutsourcingView() {
                     >
                       {vendor.archivedAt ? "Restore" : "Archive"}
                     </Button>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={() => {
-                        setWoVendorId(vendor.id);
-                        setIsCreatingNewVendorInline(false);
-                        setWoFormErrors({});
-                        openWorkOrderModal();
-                      }}
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Work Order</span>
-                    </Button>
+                    {!vendor.archivedAt && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        onClick={() => {
+                          setWoVendorId(vendor.id);
+                          setIsCreatingNewVendorInline(false);
+                          setWoFormErrors({});
+                          openWorkOrderModal();
+                        }}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Work Order</span>
+                      </Button>
+                    )}
 
                     {(() => {
+                      const hasLinkedOrders = linkedOrders.length > 0;
                       const effectiveVendorStatus: "PENDING" | "PAID" =
-                        linkedOrders.length > 0
+                        hasLinkedOrders
                           ? linkedOrders.every((o) => remainingPayout(o) === 0)
                             ? "PAID"
                             : "PENDING"
                           : vendor.status;
+                      if (hasLinkedOrders) {
+                        return (
+                          <span
+                            title="Calculated automatically from linked work order payments"
+                            className="record-status cursor-default"
+                            data-status={effectiveVendorStatus.toLowerCase()}
+                          >
+                            <span
+                              className="record-status-dot"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {effectiveVendorStatus === "PAID"
+                                ? "Paid"
+                                : "Pending"}
+                            </span>
+                          </span>
+                        );
+                      }
                       return (
                         <button
                           type="button"
@@ -2498,7 +2561,8 @@ export default function OutsourcingView() {
                                 {order.vendorPaymentDetails}
                               </p>
                             </div>
-                          ) : order.vendorId ? (
+                          ) : order.vendorId &&
+                            vendors.some((item) => item.id === order.vendorId) ? (
                             <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line-neutral-300 px-3 py-2 text-content-neutral-500">
                               <span>
                                 No payment / bank details saved for this vendor.
@@ -2716,7 +2780,7 @@ export default function OutsourcingView() {
                                       <p className="text-[10.5px] text-content-neutral-500">
                                         Paid / Advance
                                       </p>
-                                      <p className="font-mono font-semibold text-emerald-500">
+                                      <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                                         {formatCents(totals.paid, currency)}
                                       </p>
                                     </div>
@@ -2724,7 +2788,7 @@ export default function OutsourcingView() {
                                       <p className="text-[10.5px] text-content-neutral-500">
                                         Still to pay
                                       </p>
-                                      <p className="font-mono font-semibold text-amber-500">
+                                      <p className="font-mono font-semibold text-amber-700 dark:text-amber-400">
                                         {formatCents(totals.remaining, currency)}
                                       </p>
                                     </div>
@@ -2773,7 +2837,7 @@ export default function OutsourcingView() {
                                               : "Pay Advance"}
                                           </Button>
                                         ) : (
-                                          <span className="text-[11px] font-medium text-emerald-500">
+                                          <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                                             Paid
                                           </span>
                                         )}
@@ -2940,9 +3004,16 @@ export default function OutsourcingView() {
                     </label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setIsCreatingNewVendorInline(!isCreatingNewVendorInline)
-                      }
+                      onClick={() => {
+                        const nextInline = !isCreatingNewVendorInline;
+                        setIsCreatingNewVendorInline(nextInline);
+                        if (!nextInline && woVendorId === "__new__") {
+                          const firstActive = vendors.find(
+                            (v) => !v.archivedAt,
+                          );
+                          setWoVendorId(firstActive?.id ?? "");
+                        }
+                      }}
                       className="text-[11px] text-accent hover:underline font-semibold"
                     >
                       {isCreatingNewVendorInline
@@ -3124,47 +3195,78 @@ export default function OutsourcingView() {
                     tracked now and linked when you invoice the completed task.
                   </p>
                 )}
-                {/* If opened manually, allow selecting Task */}
-                {!searchParams.get("taskId") && tasks.length > 0 && (
-                  <div>
-                    <label className="block text-[12px] font-semibold text-text-secondary mb-1">
-                      Sprint Deliverable Task{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <select
-                      value={woTaskId}
-                      onChange={(e) => {
-                        const t = tasks.find(
-                          (item) => item.id === e.target.value,
-                        );
-                        if (t) {
-                          setWoTaskId(t.id);
-                          setWoTaskTitle(t.title);
-                          setWoScope(t.title);
-                          setWoInvoiceId(t.invoiceId || "");
-                          setWoClientId(t.clientId || "");
-                          setWoClientName(t.clientName || "");
-                          setWoDeliveryUrl(t.deliveryUrl || "");
-                          setWoCurrency(
-                            (t.currency as Currency) || activeCurrency || "LKR",
+                {/* If opened manually, allow selecting Task or guide user when no tasks exist */}
+                {!searchParams.get("taskId") &&
+                  (tasks.length > 0 ? (
+                    <div>
+                      <label className="block text-[12px] font-semibold text-text-secondary mb-1">
+                        Sprint Deliverable Task{" "}
+                        <span className="text-content-rose-500 font-bold">*</span>
+                      </label>
+                      <select
+                        value={woTaskId}
+                        onChange={(e) => {
+                          const t = tasks.find(
+                            (item) => item.id === e.target.value,
                           );
-                          const inv = invoices.find(
-                            (i) => i.id === t.invoiceId,
-                          );
-                          setWoInvoiceCode(inv?.code || "");
-                        }
-                      }}
-                      className="ui-field w-full text-[13px] px-3 py-2 border border-border-muted rounded-xl focus:outline-none focus:ring-2 focus:ring-focus"
-                    >
-                      <option value="">-- Choose Task to Outsource --</option>
-                      {tasks.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title} {t.clientName ? `(${t.clientName})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                          if (t) {
+                            setWoTaskId(t.id);
+                            setWoTaskTitle(t.title);
+                            setWoScope(t.title);
+                            setWoInvoiceId(t.invoiceId || "");
+                            setWoClientId(t.clientId || "");
+                            setWoClientName(t.clientName || "");
+                            setWoDeliveryUrl(t.deliveryUrl || "");
+                            setWoCurrency(
+                              (t.currency as Currency) || activeCurrency || "LKR",
+                            );
+                            const inv = invoices.find(
+                              (i) => i.id === t.invoiceId,
+                            );
+                            setWoInvoiceCode(inv?.code || "");
+                          }
+                        }}
+                        className="ui-field w-full text-[13px] px-3 py-2 border border-border-muted rounded-xl focus:outline-none focus:ring-2 focus:ring-focus"
+                      >
+                        <option value="">-- Choose Task to Outsource --</option>
+                        {tasks.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title} {t.clientName ? `(${t.clientName})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3 text-xs text-content-neutral-600 space-y-2">
+                      <p>
+                        No tasks exist yet. Work orders link to a Kanban task —
+                        create a task first, or use{" "}
+                        <strong className="text-content-neutral-900">
+                          New Payable
+                        </strong>{" "}
+                        for a standalone vendor payout without a task.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          href="/tasks"
+                          className="text-accent font-medium hover:underline"
+                          onClick={() => closeWorkOrderModal(false)}
+                        >
+                          Go to Tasks →
+                        </Link>
+                        <button
+                          type="button"
+                          className="text-accent font-medium hover:underline"
+                          onClick={() => {
+                            closeWorkOrderModal(false);
+                            setPayableForm("new");
+                          }}
+                        >
+                          Open New Payable →
+                        </button>
+                      </div>
+                    </div>
+                  ))}
 
                 {/* Scope Description */}
                 <div>
@@ -3794,7 +3896,7 @@ export default function OutsourcingView() {
                       <p className="text-[10.5px] text-content-neutral-500">
                         Paid so far
                       </p>
-                      <p className="font-mono font-semibold text-emerald-500">
+                      <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                         {formatCents(
                           payingWorkOrder.payoutAmountCents ?? 0,
                           payingWorkOrder.currency,
@@ -3805,7 +3907,7 @@ export default function OutsourcingView() {
                       <p className="text-[10.5px] text-content-neutral-500">
                         Remaining
                       </p>
-                      <p className="font-mono font-semibold text-amber-500">
+                      <p className="font-mono font-semibold text-amber-700 dark:text-amber-400">
                         {formatCents(
                           remainingPayout(payingWorkOrder),
                           payingWorkOrder.currency,
@@ -3846,7 +3948,10 @@ export default function OutsourcingView() {
                         {payingWorkOrder.vendorPaymentDetails}
                       </p>
                     </div>
-                  ) : payingWorkOrder.vendorId ? (
+                  ) : payingWorkOrder.vendorId &&
+                    vendors.some(
+                      (item) => item.id === payingWorkOrder.vendorId,
+                    ) ? (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-line-neutral-300 px-3 py-2 text-content-neutral-500">
                       <span>No bank/payment details saved for this vendor.</span>
                       <Button
@@ -4007,6 +4112,16 @@ export default function OutsourcingView() {
                   if (whatsappPrompt.vendor) {
                     await updateVendor(whatsappPrompt.vendor.id, {
                       phone: formattedPhone,
+                    });
+                  } else if (!whatsappPrompt.order.vendorId) {
+                    await updateWorkOrder(whatsappPrompt.order.id, {
+                      vendorSnapshot: {
+                        ...(whatsappPrompt.order.vendorSnapshot ?? {
+                          name:
+                            whatsappPrompt.order.vendorName || "Contractor",
+                        }),
+                        phone: formattedPhone,
+                      },
                     });
                   }
                   const payload = createWhatsAppPayloadFromWorkOrder(

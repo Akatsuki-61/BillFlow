@@ -192,7 +192,13 @@ export function ReviewDeliverableModal({
                   </span>
                   <span className="text-content-purple-700 text-[11px] mt-0.5 block">
                     Syncs the delivered URL and sets the linked task to{" "}
-                    {reviewStatus === "done" ? "Done" : "Under Review"}{" "}
+                    {reviewStatus === "done"
+                      ? "Done"
+                      : reviewStatus === "review"
+                        ? "Under Review"
+                        : reviewStatus === "in-progress"
+                          ? "In Progress"
+                          : "To Do"}{" "}
                     automatically.
                   </span>
                 </div>

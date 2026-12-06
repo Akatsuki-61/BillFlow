@@ -17,6 +17,7 @@ import {
 } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";
 import { payableAmount } from "@/lib/payable-math";
+import { localDateKey } from "@/lib/visual-metrics";
 import type { Currency } from "@/types/billing";
 import type { PayableVendor, WorkOrderItem } from "@/types/outsourcing";
 
@@ -42,8 +43,7 @@ export function PayableForm({
   onSave: (order: WorkOrderItem) => void;
 }) {
   const { vendors } = useVendors();
-  const { createWorkOrder, updateWorkOrder, recordWorkOrderPayout } =
-    useWorkOrders();
+  const { createWorkOrder, updateWorkOrder } = useWorkOrders();
   const { activeCurrency } = useActiveCurrency();
   const [vendorId, setVendorId] = useState(order?.vendorId ?? "");
   const [vendor, setVendor] = useState(order?.vendorSnapshot ?? blankVendor);
@@ -51,9 +51,7 @@ export function PayableForm({
   const [currency, setCurrency] = useState(order?.currency ?? activeCurrency);
   const [due, setDue] = useState(order?.payoutDueDate ?? "");
   const [advanceAmount, setAdvanceAmount] = useState("");
-  const [advanceDate, setAdvanceDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [advanceDate, setAdvanceDate] = useState(() => localDateKey());
   const [paypal, setPaypal] = useState(order?.paypalUrl ?? "");
   const [stripe, setStripe] = useState(order?.stripeUrl ?? "");
   const [discount, setDiscount] = useState(
@@ -146,16 +144,14 @@ export function PayableForm({
               : await createWorkOrder({
                   ...common,
                   ...(vendorId ? { vendorId } : { vendorSnapshot }),
+                  ...(advanceCents > 0
+                    ? {
+                        initialAdvanceCents: advanceCents,
+                        initialAdvancePaidAt: advanceDate || localDateKey(),
+                      }
+                    : {}),
                 });
-            const finalOrder =
-              !order && advanceCents > 0
-                ? await recordWorkOrderPayout({
-                    workOrderId: saved.id,
-                    amountCents: advanceCents,
-                    paidAt: advanceDate || new Date().toISOString().slice(0, 10),
-                  })
-                : saved;
-            onSave(finalOrder);
+            onSave(saved);
           } catch (error) {
             setError(
               error instanceof Error
@@ -192,11 +188,13 @@ export function PayableForm({
                     onChange={(event) => setVendorId(event.target.value)}
                   >
                     <option value="">One-time vendor</option>
-                    {vendors.map((vendor) => (
-                      <option key={vendor.id} value={vendor.id}>
-                        {vendor.name}
-                      </option>
-                    ))}
+                    {vendors
+                      .filter((v) => !v.archivedAt)
+                      .map((vendor) => (
+                        <option key={vendor.id} value={vendor.id}>
+                          {vendor.name}
+                        </option>
+                      ))}
                   </select>
                 </label>
               )}

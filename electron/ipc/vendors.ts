@@ -7,10 +7,10 @@
  */
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, sql, isNull, isNotNull, and, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db";
-import { vendors, clients, workOrders } from "../db/schema";
+import { vendors, clients, workOrders, tasks } from "../db/schema";
 import { newVendorSchema, vendorPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError, formatError } from "./errors";
@@ -278,9 +278,37 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
         if (validated.payoutDueDate !== undefined)
           updateData.payoutDueDate = validated.payoutDueDate;
         if (validated.notes !== undefined) updateData.notes = validated.notes;
-        updateData.updatedAt = new Date().toISOString();
+        const now = new Date().toISOString();
+        updateData.updatedAt = now;
 
-        db.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
+        db.transaction((tx) => {
+          tx.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
+          if (validated.name !== undefined && validated.name !== existing.name) {
+            const linkedTaskIds = [
+              ...new Set(
+                tx
+                  .select({ taskId: workOrders.taskId })
+                  .from(workOrders)
+                  .where(
+                    and(
+                      eq(workOrders.vendorId, id),
+                      isNull(workOrders.trashedAt),
+                      isNotNull(workOrders.taskId),
+                    ),
+                  )
+                  .all()
+                  .map((row) => row.taskId)
+                  .filter((taskId): taskId is string => Boolean(taskId)),
+              ),
+            ];
+            if (linkedTaskIds.length > 0) {
+              tx.update(tasks)
+                .set({ outsourcedVendor: validated.name, updatedAt: now })
+                .where(inArray(tasks.id, linkedTaskIds))
+                .run();
+            }
+          }
+        });
 
         broadcastDataChanged();
         const updated = listVendors().find((v) => v.id === id);
@@ -308,6 +336,21 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           .get();
         if (!existing || existing.trashedAt)
           throw new AppError("NOT_FOUND", "Vendor not found");
+
+        const activeOrderCount =
+          db
+            .select({ count: sql<number>`count(*)` })
+            .from(workOrders)
+            .where(
+              and(eq(workOrders.vendorId, id), isNull(workOrders.trashedAt)),
+            )
+            .get()?.count ?? 0;
+        if (activeOrderCount > 0) {
+          throw new AppError(
+            "AUTO_MANAGED_STATUS",
+            "Settlement status is calculated automatically from this vendor's linked work orders.",
+          );
+        }
 
         db.update(vendors)
           .set({ status, updatedAt: new Date().toISOString() })

@@ -203,7 +203,7 @@ export default function SubmitWorkModal({
   };
 
   const priorityPillClass =
-    task.priority === "high"
+    task.priority === "urgent" || task.priority === "high"
       ? "ui-status-pill--rose"
       : task.priority === "medium"
         ? "ui-status-pill--amber"

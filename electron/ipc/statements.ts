@@ -152,7 +152,21 @@ export function statementHtml(
     badgeText === "SETTLED" || badgeText === "PAID"
       ? "cv-badge cv-badge--paid"
       : "cv-badge";
-  const primarySummary = sortedTotals[0];
+  const currencyCounts = new Map<string, number>();
+  for (const record of records) {
+    currencyCounts.set(
+      record.currency,
+      (currencyCounts.get(record.currency) ?? 0) + 1,
+    );
+  }
+  const primarySummary = [...sortedTotals].sort((a, b) => {
+    const countDiff =
+      (currencyCounts.get(b[0]) ?? 0) - (currencyCounts.get(a[0]) ?? 0);
+    if (countDiff !== 0) return countDiff;
+    const amountDiff = b[1].amount - a[1].amount;
+    if (amountDiff !== 0) return amountDiff;
+    return a[0].localeCompare(b[0]);
+  })[0];
   const asOf = localDateKey();
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${kind} statement</title>
@@ -362,7 +376,8 @@ async function exportStatement(kind: "Client" | "Vendor", input: string) {
     const business = settings.businessName;
     if (kind === "Client") {
       const client = tx.select().from(clients).where(eq(clients.id, id)).get();
-      if (!client) throw new AppError("NOT_FOUND", "Client not found.");
+      if (!client || client.trashedAt)
+        throw new AppError("NOT_FOUND", "Client not found.");
       const rows = listInvoicesWithClient(id)
         .filter((i) => i.status !== "DRAFT")
         .map((i): StatementRow => ({
@@ -400,12 +415,13 @@ async function exportStatement(kind: "Client" | "Vendor", input: string) {
       };
     }
     const vendor = tx.select().from(vendors).where(eq(vendors.id, id)).get();
-    if (!vendor) throw new AppError("NOT_FOUND", "Vendor not found.");
+    if (!vendor || vendor.trashedAt)
+      throw new AppError("NOT_FOUND", "Vendor not found.");
     const rows = listWorkOrders({ vendorId: id }).map(
       (order): StatementRow => ({
         code: `VND-INV-${order.id.slice(-8).toUpperCase()}`,
-        date: order.payoutDueDate ?? "",
-        description: order.taskTitle || order.scope,
+        date: order.payoutDueDate || order.dueDate || "—",
+        description: order.scope || order.taskTitle || "",
         currency: order.currency,
         amount: order.feeCents,
         paid: order.payoutAmountCents ?? 0,

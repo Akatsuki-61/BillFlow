@@ -428,6 +428,8 @@ export const newWorkOrderSchema = z
     status: z.enum(["todo", "in-progress", "review", "done"]).default("todo"),
     deliveryUrl: deliveryLink,
     notes: z.string().trim().max(2000).nullable().optional(),
+    initialAdvanceCents: minorAmount.optional(),
+    initialAdvancePaidAt: timestamp.nullable().optional(),
   })
   .refine(
     (value) => Boolean(value.vendorId) !== Boolean(value.vendorSnapshot),

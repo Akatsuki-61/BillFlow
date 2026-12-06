@@ -35,6 +35,7 @@ export interface WorkOrderPdfPayload {
   status: string;
   payoutStatus: string;
   dueDate?: string | null;
+  createdAt?: string | null;
   completedAt?: string | null;
   paidAt?: string | null;
   deliveryUrl?: string | null;
@@ -382,6 +383,7 @@ export function workOrderToInvoicePdfPayload(
   const issueDate = (
     data.paidAt ||
     data.completedAt ||
+    data.createdAt ||
     new Date().toISOString()
   ).slice(0, 10);
 
@@ -417,10 +419,9 @@ export function workOrderToInvoicePdfPayload(
       website: data.business.website,
       address: data.business.address,
       taxId: data.business.taxId ?? null,
-      paymentDetails:
-        data.vendor.paymentDetails?.trim() ||
-        data.business.paymentDetails ||
-        null,
+      paymentDetails: data.vendor.paymentDetails?.trim()
+        ? null
+        : (data.business.paymentDetails ?? null),
       signatureData: data.business.signatureData ?? null,
     },
   };
