@@ -95,6 +95,7 @@ import type {
   TrashTarget,
   UnifiedTrashList,
 } from "../src/types/trash";
+import { stripElectronIpcPrefix } from "../src/lib/user-error";
 
 let operationEpoch = 0;
 let profileId: string | null = null;
@@ -115,9 +116,8 @@ async function invoke(channel: string, ...args: unknown[]) {
   const result = await ipcRenderer
     .invoke(channel, ...args)
     .catch((error: unknown) => {
-      const message = (error instanceof Error ? error.message : String(error))
-        .replace(/^Error invoking remote method '[^']+':\s*/, "")
-        .replace(/^(?:(?:AppError|Error):\s*)+/, "");
+      const raw = error instanceof Error ? error.message : String(error);
+      const message = stripElectronIpcPrefix(raw) || "Operation failed.";
       throw new Error(message);
     });
   if (

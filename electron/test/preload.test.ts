@@ -32,12 +32,23 @@ it.each([
   ["clients:purgeTrash", "AppError", "Move clients to Trash before deleting them permanently.", () => api.clients.purgeTrash(["client-1"])],
   ["invoices:purgeTrash", "AppError", "Move invoices to Trash before deleting them permanently.", () => api.invoices.purgeTrash(["invoice-1"])],
   ["invoices:recordPayment", "Error", "Payment exceeds the outstanding balance.", () => api.invoices.recordPayment({ invoiceId: "invoice-1", amountCents: 100 })],
+  ["updates:install", "AppError", "BillFlow could not verify this installer's publisher.", () => api.updates!.install()],
 ] as const)("delivers a clean Error for %s", async (channel, name, message, call) => {
   vi.mocked(ipcRenderer.invoke).mockRejectedValueOnce(
     new Error(`Error invoking remote method '${channel}': ${name}: ${message}`),
   );
   await expect(call()).rejects.toMatchObject({ name: "Error", message });
   expect(vi.mocked(ipcRenderer.invoke).mock.lastCall?.[0]).toBe(channel);
+});
+
+it("strips leading Error: wrappers when non-Error strings reject from IPC", async () => {
+  vi.mocked(ipcRenderer.invoke).mockRejectedValueOnce(
+    "Error: Error invoking remote method 'updates:install': AppError: Downloaded installer failed integrity verification.",
+  );
+  await expect(api.updates!.install()).rejects.toMatchObject({
+    name: "Error",
+    message: "Downloaded installer failed integrity verification.",
+  });
 });
 
 it("preserves workspace errors and colons inside a message", async () => {

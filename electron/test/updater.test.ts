@@ -1,15 +1,22 @@
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   buildMacUpdateScript,
   checkForUpdates,
   compareSemver,
+  computeFileSha256,
   getDefaultUpdateChannel,
   getInstalledVersion,
+  hasWindowsPeHeader,
   normalizeVersion,
+  parseGitHubSha256Digest,
   selectReleaseAsset,
   setUpdateChannel,
   validateGitHubAssetUrl,
+  verifyDownloadedAssetIntegrity,
   type GitHubReleaseAssetPayload,
 } from "../updater";
 import { formatDisplayVersion, isDevVersion } from "../../src/lib/version";
@@ -253,5 +260,65 @@ describe("GitHub Releases App Updater", () => {
     expect(script).toContain("hdiutil detach");
     expect(script).toContain("open -n");
     expect(script).toContain("/Applications/BillFlow.previous.app");
+  });
+
+  it("parses GitHub sha256 asset digests and verifies downloaded file integrity", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "billflow-upd-test-"));
+    try {
+      const sampleFile = path.join(tmpDir, "BillFlow-Setup.exe");
+      const content = Buffer.from("MZ-fake-windows-installer-payload");
+      fs.writeFileSync(sampleFile, content);
+
+      const expectedHash = crypto
+        .createHash("sha256")
+        .update(content)
+        .digest("hex");
+
+      expect(parseGitHubSha256Digest(`sha256:${expectedHash.toUpperCase()}`)).toBe(
+        expectedHash,
+      );
+      expect(parseGitHubSha256Digest("md5:1234")).toBeNull();
+      expect(await computeFileSha256(sampleFile)).toBe(expectedHash);
+
+      const picked = selectReleaseAsset(
+        [
+          {
+            name: "BillFlow-Setup-0.5.0-x64.exe",
+            browser_download_url:
+              "https://github.com/Akatsuki-61/BillFlow/releases/download/v0.5.0/BillFlow-Setup-0.5.0-x64.exe",
+            size: content.length,
+            digest: `sha256:${expectedHash}`,
+          },
+        ],
+        "win32",
+        "x64",
+      );
+      expect(picked?.sha256).toBe(expectedHash);
+
+      await expect(
+        verifyDownloadedAssetIntegrity(sampleFile, picked),
+      ).resolves.toBeUndefined();
+
+      await expect(
+        verifyDownloadedAssetIntegrity(sampleFile, {
+          ...picked!,
+          sha256: "0".repeat(64),
+        }),
+      ).rejects.toThrow(/integrity verification/i);
+
+      await expect(
+        verifyDownloadedAssetIntegrity(sampleFile, {
+          ...picked!,
+          sizeBytes: content.length + 10,
+        }),
+      ).rejects.toThrow(/incomplete/i);
+
+      expect(hasWindowsPeHeader(sampleFile)).toBe(true);
+      const nonPeFile = path.join(tmpDir, "not-an-exe.bin");
+      fs.writeFileSync(nonPeFile, Buffer.from("PK\x03\x04"));
+      expect(hasWindowsPeHeader(nonPeFile)).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import packageJson from "../../package.json";
 import { isDevVersion } from "@/lib/version";
+import { formatUserErrorMessage } from "@/lib/user-error";
 import type { AppUpdateChannel, AppUpdateStatus } from "@/types/updates";
 
 const DEFAULT_CHANNEL: AppUpdateChannel = isDevVersion(packageJson.version)
@@ -101,10 +102,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
           ...statusRef.current,
           channel: targetChannel,
           state: "error",
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not check for updates right now.",
+          error: formatUserErrorMessage(
+            err,
+            "Could not check for updates right now.",
+          ),
           message: "Update check failed.",
         };
         setStatus(failed);
@@ -147,10 +148,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
         const failed: AppUpdateStatus = {
           ...statusRef.current,
           state: "error",
-          error:
-            err instanceof Error
-              ? err.message
-              : "Could not switch update channel.",
+          error: formatUserErrorMessage(
+            err,
+            "Could not switch update channel.",
+          ),
           message: "Failed to change update channel.",
         };
         setStatus(failed);
@@ -204,8 +205,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       const failed: AppUpdateStatus = {
         ...statusRef.current,
         state: "error",
-        error:
-          err instanceof Error ? err.message : "Failed to download update.",
+        error: formatUserErrorMessage(err, "Failed to download update."),
         message: "Update download failed.",
       };
       setStatus(failed);
@@ -230,8 +230,10 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       setStatus((prev) => ({
         ...prev,
         state: "error",
-        error:
-          err instanceof Error ? err.message : "Could not launch update installer.",
+        error: formatUserErrorMessage(
+          err,
+          "Could not launch update installer.",
+        ),
         message: "Installation failed.",
       }));
     }

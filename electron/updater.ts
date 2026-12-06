@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import https from "node:https";
+import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { app, BrowserWindow, shell } from "electron";
@@ -34,6 +35,13 @@ export interface GitHubReleaseAssetPayload {
   name?: string;
   browser_download_url?: string;
   size?: number;
+  digest?: string | null;
+}
+
+export function parseGitHubSha256Digest(digest: unknown): string | null {
+  if (typeof digest !== "string") return null;
+  const match = digest.trim().match(/^sha256:([a-fA-F0-9]{64})$/);
+  return match ? match[1].toLowerCase() : null;
 }
 
 export interface GitHubReleasePayload {
@@ -200,6 +208,7 @@ export function selectReleaseAsset(
     .filter(
       (a): a is Required<Pick<GitHubReleaseAssetPayload, "name" | "browser_download_url">> & {
         size?: number;
+        digest?: string | null;
       } =>
         typeof a.name === "string" &&
         a.name.trim().length > 0 &&
@@ -211,8 +220,21 @@ export function selectReleaseAsset(
       lower: a.name.trim().toLowerCase(),
       downloadUrl: a.browser_download_url,
       sizeBytes: typeof a.size === "number" && a.size > 0 ? a.size : 0,
+      sha256: parseGitHubSha256Digest(a.digest),
     }))
     .filter((a) => !a.lower.endsWith(".blockmap") && !a.lower.endsWith(".sha256"));
+
+  const toPublicAsset = (a: {
+    name: string;
+    downloadUrl: string;
+    sizeBytes: number;
+    sha256: string | null;
+  }): AppUpdateAsset => ({
+    name: a.name,
+    downloadUrl: a.downloadUrl,
+    sizeBytes: a.sizeBytes,
+    ...(a.sha256 ? { sha256: a.sha256 } : {}),
+  });
 
   const isArm = (name: string) => /(?:^|[-_. ])(?:arm64|aarch64|apple)(?:[-_. ]|$)/.test(name);
   const isIntel = (name: string) => /(?:^|[-_. ])(?:x64|x86_64|intel|amd64)(?:[-_. ]|$)/.test(name);
@@ -221,16 +243,22 @@ export function selectReleaseAsset(
     const dmgs = valid.filter((a) => a.lower.endsWith(".dmg"));
     const matches = arch === "arm64" ? isArm : isIntel;
     const wrongArch = arch === "arm64" ? isIntel : isArm;
-    return dmgs.find((a) => matches(a.lower) && !wrongArch(a.lower)) ??
-      dmgs.find((a) => isUniversal(a.lower)) ?? null;
+    const picked =
+      dmgs.find((a) => matches(a.lower) && !wrongArch(a.lower)) ??
+      dmgs.find((a) => isUniversal(a.lower)) ??
+      null;
+    return picked ? toPublicAsset(picked) : null;
   }
   if (platform === "win32" && arch === "x64") {
     // BillFlow publishes Windows installers for x64 only. Legacy x64 assets
     // may omit their architecture, but an explicitly different build never qualifies.
     const exes = valid.filter((a) => a.lower.endsWith(".exe") &&
       !isArm(a.lower) && !/(?:^|[-_. ])(?:ia32|x86|armv7)(?:[-_. ]|$)/.test(a.lower));
-    return exes.find((a) => isIntel(a.lower)) ??
-      exes.find((a) => a.lower.includes("setup")) ?? null;
+    const picked =
+      exes.find((a) => isIntel(a.lower)) ??
+      exes.find((a) => a.lower.includes("setup")) ??
+      null;
+    return picked ? toPublicAsset(picked) : null;
   }
   return null;
 }
@@ -877,6 +905,15 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
       fs.unlinkSync(destination);
       throw new Error("Downloaded installer was incomplete. Please try again.");
     }
+    if (asset.sha256) {
+      const actualHash = await computeFileSha256(destination);
+      if (actualHash !== asset.sha256) {
+        fs.unlinkSync(destination);
+        throw new Error(
+          "Downloaded installer failed integrity verification. Please try downloading again.",
+        );
+      }
+    }
 
     return setStatus({
       state: "downloaded",
@@ -930,37 +967,138 @@ const runVerifier = promisify(execFile);
 const unverifiedMessage =
   "BillFlow could not verify this installer’s publisher. Open the GitHub release page to update manually.";
 
-async function macPublisherRequirement(bundle: string): Promise<string> {
-  const { stderr } = await runVerifier("/usr/bin/codesign", ["-d", "--verbose=4", bundle]);
-  const team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(stderr)?.[1];
-  if (!team) throw new Error(unverifiedMessage);
-  const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
-  await verifyMacSignature(bundle, requirement);
-  return requirement;
+class UserFacingUpdateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UserFacingUpdateError";
+  }
 }
 
-async function verifyMacSignature(filePath: string, requirement: string) {
-  await runVerifier("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, filePath],
-    { timeout: 30_000 });
+export function computeFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    const stream = fs.createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("end", () => resolve(hash.digest("hex").toLowerCase()));
+    stream.on("error", reject);
+  });
+}
+
+export async function verifyDownloadedAssetIntegrity(
+  filePath: string,
+  asset: AppUpdateAsset | null,
+): Promise<void> {
+  const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+  if (!stat?.isFile()) {
+    throw new UserFacingUpdateError("Download the update before installing.");
+  }
+  if (asset?.sizeBytes && asset.sizeBytes > 0 && stat.size !== asset.sizeBytes) {
+    throw new UserFacingUpdateError(
+      "Downloaded installer appears incomplete. Please download the update again.",
+    );
+  }
+  if (asset?.sha256) {
+    const actualHash = await computeFileSha256(filePath);
+    if (actualHash !== asset.sha256.toLowerCase()) {
+      throw new UserFacingUpdateError(
+        "Downloaded installer failed integrity verification. Please download the update again.",
+      );
+    }
+  }
+}
+
+export function hasWindowsPeHeader(filePath: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(2);
+    const bytesRead = fs.readSync(fd, buf, 0, 2, 0);
+    return bytesRead === 2 && buf[0] === 0x4d && buf[1] === 0x5a;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close errors
+      }
+    }
+  }
+}
+
+async function getMacTeamIdentifier(bundle: string): Promise<string | null> {
+  try {
+    const { stderr } = await runVerifier("/usr/bin/codesign", [
+      "-d",
+      "--verbose=4",
+      bundle,
+    ]);
+    return /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(stderr)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyMacSignature(filePath: string, requirement?: string) {
+  const args = ["--verify", "--deep", "--strict"];
+  if (requirement) {
+    args.push("-R", requirement);
+  }
+  args.push(filePath);
+  await runVerifier("/usr/bin/codesign", args, { timeout: 30_000 });
+}
+
+async function readMacBundleIdentifier(appBundlePath: string): Promise<string> {
+  const plistPath = path.join(appBundlePath, "Contents", "Info.plist");
+  const { stdout } = await runVerifier(
+    "/usr/libexec/PlistBuddy",
+    ["-c", "Print :CFBundleIdentifier", plistPath],
+    { timeout: 10_000 },
+  );
+  return stdout.trim();
 }
 
 async function verifyWindowsInstaller(filePath: string) {
-  const powershell = path.join(process.env.SystemRoot || "C:\\Windows",
-    "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  if (!hasWindowsPeHeader(filePath)) {
+    throw new UserFacingUpdateError(
+      "The downloaded file is not a valid Windows installer. Open the GitHub release page to update manually.",
+    );
+  }
+
+  const powershell = path.join(
+    process.env.SystemRoot || "C:\\Windows",
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  // If the installed BillFlow.exe is Authenticode-signed, require the update
+  // installer to carry a valid signature from the exact same certificate.
+  // Unsigned community/free builds skip publisher cert matching and rely on
+  // HTTPS GitHub origin + SHA-256 digest verification above.
   const script = `
 $ErrorActionPreference = 'Stop'
 $current = Get-AuthenticodeSignature -LiteralPath $env:BILLFLOW_INSTALLED_EXE
+if ($current.Status -ne 'Valid' -or !$current.SignerCertificate) { exit 0 }
 $download = Get-AuthenticodeSignature -LiteralPath $env:BILLFLOW_UPDATE_EXE
-if ($current.Status -ne 'Valid' -or $download.Status -ne 'Valid' -or
-    !$current.SignerCertificate -or !$download.SignerCertificate -or
+if ($download.Status -ne 'Valid' -or !$download.SignerCertificate -or
     [Convert]::ToBase64String($current.SignerCertificate.RawData) -cne
       [Convert]::ToBase64String($download.SignerCertificate.RawData)) { exit 1 }
 `;
-  await runVerifier(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
-    timeout: 45_000,
-    windowsHide: true,
-    env: { ...process.env, BILLFLOW_INSTALLED_EXE: process.execPath, BILLFLOW_UPDATE_EXE: filePath },
-  });
+  await runVerifier(
+    powershell,
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      timeout: 45_000,
+      windowsHide: true,
+      env: {
+        ...process.env,
+        BILLFLOW_INSTALLED_EXE: process.execPath,
+        BILLFLOW_UPDATE_EXE: filePath,
+      },
+    },
+  );
 }
 
 export async function installDownloadedUpdate(): Promise<{
@@ -968,68 +1106,173 @@ export async function installDownloadedUpdate(): Promise<{
   mode: "in-place" | "installer" | "opened-dmg";
 }> {
   const filePath = updateStatus.downloadedFilePath;
-  if (updateStatus.state === "installing") throw new Error("An update is already being installed.");
+  if (updateStatus.state === "installing")
+    throw new Error("An update is already being installed.");
   if (!filePath || !fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) {
     throw new Error("Download the update before installing.");
   }
 
-  setStatus({ state: "installing", message: "Verifying the BillFlow installer…", error: null });
+  setStatus({
+    state: "installing",
+    message: "Verifying the BillFlow installer…",
+    error: null,
+  });
   let mountPoint: string | undefined;
   let scriptPath: string | undefined;
   try {
+    await verifyDownloadedAssetIntegrity(filePath, updateStatus.asset);
+
     if (process.platform === "win32") {
       await verifyWindowsInstaller(filePath);
-      const child = spawn(filePath, [], { detached: true, stdio: "ignore", windowsHide: false });
-      await new Promise<void>((resolve, reject) => child.once("spawn", resolve).once("error", reject));
+      const child = spawn(filePath, [], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      });
+      await new Promise<void>((resolve, reject) =>
+        child.once("spawn", resolve).once("error", reject),
+      );
       child.unref();
       setTimeout(() => quitAppFn(), 400);
       return { started: true, mode: "installer" };
     }
 
-    if (process.platform !== "darwin") throw new Error(unverifiedMessage);
-    const targetAppPath = getCurrentMacAppBundlePath();
-    if (!targetAppPath || !filePath.toLowerCase().endsWith(".dmg")) throw new Error(unverifiedMessage);
-    const requirement = await macPublisherRequirement(targetAppPath);
-    await verifyMacSignature(filePath, requirement);
-    mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), "billflow-update-mnt-"));
-    await runVerifier("/usr/bin/hdiutil",
-      ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint, filePath],
-      { timeout: 45_000 });
-    const sourceAppPath = path.join(mountPoint, "BillFlow.app");
-    if (!fs.lstatSync(sourceAppPath).isDirectory()) throw new Error(unverifiedMessage);
-    await verifyMacSignature(sourceAppPath, `${requirement} and identifier "com.billflow.desktop"`);
-    await runVerifier("/usr/sbin/spctl", ["--assess", "--type", "execute", sourceAppPath], { timeout: 45_000 });
-    await runVerifier("/usr/bin/lipo", ["-verify_arch", process.arch === "arm64" ? "arm64" : "x86_64",
-      path.join(sourceAppPath, "Contents", "MacOS", "BillFlow")], { timeout: 15_000 });
+    if (process.platform !== "darwin") {
+      throw new UserFacingUpdateError(
+        "Automatic installation is not supported on this platform. Open the GitHub release page to update manually.",
+      );
+    }
+    if (!filePath.toLowerCase().endsWith(".dmg")) {
+      throw new UserFacingUpdateError(
+        "Expected a macOS disk image (.dmg). Open the GitHub release page to update manually.",
+      );
+    }
 
-    if (!canInstallInPlaceNow()) {
-      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], { timeout: 20_000 });
+    const targetAppPath = getCurrentMacAppBundlePath();
+    const team = targetAppPath
+      ? await getMacTeamIdentifier(targetAppPath)
+      : null;
+
+    if (team && targetAppPath) {
+      const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
+      await verifyMacSignature(targetAppPath, requirement);
+      await verifyMacSignature(filePath, requirement);
+    }
+
+    mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), "billflow-update-mnt-"));
+    await runVerifier(
+      "/usr/bin/hdiutil",
+      ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint, filePath],
+      { timeout: 45_000 },
+    );
+    const sourceAppPath = path.join(mountPoint, "BillFlow.app");
+    if (!fs.lstatSync(sourceAppPath, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new UserFacingUpdateError(
+        "The downloaded disk image does not contain BillFlow.app. Open the GitHub release page to update manually.",
+      );
+    }
+
+    const bundleId = await readMacBundleIdentifier(sourceAppPath);
+    if (bundleId !== "com.billflow.desktop") {
+      throw new UserFacingUpdateError(unverifiedMessage);
+    }
+
+    if (team) {
+      const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
+      await verifyMacSignature(
+        sourceAppPath,
+        `${requirement} and identifier "com.billflow.desktop"`,
+      );
+      await runVerifier(
+        "/usr/sbin/spctl",
+        ["--assess", "--type", "execute", sourceAppPath],
+        { timeout: 45_000 },
+      );
+    } else {
+      // Ad-hoc signed community/free build: verify deep bundle code signature
+      // integrity without requiring a paid Apple Developer ID or notarization.
+      await verifyMacSignature(sourceAppPath);
+    }
+
+    try {
+      await runVerifier(
+        "/usr/bin/lipo",
+        [
+          "-verify_arch",
+          process.arch === "arm64" ? "arm64" : "x86_64",
+          path.join(sourceAppPath, "Contents", "MacOS", "BillFlow"),
+        ],
+        { timeout: 15_000 },
+      );
+    } catch {
+      throw new UserFacingUpdateError(
+        "The downloaded update does not match this Mac’s processor architecture. Open the GitHub release page to download the matching build.",
+      );
+    }
+
+    if (!targetAppPath || !canInstallInPlaceNow()) {
+      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], {
+        timeout: 20_000,
+      });
       fs.rmdirSync(mountPoint);
       mountPoint = undefined;
       const error = await shell.openPath(filePath);
-      if (error) throw new Error(error);
-      setStatus({ state: "downloaded", message: "Opened the verified disk image. Drag BillFlow into Applications." });
+      if (error) throw new UserFacingUpdateError(error);
+      setStatus({
+        state: "downloaded",
+        message:
+          "Opened the verified disk image. Drag BillFlow into Applications.",
+      });
       return { started: true, mode: "opened-dmg" };
     }
 
-    scriptPath = path.join(os.tmpdir(), `billflow-apply-update-${process.pid}-${Date.now()}.sh`);
-    fs.writeFileSync(scriptPath, buildMacUpdateScript({
-      pid: process.pid, sourceAppPath, targetAppPath, mountPoint, dmgPath: filePath, scriptPath,
-    }), { mode: 0o700, flag: "wx" });
-    const helper = spawn("/bin/sh", [scriptPath], { detached: true, stdio: "ignore" });
-    await new Promise<void>((resolve, reject) => helper.once("spawn", resolve).once("error", reject));
+    scriptPath = path.join(
+      os.tmpdir(),
+      `billflow-apply-update-${process.pid}-${Date.now()}.sh`,
+    );
+    fs.writeFileSync(
+      scriptPath,
+      buildMacUpdateScript({
+        pid: process.pid,
+        sourceAppPath,
+        targetAppPath,
+        mountPoint,
+        dmgPath: filePath,
+        scriptPath,
+      }),
+      { mode: 0o700, flag: "wx" },
+    );
+    const helper = spawn("/bin/sh", [scriptPath], {
+      detached: true,
+      stdio: "ignore",
+    });
+    await new Promise<void>((resolve, reject) =>
+      helper.once("spawn", resolve).once("error", reject),
+    );
     helper.unref();
     setTimeout(() => quitAppFn(), 400);
     return { started: true, mode: "in-place" };
   } catch (error) {
     if (mountPoint) {
-      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], { timeout: 20_000 }).catch(() => {});
-      try { fs.rmdirSync(mountPoint); } catch { /* Already detached or in use. */ }
+      await runVerifier("/usr/bin/hdiutil", ["detach", mountPoint], {
+        timeout: 20_000,
+      }).catch(() => {});
+      try {
+        fs.rmdirSync(mountPoint);
+      } catch {
+        /* Already detached or in use. */
+      }
     }
     if (scriptPath) fs.rmSync(scriptPath, { force: true });
     console.warn("[updater] Installer could not be verified or opened:", error);
-    setStatus({ state: "error", message: "Update installation stopped.", error: unverifiedMessage });
-    throw new Error(unverifiedMessage);
+    const displayMessage =
+      error instanceof UserFacingUpdateError ? error.message : unverifiedMessage;
+    setStatus({
+      state: "error",
+      message: "Update installation failed.",
+      error: displayMessage,
+    });
+    throw new Error(displayMessage);
   }
 }
 
