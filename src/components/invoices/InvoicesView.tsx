@@ -17,6 +17,7 @@ import {
 import { buildSampleInvoice } from "./sample-invoice";
 import { ImportCompletedTasksModal } from "./ImportCompletedTasksModal";
 import { PaymentInspectionModal } from "./PaymentInspectionModal";
+import { InvoiceBulkImportControl } from "./InvoiceBulkImport";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -2444,6 +2445,17 @@ export default function InvoicesView() {
             <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
             <span>Smart Capture</span>
           </button>
+          <InvoiceBulkImportControl
+            clients={clients}
+            defaultCurrency={(settings?.defaultCurrency || activeCurrency || "USD") as Currency}
+            defaultDueDays={settings?.defaultDueDays ?? 7}
+            createInvoice={createInvoice}
+            onImported={async (count) => {
+              await refresh();
+              showToast(`Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`);
+            }}
+            onError={(msg) => showToast(msg, "error")}
+          />
           <Button variant="primary" type="button" onClick={handleOpenAddModal}>
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
@@ -2690,19 +2702,10 @@ export default function InvoicesView() {
                 </div>
                 <div>
                   <div className="summary-value">{money(pastDue)}</div>
-                  <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <p className="summary-caption">
-                      {overdue.length} past-due invoice
-                      {overdue.length === 1 ? "" : "s"}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowOverdueSummary(true)}
-                      className="text-[11px] text-accent hover:underline font-medium cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Breakdown →
-                    </button>
-                  </div>
+                  <p className="summary-caption mt-0.5">
+                    {overdue.length} past-due invoice
+                    {overdue.length === 1 ? "" : "s"}
+                  </p>
                 </div>
                 <MonthlyBars
                   label={`Unpaid by due month · ${primaryCurrency}`}
@@ -2974,7 +2977,6 @@ export default function InvoicesView() {
                               title={`View invoice design ${inv.code}`}
                             >
                               <span>{inv.code}</span>
-                              <Eye className={`w-3 h-3 ${ACCENT_ICON_CLASS}`} />
                               {!inv.clientId &&
                               !isDeletedClientSnapshot(inv.clientSnapshot)
                                 ? " · Temporary"
