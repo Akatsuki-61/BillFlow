@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, CheckCircle2, RotateCcw, X } from "@/components/icons";
+import { AlertCircle, CheckCircle2, Info, RotateCcw, X } from "@/components/icons";
 import { MotionSurface } from "@/components/ui/MotionSurface";
 
 export interface ToastBannerAction {
@@ -55,6 +55,8 @@ export function ToastBanner({
         {icon ??
           (isError ? (
             <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={2} />
+          ) : variant === "info" ? (
+            <Info className="w-4 h-4 shrink-0" strokeWidth={2} />
           ) : (
             <CheckCircle2
               className="success-confirm-pulse rounded-full w-4 h-4 shrink-0"

@@ -33,7 +33,11 @@ import {
 } from "@/components/ui/Workspace";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import { useToast } from "@/context/ToastContext";
+import {
+  useToast,
+  type ToastOptions,
+  type ToastVariant,
+} from "@/context/ToastContext";
 import { AnimatePresence, m } from "motion/react";
 import {
   SPRING_MENU_POPOVER,
@@ -136,6 +140,14 @@ const RecurringRulesTab = dynamic(
 );
 
 const ACCENT_ICON_CLASS = "text-accent-deep-solid dark:text-accent";
+
+const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  DRAFT: "Draft",
+  UNPAID: "Unpaid",
+  ADVANCE_PAID: "Advance Paid",
+  PAID: "Paid",
+  OVERDUE: "Overdue",
+};
 
 type FilterTab =
   "All Invoices" | "Advance Paid" | "Drafts" | "Overdue" | "Paid";
@@ -355,8 +367,15 @@ export default function InvoicesView() {
   const { showToast: pushToast } = useToast();
 
   const showToast = React.useCallback(
-    (message: string, type: "success" | "error" = "success") => {
-      pushToast(message, { type, durationMs: 3800 });
+    (
+      message: string,
+      variantOrOptions: ToastVariant | ToastOptions = "success",
+    ) => {
+      const opts: ToastOptions =
+        typeof variantOrOptions === "string"
+          ? { type: variantOrOptions }
+          : variantOrOptions;
+      pushToast(message, { durationMs: 3800, ...opts });
     },
     [pushToast],
   );
@@ -1304,13 +1323,16 @@ export default function InvoicesView() {
       await window.billflow!.invoices.setStatuses(targetIds, nextStatus);
       await refresh();
       setSelectedIds([]);
-      showToast("Invoice statuses updated.");
+      showToast(
+        `Updated ${targetIds.length} invoice${targetIds.length === 1 ? "" : "s"} to ${INVOICE_STATUS_LABELS[nextStatus]}.`,
+        { type: "success", dedupeKey: "invoice-status-change" },
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to update invoice statuses.";
-      showToast(msg, "error");
+      showToast(msg, { type: "error", dedupeKey: "invoice-status-change" });
     } finally {
       setUpdatingBulkStatus(false);
     }
@@ -1322,48 +1344,90 @@ export default function InvoicesView() {
       const inv = allInvoices.find((i) => i.id === id);
       if (!inv) return;
 
-      if (nextStatus === "PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
-        const needed = inv.amountCents - (inv.paidCents || 0);
-        if (needed <= 0) {
-          showToast("Invoice is already fully paid.");
-          return;
-        }
-        handleOpenPayment(inv, "full");
+      setStatusMenu(null);
+      setActionMenu(null);
+
+      if (inv.status === nextStatus) {
+        showToast(
+          `${inv.code} is already marked as ${INVOICE_STATUS_LABELS[nextStatus]}.`,
+          { type: "info", dedupeKey: "invoice-status-change" },
+        );
         return;
       }
 
+      if (nextStatus === "PAID") {
+        const currentPaid = inv.paidCents || 0;
+        const needed = inv.amountCents - currentPaid;
+        if (needed <= 0 && currentPaid > 0) {
+          showToast(`${inv.code} is already fully paid.`, {
+            type: "info",
+            dedupeKey: "invoice-status-change",
+          });
+          return;
+        }
+        if (needed > 0) {
+          handleOpenPayment(inv, "full");
+          return;
+        }
+      }
+
       if (nextStatus === "ADVANCE_PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
+        const currentPaid = inv.paidCents || 0;
+        if (currentPaid >= inv.amountCents && currentPaid > 0) {
+          showToast(
+            `Cannot change ${inv.code} to Advance Paid because it is already fully paid. Reverse or correct recorded payments first.`,
+            { type: "error", dedupeKey: "invoice-status-change" },
+          );
+          return;
+        }
         const existingAdvance = inv.advanceCents ?? 0;
         const targetAdvance =
           existingAdvance > 0
             ? existingAdvance
             : Math.round(inv.amountCents * 0.5);
-        if (existingAdvance <= 0) {
-          void updateInvoice(id, { advanceCents: targetAdvance });
-        }
-        const currentPaid = inv.paidCents || 0;
-        if (currentPaid >= targetAdvance && currentPaid > 0) {
-          showToast("Advance payment has already been recorded.");
+        if (targetAdvance <= 0) {
+          showToast(
+            `Cannot mark ${inv.code} as Advance Paid because its invoice total is zero.`,
+            { type: "error", dedupeKey: "invoice-status-change" },
+          );
           return;
         }
-        handleOpenPayment(inv, "advance");
+        if (currentPaid >= targetAdvance && currentPaid > 0) {
+          showToast(
+            `Advance payment has already been recorded for ${inv.code}.`,
+            { type: "info", dedupeKey: "invoice-status-change" },
+          );
+          return;
+        }
+        if (existingAdvance <= 0) {
+          await updateInvoice(id, { advanceCents: targetAdvance });
+        }
+        handleOpenPayment(
+          existingAdvance <= 0 ? { ...inv, advanceCents: targetAdvance } : inv,
+          "advance",
+        );
         return;
       }
 
-      await setInvoiceStatus(id, nextStatus);
-      setStatusMenu(null);
-      setActionMenu(null);
-      showToast(`Invoice status updated to ${nextStatus}.`);
+      const updated = await setInvoiceStatus(id, nextStatus);
+      const actualStatus = updated?.status ?? nextStatus;
+      if (actualStatus !== nextStatus) {
+        showToast(
+          `Could not change ${inv.code} to ${INVOICE_STATUS_LABELS[nextStatus]}. Status remains ${INVOICE_STATUS_LABELS[actualStatus]}.`,
+          { type: "error", dedupeKey: "invoice-status-change" },
+        );
+        return;
+      }
+      showToast(
+        `${inv.code} marked as ${INVOICE_STATUS_LABELS[actualStatus]}.`,
+        { type: "success", dedupeKey: "invoice-status-change" },
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to update status";
-      showToast(msg, "error");
+      showToast(msg, { type: "error", dedupeKey: "invoice-status-change" });
     }
   };
 
@@ -3079,12 +3143,7 @@ export default function InvoicesView() {
                             className="record-status-dot"
                             aria-hidden="true"
                           />
-                          <span>
-                            {inv.status === "ADVANCE_PAID"
-                              ? "Advance paid"
-                              : inv.status.charAt(0) +
-                                inv.status.slice(1).toLowerCase()}
-                          </span>
+                          <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
                           <ChevronDown className="w-3 h-3 opacity-50" />
                         </button>
                       </td>
@@ -4336,11 +4395,11 @@ export default function InvoicesView() {
                         }
                         className="ui-field w-full px-3.5 cursor-pointer"
                       >
-                        <option value="DRAFT">DRAFT</option>
-                        <option value="UNPAID">UNPAID</option>
-                        <option value="ADVANCE_PAID">ADVANCE_PAID</option>
-                        <option value="PAID">PAID</option>
-                        <option value="OVERDUE">OVERDUE</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="UNPAID">Unpaid</option>
+                        <option value="ADVANCE_PAID">Advance Paid</option>
+                        <option value="PAID">Paid</option>
+                        <option value="OVERDUE">Overdue</option>
                       </select>
                     </div>
                   </div>
@@ -4847,6 +4906,20 @@ export default function InvoicesView() {
               },
             ].map((opt, idx) => {
               const isCurrent = statusMenu.invoice.status === opt.value;
+              const paidCents = statusMenu.invoice.paidCents || 0;
+              const advanceCents = statusMenu.invoice.advanceCents || 0;
+              const isFullyPaid =
+                paidCents > 0 && paidCents >= statusMenu.invoice.amountCents;
+              const hasAdvanceCovered =
+                advanceCents > 0 && paidCents >= advanceCents;
+              const blockedReason =
+                !isCurrent &&
+                ((opt.value === "DRAFT" && paidCents > 0) ||
+                  (isFullyPaid && opt.value !== "PAID") ||
+                  (hasAdvanceCovered &&
+                    (opt.value === "UNPAID" || opt.value === "OVERDUE")))
+                  ? "Reverse recorded payments first"
+                  : null;
               return (
                 <m.button
                   key={opt.value}
@@ -4864,7 +4937,9 @@ export default function InvoicesView() {
                   className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors ${
                     isCurrent
                       ? "bg-surface-neutral-50/80 font-semibold text-accent"
-                      : ""
+                      : blockedReason
+                        ? "opacity-65"
+                        : ""
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -4874,7 +4949,7 @@ export default function InvoicesView() {
                     <div>
                       <div className="text-xs leading-none">{opt.label}</div>
                       <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
-                        {opt.desc}
+                        {blockedReason ?? opt.desc}
                       </div>
                     </div>
                   </div>
@@ -5167,11 +5242,11 @@ export default function InvoicesView() {
             </div>
             {(
               [
-                { value: "UNPAID", label: "UNPAID" },
-                { value: "ADVANCE_PAID", label: "ADVANCE PAID" },
-                { value: "PAID", label: "PAID" },
-                { value: "OVERDUE", label: "OVERDUE" },
-                { value: "DRAFT", label: "DRAFT" },
+                { value: "UNPAID", label: "Unpaid" },
+                { value: "ADVANCE_PAID", label: "Advance Paid" },
+                { value: "PAID", label: "Paid" },
+                { value: "OVERDUE", label: "Overdue" },
+                { value: "DRAFT", label: "Draft" },
               ] as { value: InvoiceStatus; label: string }[]
             ).map((s) => (
               <button
