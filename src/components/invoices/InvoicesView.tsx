@@ -115,11 +115,12 @@ import {
   parseAmountToCents,
 } from "@/lib/format";
 import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
-import type {
-  InvoiceWithClient,
-  InvoiceStatus,
-  InvoiceWorkflowStage,
-  Currency,
+import {
+  CLIENT_CATEGORY_OPTIONS,
+  type InvoiceWithClient,
+  type InvoiceStatus,
+  type InvoiceWorkflowStage,
+  type Currency,
 } from "@/types/billing";
 import type { AttachmentItem } from "@/types/workflow";
 import type { TaskItem } from "@/types/tasks";
@@ -3397,13 +3398,7 @@ export default function InvoicesView() {
                         value={clientCategory}
                         onChange={(e) => setClientCategory(e.target.value)}
                       >
-                        {[
-                          "Enterprise",
-                          "Corporate",
-                          "Small Business",
-                          "Startup",
-                          "Retainer",
-                        ].map((value) => (
+                        {CLIENT_CATEGORY_OPTIONS.map((value) => (
                           <option key={value}>{value}</option>
                         ))}
                       </select>

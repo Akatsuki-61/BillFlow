@@ -7,7 +7,16 @@ export type InvoiceTemplateId =
   | "apex-orange"
   | "noir-crimson";
 
-export type ClientCategory = "Enterprise" | "Startup" | "Agency" | string;
+export const CLIENT_CATEGORY_OPTIONS = [
+  "Enterprise",
+  "Startup",
+  "Agency",
+  "Small Business",
+  "SMB",
+  "Individual",
+] as const;
+
+export type ClientCategory = (typeof CLIENT_CATEGORY_OPTIONS)[number] | string;
 
 export interface Client {
   archivedAt?: string | null;

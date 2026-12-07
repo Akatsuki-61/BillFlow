@@ -56,10 +56,11 @@ import {
   getCurrencySymbol,
 } from "@/lib/format";
 import { openExternalLink } from "@/lib/deliveryUrl";
-import type {
-  ClientWithStats,
-  Currency,
-  InvoiceWithClient,
+import {
+  CLIENT_CATEGORY_OPTIONS,
+  type ClientWithStats,
+  type Currency,
+  type InvoiceWithClient,
 } from "@/types/billing";
 
 const ProjectMarginDrawer = dynamic(
@@ -69,15 +70,6 @@ const ProjectMarginDrawer = dynamic(
     ),
   { ssr: false, loading: () => null },
 );
-
-const CLIENT_CATEGORY_OPTIONS = [
-  "Enterprise",
-  "Startup",
-  "Agency",
-  "Small Business",
-  "SMB",
-  "Individual",
-] as const;
 
 function ClientsContent() {
   const reporting = useReportingData();
