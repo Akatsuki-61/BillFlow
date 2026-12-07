@@ -37,11 +37,6 @@ export function Dialog({
     <MotionSurface
       kind="dialog"
       className={`app-dialog-backdrop app-no-drag${backdropClassName ? ` ${backdropClassName}` : ""}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
     >
       <MotionSurface
         kind="panel"
