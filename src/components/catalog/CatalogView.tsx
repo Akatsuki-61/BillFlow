@@ -8,10 +8,7 @@ import {
 } from "@/context/ReportingContext";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
-import {
-  IconCrossfade,
-  MotionPresence,
-} from "@/components/ui/MotionSurface";
+import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
 import { Dialog } from "@/components/ui/Dialog";
 import { AnimatePresence, m } from "motion/react";
@@ -31,10 +28,6 @@ import {
   X,
   FileSpreadsheet,
   Trash2,
-  Info,
-  Download,
-  Copy,
-  Check,
   FileText,
   RotateCcw,
 } from "@/components/icons";
@@ -47,7 +40,7 @@ import {
 import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
 import type { CatalogItem, CatalogIconType, Currency } from "@/types/billing";
 import "./catalog.css";
-import { parseCatalogCsv } from "@/lib/catalog-import";
+import { CatalogBulkImportControl } from "./CatalogBulkImport";
 
 const getCurrencyPrefix = (currency: string) => {
   switch (currency.toUpperCase()) {
@@ -106,12 +99,6 @@ export default function CatalogView() {
 
   // Modals state
   const [showNewItemModal, setShowNewItemModal] = useState(false);
-  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
-  const [showImportInfoModal, setShowImportInfoModal] = useState(false);
-  const [activeGuideTab, setActiveGuideTab] = useState<
-    "table" | "csv" | "excel"
-  >("table");
-  const [copied, setCopied] = useState(false);
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
   const [deletingItem, setDeletingItem] = useState<CatalogItem | null>(null);
 
@@ -125,49 +112,6 @@ export default function CatalogView() {
     settings?.defaultCurrency || activeCurrency || "LKR",
   );
   const [invoiceDueDate, setInvoiceDueDate] = useState<string>("");
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const downloadSampleCSV = () => {
-    const csvContent =
-      `title,category,sku,price,currency,unit,description\n` +
-      `"Full-Stack Web Application","Development","DEV-FS-01",250000.00,"LKR","sprint","Complete Next.js, Node.js and SQLite development sprint"\n` +
-      `"Brand Identity & Design System","Design","DSGN-UI-02",95000.00,"LKR","package","Logo system, Figma UI kit, and typography standards"\n` +
-      `"Cloud Infrastructure Assessment","Consulting","CONS-AUD-03",60000.00,"LKR","audit","Security, Docker deployment, and database performance review"\n` +
-      `"Enterprise Software License","Licensing","LIC-PRO-04",350000.00,"LKR","year","Multi-seat business software license with ongoing updates"`;
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", "billflow-catalog-template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const copySampleCSV = () => {
-    const csvText =
-      `title,category,sku,price,currency,unit,description\n` +
-      `"Full-Stack Web Application","Development","DEV-FS-01",250000.00,"LKR","sprint","Complete Next.js, Node.js and SQLite development sprint"\n` +
-      `"Brand Identity & Design System","Design","DSGN-UI-02",95000.00,"LKR","package","Logo system, Figma UI kit, and typography standards"\n` +
-      `"Cloud Infrastructure Assessment","Consulting","CONS-AUD-03",60000.00,"LKR","audit","Security, Docker deployment, and database performance review"\n` +
-      `"Enterprise Software License","Licensing","LIC-PRO-04",350000.00,"LKR","year","Multi-seat business software license with ongoing updates"`;
-
-    void navigator.clipboard
-      .writeText(csvText)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      })
-      .catch(() =>
-        showToast(
-          "Could not copy CSV. Download the template instead.",
-          "error",
-        ),
-      );
-  };
 
   // New Item Form state
   const [newTitle, setNewTitle] = useState("");
@@ -502,34 +446,6 @@ export default function CatalogView() {
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || saving) return;
-    setSaving(true);
-    try {
-      if (!file.name.toLowerCase().endsWith(".csv"))
-        throw new Error("Export Excel as CSV, then select the CSV file.");
-      if (file.size > 5 * 1024 * 1024)
-        throw new Error("CSV files must be under 5 MB.");
-      const items = parseCatalogCsv(await file.text());
-      const count = await bulkImportCatalogItems(items);
-      showToast(
-        `Imported ${count} new items; identical existing SKUs were skipped.`,
-      );
-      setShowBulkImportModal(false);
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Could not import Catalog items.",
-        "error",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const renderIcon = (type: CatalogItem["iconType"]) => {
     switch (type) {
       case "code":
@@ -569,14 +485,19 @@ export default function CatalogView() {
       {/* Top Header */}
       <PageHeader title="Catalog">
         <div className="flex items-center gap-3">
-          <Button
-            variant="secondary"
-            onClick={() => setShowBulkImportModal(true)}
-            className="gap-2"
-          >
-            <Download className="w-4 h-4" strokeWidth={1.8} />
-            <span>Bulk Import</span>
-          </Button>
+          <CatalogBulkImportControl
+            existingSkus={new Set(catalogItems.map((item) => item.sku.trim().toLowerCase()))}
+            defaultCurrency={(settings?.defaultCurrency || activeCurrency || "LKR") as Currency}
+            bulkImportCatalogItems={bulkImportCatalogItems}
+            onImported={(count, skippedCount) => {
+              showToast(
+                skippedCount > 0
+                  ? `Imported ${count} new catalog ${count === 1 ? "item" : "items"}; ${skippedCount} duplicate SKU${skippedCount === 1 ? " was" : "s were"} skipped.`
+                  : `Imported ${count} catalog ${count === 1 ? "item" : "items"}.`,
+              );
+            }}
+            onError={(message) => showToast(message, "error")}
+          />
 
           <Button
             variant="primary"
@@ -1245,73 +1166,6 @@ export default function CatalogView() {
           </Dialog>
         )}
 
-        {/* Bulk Import Modal */}
-        {showBulkImportModal && (
-          <Dialog
-            key="catalog-import"
-            onClose={() => setShowBulkImportModal(false)}
-            width={560}
-          >
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-semibold text-content-neutral-900">
-                  Bulk Import Items
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowImportInfoModal(true)}
-                  title="View CSV / Excel format guide"
-                  className="p-1 text-content-neutral-400 hover:text-content-purple-600 hover:bg-surface-purple-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Info className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileUpload}
-                accept=".csv"
-                className="hidden"
-              />
-
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="mt-4 p-8 border-2 border-dashed border-line-neutral-200 rounded-2xl text-center hover:border-line-purple-400 hover:bg-surface-purple-50/20 transition-all cursor-pointer group"
-              >
-                <FileSpreadsheet className="w-10 h-10 text-content-neutral-400 group-hover:text-content-purple-600 mx-auto mb-2 transition-colors" />
-                <p className="text-sm font-semibold text-content-neutral-800 group-hover:text-content-purple-700 transition-colors">
-                  Upload CSV or Excel file
-                </p>
-                <p className="text-xs text-content-neutral-400 mt-1">
-                  Drag and drop your catalog spreadsheet here or click to browse
-                </p>
-              </div>
-
-              <p className="mt-3 px-1 text-xs text-content-neutral-500">
-                Supports CSV; export Excel sheets as CSV first.
-              </p>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setShowBulkImportModal(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Choose File to Import
-              </Button>
-            </div>
-          </Dialog>
-        )}
-
         {/* Quick Create Invoice for Catalog Item Modal */}
         {quickInvoiceItem && (
           <Dialog
@@ -1460,449 +1314,6 @@ export default function CatalogView() {
                 </Button>
               </div>
             </form>
-          </Dialog>
-        )}
-
-        {/* Bulk Import Information / Guide Modal */}
-        {showImportInfoModal && (
-          <Dialog
-            key="catalog-import-guide"
-            onClose={() => setShowImportInfoModal(false)}
-            width={960}
-          >
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-surface-purple-50 text-content-purple-600 flex items-center justify-center border border-line-purple-100 shrink-0">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-content-neutral-900">
-                    Bulk Import File Format Guide
-                  </h3>
-                  <p className="text-xs text-content-neutral-500 mt-0.5">
-                    How to structure CSV files, including sheets exported from
-                    Excel.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              {/* Guide Tabs */}
-              <div className="mt-4">
-                <div className="import-guide-tab-bar">
-                  {(
-                    [
-                      { id: "table", label: "Column Structure & Rules" },
-                      { id: "csv", label: "Sample CSV Format" },
-                      { id: "excel", label: "Excel → CSV Guidelines" },
-                    ] as const
-                  ).map((tab) => {
-                    const isActive = activeGuideTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveGuideTab(tab.id)}
-                        className={`import-guide-tab relative active:scale-[0.97] ${isActive ? "import-guide-tab-active" : ""}`}
-                      >
-                        {isActive && (
-                          <m.span
-                            layoutId="catalog-guide-tab-pill"
-                            transition={SPRING_NAV_GLIDE}
-                            className="absolute inset-0 rounded-lg bg-surface dark:bg-[#22222c] shadow-xs border border-line-neutral-200/80 dark:border-[#343444]"
-                          />
-                        )}
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Tab 1: Column Structure & Rules */}
-              {activeGuideTab === "table" && (
-                <div className="mt-5 space-y-4">
-                  <div className="overflow-x-auto rounded-xl border border-line-neutral-200">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-surface-neutral-50 border-b border-line-neutral-200 text-content-neutral-600 font-semibold uppercase tracking-wider text-[11px]">
-                          <th className="py-2.5 px-3">Column Name</th>
-                          <th className="py-2.5 px-3">Required</th>
-                          <th className="py-2.5 px-3">Type</th>
-                          <th className="py-2.5 px-3">Example Values</th>
-                          <th className="py-2.5 px-3">
-                            Description & Valid Values
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line-neutral-100 text-content-neutral-700">
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            title
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-emerald-100 text-content-emerald-800">
-                              REQUIRED
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Text
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-content-neutral-900">
-                            Full-Stack Sprint
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            The product or service name displayed in catalog.
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            category
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-emerald-100 text-content-emerald-800">
-                              REQUIRED
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Option
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-content-purple-700">
-                            Development
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            Must be one of:{" "}
-                            <strong className="text-content-neutral-900">
-                              Development
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              Design
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              Consulting
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              Licensing
-                            </strong>
-                            .
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            sku
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-emerald-100 text-content-emerald-800">
-                              REQUIRED
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Text
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-content-neutral-800">
-                            DEV-FS-01
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            Stock Keeping Unit code (unique product code
-                            identifier).
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            price
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-emerald-100 text-content-emerald-800">
-                              REQUIRED
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Number
-                          </td>
-                          <td className="py-2.5 px-3 font-semibold text-content-neutral-900">
-                            250000.00
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            Plain numeric amount. Do not include currency
-                            symbols ($ or Rs.).
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            currency
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-neutral-100 text-content-neutral-600">
-                              OPTIONAL
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Code (3-letter)
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-content-neutral-900">
-                            LKR
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            Currency code:{" "}
-                            <strong className="text-content-neutral-900">
-                              LKR
-                            </strong>{" "}
-                            (Sri Lankan Rupees),{" "}
-                            <strong className="text-content-neutral-900">
-                              USD
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              EUR
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              GBP
-                            </strong>
-                            ,{" "}
-                            <strong className="text-content-neutral-900">
-                              CAD
-                            </strong>
-                            . Defaults to LKR.
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            unit
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-neutral-100 text-content-neutral-600">
-                              OPTIONAL
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Text
-                          </td>
-                          <td className="py-2.5 px-3 font-medium text-content-neutral-900">
-                            sprint
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            e.g. <span className="font-mono">/ Hourly</span>,{" "}
-                            <span className="font-mono">package</span>,{" "}
-                            <span className="font-mono">sprint</span>,{" "}
-                            <span className="font-mono">month</span>,{" "}
-                            <span className="font-mono">license</span>. Defaults
-                            to / Hourly.
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-content-neutral-900 bg-surface-neutral-50/50">
-                            description
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-neutral-100 text-content-neutral-600">
-                              OPTIONAL
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-500">
-                            Text
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-700">
-                            Scope deliverable details...
-                          </td>
-                          <td className="py-2.5 px-3 text-content-neutral-600">
-                            Detailed description of the deliverables and scope.
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="p-3.5 bg-surface-purple-50/70 border border-line-purple-200/80 rounded-xl text-xs text-content-purple-900 space-y-1">
-                    <p className="font-semibold flex items-center gap-1.5">
-                      <Info className="w-4 h-4 text-content-purple-600 shrink-0" />
-                      Important Header Row Requirement
-                    </p>
-                    <p className="text-content-purple-800">
-                      Row 1 of your spreadsheet must contain the exact column
-                      names above (in any case). Data rows start immediately on
-                      Row 2.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 2: Sample CSV Format */}
-              {activeGuideTab === "csv" && (
-                <div className="mt-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-content-neutral-700">
-                      Raw CSV Text Example (.csv)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={copySampleCSV}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line-neutral-200 text-xs font-medium text-content-neutral-700 hover:bg-surface-neutral-50 transition-colors cursor-pointer"
-                      >
-                        <IconCrossfade
-                          iconKey={copied ? "copied" : "copy"}
-                          className="w-3.5 h-3.5"
-                        >
-                          {copied ? (
-                            <Check className="w-3.5 h-3.5 text-content-emerald-600 success-confirm-pulse rounded-full" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 text-content-neutral-500" />
-                          )}
-                        </IconCrossfade>
-                        {copied ? (
-                          <span className="text-content-emerald-700 font-semibold">
-                            Copied!
-                          </span>
-                        ) : (
-                          <span>Copy CSV</span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={downloadSampleCSV}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-xs font-semibold text-white transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download Sample CSV Template</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <pre className="import-guide-code-box">
-                    {`title,category,sku,price,currency,unit,description
-"Full-Stack Web Application","Development","DEV-FS-01",250000.00,"LKR","sprint","Complete Next.js, Node.js and SQLite development sprint"
-"Brand Identity & Design System","Design","DSGN-UI-02",95000.00,"LKR","package","Logo system, Figma UI kit, and typography standards"
-"Cloud Infrastructure Assessment","Consulting","CONS-AUD-03",60000.00,"LKR","audit","Security, Docker deployment, and database performance review"
-"Enterprise Software License","Licensing","LIC-PRO-04",350000.00,"LKR","year","Multi-seat business software license with ongoing updates"`}
-                  </pre>
-
-                  <div className="p-3 bg-surface-neutral-50 border border-line-neutral-200 rounded-xl text-xs text-content-neutral-600 space-y-1">
-                    <p className="font-semibold text-content-neutral-800">
-                      CSV Formatting Best Practices:
-                    </p>
-                    <ul className="list-disc list-inside space-y-0.5 text-content-neutral-600">
-                      <li>
-                        Wrap text containing commas or special characters in
-                        double quotation marks{" "}
-                        <code className="bg-surface-neutral-200 px-1 py-0.5 rounded">
-                          &quot;...&quot;
-                        </code>
-                        .
-                      </li>
-                      <li>
-                        Ensure UTF-8 encoding so international symbols and
-                        characters preserve cleanly.
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 3: Excel → CSV Guidelines */}
-              {activeGuideTab === "excel" && (
-                <div className="mt-5 space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/60 space-y-2">
-                      <span className="text-xs font-bold text-content-neutral-900 uppercase tracking-wider block">
-                        Excel Spreadsheet Layout — Save as CSV (UTF-8) before
-                        importing
-                      </span>
-                      <ul className="text-xs text-content-neutral-600 space-y-1.5">
-                        <li>
-                          • <strong>Column A:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            title
-                          </span>{" "}
-                          (Product or service name)
-                        </li>
-                        <li>
-                          • <strong>Column B:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            category
-                          </span>{" "}
-                          (Development, Design, Consulting, Licensing)
-                        </li>
-                        <li>
-                          • <strong>Column C:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            sku
-                          </span>{" "}
-                          (Unique code, e.g. DEV-001)
-                        </li>
-                        <li>
-                          • <strong>Column D:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            price
-                          </span>{" "}
-                          (Numeric value only)
-                        </li>
-                        <li>
-                          • <strong>Column E:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            currency
-                          </span>{" "}
-                          (LKR, USD, EUR, GBP, CAD)
-                        </li>
-                        <li>
-                          • <strong>Column F:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            unit
-                          </span>{" "}
-                          (/ Hourly, sprint, package, etc.)
-                        </li>
-                        <li>
-                          • <strong>Column G:</strong>{" "}
-                          <span className="font-mono text-content-neutral-800">
-                            description
-                          </span>{" "}
-                          (Detailed scope)
-                        </li>
-                      </ul>
-                    </div>
-
-                    <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/60 space-y-2">
-                      <span className="text-xs font-bold text-content-neutral-900 uppercase tracking-wider block">
-                        Do&apos;s and Don&apos;ts in Excel
-                      </span>
-                      <ul className="text-xs space-y-1.5 text-content-neutral-600">
-                        <li className="text-content-emerald-700">
-                          ✓ <strong>DO</strong> format the Price column as
-                          General or Number.
-                        </li>
-                        <li className="text-content-emerald-700">
-                          ✓ <strong>DO</strong> start your data on row 2 right
-                          after headers.
-                        </li>
-                        <li className="text-content-rose-700">
-                          ✗ <strong>DO NOT</strong> type currency signs like
-                          &quot;Rs.&quot; or &quot;$&quot; inside the Price
-                          cell.
-                        </li>
-                        <li className="text-content-rose-700">
-                          ✗ <strong>DO NOT</strong> merge cells or leave empty
-                          rows between items.
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Modal Footer */}
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setShowImportInfoModal(false)}
-              >
-                Got it, Close
-              </Button>
-            </div>
           </Dialog>
         )}
       </MotionPresence>
