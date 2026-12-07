@@ -175,6 +175,28 @@ const INVOICE_STATUS_META: Record<
   },
 };
 
+function computeAdvanceFromPercent(
+  amountCents: number,
+  remainingCents: number,
+  percentStr: string,
+): number {
+  const parsed = Number.parseFloat(percentStr);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  const clamped = Math.min(100, Math.max(0, parsed));
+  return Math.min(remainingCents, Math.round((amountCents * clamped) / 100));
+}
+
+function computePercentFromAmount(
+  amountStr: string,
+  totalCents: number,
+): string {
+  if (totalCents <= 0 || !amountStr.trim()) return "";
+  const amountCents = parseAmountToCents(amountStr);
+  if (amountCents <= 0) return "";
+  const pct = Math.min(100, Math.max(0, (amountCents / totalCents) * 100));
+  return String(Number(pct.toFixed(2)));
+}
+
 type FilterTab =
   "All Invoices" | "Advance Paid" | "Drafts" | "Overdue" | "Paid";
 
@@ -365,6 +387,10 @@ export default function InvoicesView() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoice, setPaymentInvoice] =
     useState<InvoiceWithClient | null>(null);
+  const [paymentType, setPaymentType] = useState<"advance" | "balance">(
+    "advance",
+  );
+  const [paymentAdvancePercent, setPaymentAdvancePercent] = useState("30");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
@@ -1425,13 +1451,7 @@ export default function InvoicesView() {
           );
           return;
         }
-        if (existingAdvance <= 0) {
-          await updateInvoice(id, { advanceCents: targetAdvance });
-        }
-        handleOpenPayment(
-          existingAdvance <= 0 ? { ...inv, advanceCents: targetAdvance } : inv,
-          "advance",
-        );
+        handleOpenPayment(inv, "advance");
         return;
       }
 
@@ -2175,20 +2195,25 @@ export default function InvoicesView() {
     setPaymentDate(today);
 
     const paid = inv.paidCents || 0;
-    const advance = inv.advanceCents || Math.round(inv.amountCents * 0.5);
     const remaining = Math.max(0, inv.amountCents - paid);
+    const defaultPercent = "30";
+    const mode: "advance" | "balance" =
+      targetType === "full" || (targetType !== "advance" && paid > 0)
+        ? "balance"
+        : "advance";
 
-    if (targetType === "advance") {
-      const advNeeded = Math.max(0, advance - paid);
-      setPaymentAmount((advNeeded / 100).toFixed(2));
-    } else if (targetType === "full") {
-      setPaymentAmount((remaining / 100).toFixed(2));
+    setPaymentAdvancePercent(defaultPercent);
+    setPaymentType(mode);
+
+    if (mode === "advance") {
+      const advCents = computeAdvanceFromPercent(
+        inv.amountCents,
+        remaining,
+        defaultPercent,
+      );
+      setPaymentAmount(advCents > 0 ? (advCents / 100).toFixed(2) : "");
     } else {
-      if (advance > 0 && paid < advance) {
-        setPaymentAmount(((advance - paid) / 100).toFixed(2));
-      } else {
-        setPaymentAmount((remaining / 100).toFixed(2));
-      }
+      setPaymentAmount((remaining / 100).toFixed(2));
     }
 
     setPaymentReference(
@@ -2253,7 +2278,17 @@ export default function InvoicesView() {
       });
 
       setSlipScanResult(scanned);
-      if (scanned.amount) setPaymentAmount(scanned.amount);
+      if (scanned.amount) {
+        setPaymentAmount(scanned.amount);
+        if (paymentType === "advance") {
+          setPaymentAdvancePercent(
+            computePercentFromAmount(
+              scanned.amount,
+              paymentInvoice.amountCents,
+            ),
+          );
+        }
+      }
       if (scanned.paymentDate) setPaymentDate(scanned.paymentDate);
       if (scanned.reference) setPaymentReference(scanned.reference);
       if (scanned.matchLabel) {
@@ -2388,9 +2423,22 @@ export default function InvoicesView() {
     e.preventDefault();
     if (!paymentInvoice) return;
 
+    const amountCents = parseAmountToCents(paymentAmount);
+    if (amountCents <= 0) {
+      showToast("Enter a valid payment amount greater than 0.", "error");
+      return;
+    }
+
     setIsSubmittingPayment(true);
     try {
-      const amountCents = parseAmountToCents(paymentAmount);
+      const projectedPaid = (paymentInvoice.paidCents || 0) + amountCents;
+      if (
+        paymentType === "advance" &&
+        projectedPaid < paymentInvoice.amountCents &&
+        (paymentInvoice.advanceCents || 0) !== projectedPaid
+      ) {
+        await updateInvoice(paymentInvoice.id, { advanceCents: projectedPaid });
+      }
       const reqId = crypto.randomUUID();
       const res = await recordPayment({
         invoiceId: paymentInvoice.id,
@@ -2678,17 +2726,7 @@ export default function InvoicesView() {
           return (
             <div className="kpi-strip grid grid-cols-1 lg:grid-cols-12 gap-3">
               <section className="lg:col-span-5 ui-card kpi-strip-card">
-                <div className="flex items-center justify-between gap-2">
-                  <h2>Billed & Collected</h2>
-                  <button
-                    type="button"
-                    onClick={handleOpenAddModal}
-                    className="zentra-circle-btn zentra-circle-btn--sm"
-                    aria-label="Create new invoice"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <h2>Billed & Collected</h2>
                 <div>
                   <div className="summary-value">{money(billed)}</div>
                   <p className="summary-caption">
@@ -3936,117 +3974,266 @@ export default function InvoicesView() {
             </div>
             <form onSubmit={handlePaymentSubmit} className="app-dialog-form">
               <div className="app-dialog-body">
-                {/* Financial context */}
-                <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1.5">
-                  <div className="flex justify-between text-content-neutral-600">
-                    <span>Total Billed:</span>
-                    <span>
-                      {formatCents(
-                        paymentInvoice.amountCents,
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                  {paymentInvoice.advanceCents ? (
-                    <div className="flex justify-between text-content-amber-800 font-medium">
-                      <span>Required Advance:</span>
-                      <span>
-                        {formatCents(
-                          paymentInvoice.advanceCents,
-                          paymentInvoice.currency,
-                        )}
-                      </span>
-                    </div>
-                  ) : null}
-                  <div className="flex justify-between text-content-emerald-700 font-medium">
-                    <span>Already Paid:</span>
-                    <span>
-                      {formatCents(
-                        paymentInvoice.paidCents || 0,
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-content-neutral-900 font-bold pt-1 border-t border-line-neutral-200">
-                    <span>Remaining Balance:</span>
-                    <span>
-                      {formatCents(
-                        Math.max(
-                          0,
-                          paymentInvoice.amountCents -
-                            (paymentInvoice.paidCents || 0),
-                        ),
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Quick Presets */}
-                <div className="flex gap-2">
-                  {paymentInvoice.advanceCents &&
-                    (paymentInvoice.paidCents || 0) <
-                      paymentInvoice.advanceCents && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="small"
-                        onClick={() =>
-                          setPaymentAmount(
-                            (
-                              (paymentInvoice.advanceCents! -
-                                (paymentInvoice.paidCents || 0)) /
-                              100
-                            ).toFixed(2),
-                          )
-                        }
-                      >
-                        Fill Advance (
-                        {formatCents(
-                          paymentInvoice.advanceCents -
-                            (paymentInvoice.paidCents || 0),
-                          paymentInvoice.currency,
-                        )}
+                {(() => {
+                  const paidCents = paymentInvoice.paidCents || 0;
+                  const remainingCents = Math.max(
+                    0,
+                    paymentInvoice.amountCents - paidCents,
+                  );
+                  const parsedPct = Number.parseFloat(paymentAdvancePercent);
+                  const pctDisplay = Number.isFinite(parsedPct)
+                    ? Math.min(100, Math.max(0, parsedPct))
+                    : 0;
+                  const rawAdvanceCents = Math.round(
+                    (paymentInvoice.amountCents * pctDisplay) / 100,
+                  );
+                  const effectiveAdvanceCents = Math.min(
+                    remainingCents,
+                    rawAdvanceCents,
+                  );
+                  const typedAmountCents = paymentAmount.trim()
+                    ? Math.max(0, parseAmountToCents(paymentAmount))
+                    : 0;
+                  const displayedAdvanceCents = paymentAmount.trim()
+                    ? typedAmountCents
+                    : effectiveAdvanceCents;
+                  const currentBalancePaymentCents = paymentAmount.trim()
+                    ? typedAmountCents
+                    : 0;
+                  const maxAmountStr = (remainingCents / 100).toFixed(2);
+                  const maxAdvancePct =
+                    paymentInvoice.amountCents > 0
+                      ? Number(
+                          Math.min(
+                            100,
+                            (remainingCents / paymentInvoice.amountCents) * 100,
+                          ).toFixed(2),
                         )
-                      </Button>
-                    )}
+                      : 100;
+                  const pendingPaymentCents =
+                    paymentType === "advance"
+                      ? displayedAdvanceCents
+                      : currentBalancePaymentCents;
+                  const projectedRemainingCents =
+                    paymentInvoice.amountCents -
+                    (pendingPaymentCents + paidCents);
+                  return (
+                    <>
+                      {/* Financial context */}
+                      <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1.5">
+                        <div className="flex justify-between text-content-neutral-600">
+                          <span>Total Billed:</span>
+                          <span>
+                            {formatCents(
+                              paymentInvoice.amountCents,
+                              paymentInvoice.currency,
+                            )}
+                          </span>
+                        </div>
+                        {paymentType === "advance" ? (
+                          <div className="flex justify-between text-content-amber-800 font-medium">
+                            <span>Required Advance:</span>
+                            <span>
+                              {formatCents(
+                                displayedAdvanceCents,
+                                paymentInvoice.currency,
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between text-content-amber-800 font-medium">
+                            <span>Amount Received:</span>
+                            <span>
+                              {formatCents(
+                                currentBalancePaymentCents,
+                                paymentInvoice.currency,
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-content-emerald-700 font-medium">
+                          <span>Already Paid:</span>
+                          <span>
+                            {formatCents(paidCents, paymentInvoice.currency)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-content-neutral-900 font-bold pt-1 border-t border-line-neutral-200">
+                          <span>Remaining Balance:</span>
+                          <span>
+                            {formatCents(
+                              projectedRemainingCents,
+                              paymentInvoice.currency,
+                            )}
+                          </span>
+                        </div>
+                      </div>
 
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={() =>
-                      setPaymentAmount(
-                        (
-                          Math.max(
-                            0,
-                            paymentInvoice.amountCents -
-                              (paymentInvoice.paidCents || 0),
-                          ) / 100
-                        ).toFixed(2),
-                      )
-                    }
-                  >
-                    Fill Full Balance
-                  </Button>
-                </div>
+                      {/* Payment Type Selector & Advance Percentage */}
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                            Payment Type
+                          </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentType("advance");
+                                const calc = computeAdvanceFromPercent(
+                                  paymentInvoice.amountCents,
+                                  remainingCents,
+                                  paymentAdvancePercent,
+                                );
+                                setPaymentAmount(
+                                  calc > 0 ? (calc / 100).toFixed(2) : "",
+                                );
+                              }}
+                              aria-pressed={paymentType === "advance"}
+                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                paymentType === "advance"
+                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
+                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
+                              }`}
+                            >
+                              <div className="text-xs leading-tight">
+                                Advance Payment
+                              </div>
+                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
+                                Set percentage of total
+                              </div>
+                            </button>
 
-                {/* Fields */}
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                    Amount Received ({paymentInvoice.currency}){" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="1"
-                    required
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="ui-field w-full px-3.5"
-                  />
-                </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentType("balance");
+                                setPaymentAmount(
+                                  (remainingCents / 100).toFixed(2),
+                                );
+                              }}
+                              aria-pressed={paymentType === "balance"}
+                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                paymentType === "balance"
+                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
+                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
+                              }`}
+                            >
+                              <div className="text-xs leading-tight">
+                                Remaining Balance
+                              </div>
+                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
+                                Full due:{" "}
+                                {formatCents(
+                                  remainingCents,
+                                  paymentInvoice.currency,
+                                )}
+                              </div>
+                            </button>
+                          </div>
+                        </div>
+
+                        {paymentType === "advance" && (
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                              Advance Percentage (%){" "}
+                              <span className="text-content-rose-500 font-bold">
+                                *
+                              </span>
+                            </label>
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                max={maxAdvancePct}
+                                value={paymentAdvancePercent}
+                                onChange={(e) => {
+                                  const nextPct = e.target.value;
+                                  const parsed = Number.parseFloat(nextPct);
+                                  if (
+                                    Number.isFinite(parsed) &&
+                                    parsed > maxAdvancePct
+                                  ) {
+                                    setPaymentAdvancePercent(
+                                      String(maxAdvancePct),
+                                    );
+                                    setPaymentAmount(maxAmountStr);
+                                    return;
+                                  }
+                                  setPaymentAdvancePercent(nextPct);
+                                  const calc = computeAdvanceFromPercent(
+                                    paymentInvoice.amountCents,
+                                    remainingCents,
+                                    nextPct,
+                                  );
+                                  setPaymentAmount(
+                                    calc > 0 ? (calc / 100).toFixed(2) : "",
+                                  );
+                                }}
+                                className="ui-field w-24 px-3"
+                                placeholder="30"
+                              />
+                              <p className="text-[11px] text-content-neutral-500">
+                                {pctDisplay}% of{" "}
+                                {formatCents(
+                                  paymentInvoice.amountCents,
+                                  paymentInvoice.currency,
+                                )}{" "}
+                                ={" "}
+                                <span className="font-semibold text-content-neutral-800">
+                                  {formatCents(
+                                    displayedAdvanceCents,
+                                    paymentInvoice.currency,
+                                  )}
+                                </span>
+                                {rawAdvanceCents > remainingCents &&
+                                typedAmountCents <= remainingCents
+                                  ? " (capped at remaining balance)"
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Fields */}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                          Amount Received ({paymentInvoice.currency}){" "}
+                          <span className="text-content-rose-500 font-bold">
+                            *
+                          </span>
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          max={maxAmountStr}
+                          required
+                          value={paymentAmount}
+                          onChange={(e) => {
+                            const rawAmt = e.target.value;
+                            const nextAmt =
+                              rawAmt.trim() &&
+                              parseAmountToCents(rawAmt) > remainingCents
+                                ? maxAmountStr
+                                : rawAmt;
+                            setPaymentAmount(nextAmt);
+                            if (paymentType === "advance") {
+                              setPaymentAdvancePercent(
+                                computePercentFromAmount(
+                                  nextAmt,
+                                  paymentInvoice.amountCents,
+                                ),
+                              );
+                            }
+                          }}
+                          className="ui-field w-full px-3.5"
+                        />
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -5187,6 +5374,25 @@ export default function InvoicesView() {
               <FolderOpen className="w-3.5 h-3.5 text-content-neutral-500" />
               <span>Reveal PDF in folder</span>
             </button>
+
+            {actionMenu.invoice.status !== "PAID" &&
+              actionMenu.invoice.amountCents -
+                (actionMenu.invoice.paidCents || 0) >
+                0 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const inv = actionMenu.invoice;
+                    setActionMenu(null);
+                    handleOpenPayment(inv);
+                  }}
+                  className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Record Payment</span>
+                </button>
+              )}
 
             {actionMenu.invoice.payments &&
               actionMenu.invoice.payments.length > 0 && (
