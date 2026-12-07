@@ -422,27 +422,6 @@ function ExpensesContent() {
     }
   };
 
-  const handleOpenScanReceiptFlow = async () => {
-    await openLogExpenseModal();
-    if (workflow.attachments.chooseFile) {
-      try {
-        const chosen = await workflow.attachments.chooseFile();
-        if (chosen) {
-          setStagedReceipt(chosen);
-          void runExpenseReceiptScan({
-            stagedToken: chosen.path,
-            fileName: chosen.name,
-          });
-        }
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : "Could not select receipt.",
-          "error",
-        );
-      }
-    }
-  };
-
   const openEditExpenseModal = (item: ExpenseItem) => {
     setEditingExpense(item);
     setStagedReceipt(null);
@@ -1004,16 +983,6 @@ function ExpensesContent() {
           >
             <Upload className="w-4 h-4" strokeWidth={2} />
             <span>Export Report</span>
-          </Button>
-
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => void handleOpenScanReceiptFlow()}
-            title="Scan a receipt image with offline OCR + AI category detection"
-          >
-            <Sparkles className="w-4 h-4 text-accent" />
-            <span>Scan Receipt</span>
           </Button>
 
           <Button variant="primary" onClick={openLogExpenseModal}>
@@ -1721,12 +1690,12 @@ function ExpensesContent() {
                   </div>
 
                   <div className="pt-2.5 border-t border-line-neutral-200/60 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0 flex-1">
                         <span className="font-semibold text-content-neutral-800 block text-xs">
                           Receipt Proof (Optional)
                         </span>
-                        <span className="text-content-neutral-400 text-[11px] font-normal">
+                        <span className="block text-content-neutral-400 text-[11px] font-normal leading-snug">
                           Drop, pick, or paste (Cmd/Ctrl+V) a receipt image to auto-fill via local OCR &amp; AI
                         </span>
                       </div>
@@ -1734,6 +1703,7 @@ function ExpensesContent() {
                         type="button"
                         variant="secondary"
                         size="small"
+                        className="shrink-0"
                         onClick={async () => {
                           if (!workflow.attachments.chooseFile) return;
                           try {
@@ -1755,7 +1725,7 @@ function ExpensesContent() {
                           }
                         }}
                       >
-                        Choose &amp; Scan
+                        Choose Receipt
                       </Button>
                     </div>
 
@@ -1795,7 +1765,7 @@ function ExpensesContent() {
                             ? `Ready to attach: ${stagedReceipt.name}`
                             : editingExpense?.attachments?.length
                               ? `${editingExpense.attachments.length} receipt attached (${editingExpense.attachments.map((a) => a.originalName).join(", ")})`
-                              : "Drop or paste receipt image here to auto-scan"}
+                              : "Drop or paste receipt image here"}
                         </span>
                       </span>
                       {stagedReceipt && (
