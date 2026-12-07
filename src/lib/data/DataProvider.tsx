@@ -88,6 +88,7 @@ interface DataContextType {
     clientId?: string | null;
     clientName?: string | null;
     includeAllClients?: boolean;
+    includeUnassigned?: boolean;
   }) => TaskItem[];
 
   clients: ClientWithStats[];
@@ -421,6 +422,7 @@ export function filterUnbilledCompletedTasks(
     clientId?: string | null;
     clientName?: string | null;
     includeAllClients?: boolean;
+    includeUnassigned?: boolean;
   },
 ): TaskItem[] {
   const unbilledDone = tasks.filter(isTaskEligibleForInvoicing);
@@ -433,6 +435,9 @@ export function filterUnbilledCompletedTasks(
     return unbilledDone;
   }
   return unbilledDone.filter((t) => {
+    if (options.includeUnassigned && !t.clientId && !t.clientName?.trim()) {
+      return true;
+    }
     if (targetClientId && t.clientId === targetClientId) return true;
     if (
       targetClientName &&
@@ -1093,6 +1098,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       clientId?: string | null;
       clientName?: string | null;
       includeAllClients?: boolean;
+      includeUnassigned?: boolean;
     }): TaskItem[] => {
       return filterUnbilledCompletedTasks(tasks, options);
     },

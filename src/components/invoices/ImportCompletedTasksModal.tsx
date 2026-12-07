@@ -178,9 +178,13 @@ export function ImportCompletedTasksModal({
                           <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface border border-line-neutral-200 text-content-neutral-600">
                             {task.category}
                           </span>
-                          {task.clientName && (
+                          {task.clientName ? (
                             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/10 text-accent">
                               {task.clientName}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-500 border border-line-neutral-200">
+                              Unassigned
                             </span>
                           )}
                         </div>
@@ -216,6 +220,7 @@ export function ImportCompletedTasksModal({
                         type="number"
                         step="any"
                         min="0"
+                        placeholder="0.00"
                         aria-label={`Fee for ${task.title}`}
                         value={feeVal}
                         onChange={(e) => {

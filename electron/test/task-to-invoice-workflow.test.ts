@@ -2,7 +2,13 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { initDatabase, closeDatabaseForTesting, getDb } from "../db";
+import {
+  initDatabase,
+  closeDatabaseForTesting,
+  getDb,
+  getSqlite,
+} from "../db";
+import { assertWorkspaceIntegrity } from "../db/integrity";
 import { clients } from "../db/schema";
 import { createInvoice, listInvoicesWithClient } from "../ipc/invoices";
 import { createTask, listTasks, updateTask } from "../ipc/tasks";
@@ -264,5 +270,115 @@ describe("Task-to-Invoice Workflow & Synchronized Card Link Highlighting", () =>
     expect(["emerald", "indigo", "amber", "teal", "violet"]).toContain(
       paletteA.name,
     );
+  });
+
+  it("bills an unassigned completed task to a client with a different currency and preserves workspace integrity", () => {
+    const usdClient = createClient({
+      name: "Acme USD Studio",
+      email: "billing@acme-usd.example.com",
+      currency: "USD",
+    });
+
+    const unassignedTask = createTask({
+      id: "tsk-landing-page",
+      title: "Developing a landing page",
+      description: "Marketing landing page build",
+      status: "done",
+      priority: "high",
+      category: "Development",
+      assignee: defaultAssignee,
+      dueDate: "2026-12-07",
+      clientId: null,
+      currency: "LKR",
+      subtasks: [],
+    });
+
+    // Strict client-only filtering keeps unassigned tasks out by default,
+    // while includeUnassigned exposes them alongside the selected client's tasks.
+    expect(
+      filterUnbilledCompletedTasks(listTasks(), { clientId: usdClient.id }),
+    ).toHaveLength(0);
+    expect(
+      filterUnbilledCompletedTasks(listTasks(), {
+        clientId: usdClient.id,
+        includeUnassigned: true,
+      }).map((t) => t.id),
+    ).toEqual([unassignedTask.id]);
+
+    const inv = createInvoice({
+      clientId: usdClient.id,
+      code: "INV-2026-902",
+      currency: "USD",
+      amountCents: 50000,
+      items: [
+        {
+          sourceTaskId: unassignedTask.id,
+          description: unassignedTask.title,
+          quantity: 1,
+          unitPriceCents: 50000,
+        },
+      ],
+      linkedTaskIds: [unassignedTask.id],
+    });
+
+    expect(inv.currency).toBe("USD");
+    expect(inv.clientId).toBe(usdClient.id);
+
+    const linkedTask = listTasks().find((t) => t.id === unassignedTask.id)!;
+    expect(linkedTask.invoiceId).toBe(inv.id);
+    expect(linkedTask.invoiceItemId).toBe(inv.items![0].id);
+    expect(linkedTask.invoiceCode).toBe("INV-2026-902");
+    expect(linkedTask.clientId).toBe(usdClient.id);
+    expect(linkedTask.clientName).toBe(usdClient.name);
+    expect(linkedTask.currency).toBe("USD");
+
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+    expect(
+      filterUnbilledCompletedTasks(listTasks(), { includeAllClients: true }),
+    ).toHaveLength(0);
+  });
+
+  it("bills an unassigned completed task to a temporary one-off client in another currency and preserves integrity", () => {
+    const task = createTask({
+      id: "tsk-temp-client",
+      title: "Landing page polish",
+      description: "Responsive fixes",
+      status: "done",
+      priority: "medium",
+      category: "Design",
+      assignee: defaultAssignee,
+      dueDate: "2026-12-08",
+      clientId: null,
+      currency: "LKR",
+      subtasks: [],
+    });
+
+    const inv = createInvoice({
+      newClient: {
+        name: "One-off Client",
+        email: "oneoff@example.com",
+        currency: "EUR",
+      },
+      saveAsPermanentClient: false,
+      code: "INV-2026-903",
+      currency: "EUR",
+      amountCents: 35000,
+      items: [
+        {
+          sourceTaskId: task.id,
+          description: task.title,
+          quantity: 1,
+          unitPriceCents: 35000,
+        },
+      ],
+      linkedTaskIds: [task.id],
+    });
+
+    const linked = listTasks().find((t) => t.id === task.id)!;
+    expect(linked.invoiceId).toBe(inv.id);
+    expect(linked.clientId).toBeNull();
+    expect(linked.clientName).toBe("One-off Client");
+    expect(linked.currency).toBe("EUR");
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
   });
 });

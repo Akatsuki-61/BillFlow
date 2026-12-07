@@ -514,13 +514,25 @@ export default function TasksView({
 
   const handleSubmitWork = async (patch: TaskPatchInput) => {
     if (!taskForSubmitWork) return false;
-    const currentId = taskForSubmitWork.id;
-    const currentTitle = taskForSubmitWork.title;
+    const completedTask = taskForSubmitWork;
+    const currentId = completedTask.id;
+    const currentTitle = completedTask.title;
     const success = await saveTask(currentId, patch);
     if (success) {
-      showToast(
-        `Deliverable "${currentTitle.length > 24 ? currentTitle.slice(0, 24) + "..." : currentTitle}" marked Done`,
-      );
+      const label = `Deliverable "${currentTitle.length > 24 ? currentTitle.slice(0, 24) + "..." : currentTitle}" marked Done`;
+      if (!completedTask.invoiceId || completedTask.invoiceId.trim() === "") {
+        pushToast(label, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Bill Task",
+            onClick: () =>
+              handleBillSingleTask({ ...completedTask, status: "done" }),
+          },
+        });
+      } else {
+        showToast(label);
+      }
       setTaskForSubmitWork(null);
     }
     return success;
@@ -680,15 +692,15 @@ export default function TasksView({
   };
 
   // Task-to-Invoice handlers
+  const getTaskClientKey = (task: TaskItem): string | null =>
+    task.clientId || task.clientName?.trim().toLowerCase() || null;
+
   const handleBillSingleTask = (task: TaskItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const params = new URLSearchParams({
       action: "new",
       importTaskIds: task.id,
     });
-    if (task.clientId) {
-      params.set("client", task.clientId);
-    }
     router.push(`/invoices?${params.toString()}`);
   };
 
@@ -700,7 +712,15 @@ export default function TasksView({
       setSelectedBatchTaskIds([]);
     } else {
       setIsBatchInvoicingMode(true);
-      setSelectedBatchTaskIds(unbilledTasks.map((t) => t.id));
+      const primaryClientKey =
+        unbilledTasks.map(getTaskClientKey).find((key) => key !== null) || null;
+      const compatible = primaryClientKey
+        ? unbilledTasks.filter((t) => {
+            const key = getTaskClientKey(t);
+            return !key || key === primaryClientKey;
+          })
+        : unbilledTasks;
+      setSelectedBatchTaskIds(compatible.map((t) => t.id));
     }
   };
 
@@ -709,11 +729,26 @@ export default function TasksView({
     e?: React.MouseEvent,
   ) => {
     e?.stopPropagation();
-    setSelectedBatchTaskIds((prev) =>
-      prev.includes(taskId)
-        ? prev.filter((id) => id !== taskId)
-        : [...prev, taskId],
-    );
+    if (selectedBatchTaskIds.includes(taskId)) {
+      setSelectedBatchTaskIds((prev) => prev.filter((id) => id !== taskId));
+      return;
+    }
+    const candidate = tasks.find((t) => t.id === taskId);
+    const candidateKey = candidate ? getTaskClientKey(candidate) : null;
+    if (candidateKey) {
+      const existingClientKey = tasks
+        .filter((t) => selectedBatchTaskIds.includes(t.id))
+        .map(getTaskClientKey)
+        .find((key) => key !== null);
+      if (existingClientKey && existingClientKey !== candidateKey) {
+        showToast(
+          "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
+          "error",
+        );
+        return;
+      }
+    }
+    setSelectedBatchTaskIds((prev) => [...prev, taskId]);
   };
 
   /**
@@ -723,6 +758,21 @@ export default function TasksView({
   const handleSubmitBatchInvoice = () => {
     if (selectedBatchTaskIds.length === 0) {
       showToast("Select at least one completed task to invoice");
+      return;
+    }
+    const selectedTasks = tasks.filter((t) =>
+      selectedBatchTaskIds.includes(t.id),
+    );
+    const distinctAssignedClients = new Set(
+      selectedTasks
+        .map(getTaskClientKey)
+        .filter((key): key is string => Boolean(key)),
+    );
+    if (distinctAssignedClients.size > 1) {
+      showToast(
+        "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
+        "error",
+      );
       return;
     }
     const params = new URLSearchParams({
@@ -1500,13 +1550,31 @@ export default function TasksView({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const eligible = columnTasks.filter(
+                              isTaskEligibleForInvoicing,
+                            );
+                            const existingKey = tasks
+                              .filter((t) =>
+                                selectedBatchTaskIds.includes(t.id),
+                              )
+                              .map(getTaskClientKey)
+                              .find((key) => key !== null);
+                            const anchorKey =
+                              existingKey ||
+                              eligible
+                                .map(getTaskClientKey)
+                                .find((key) => key !== null) ||
+                              null;
                             setSelectedBatchTaskIds(
-                              columnTasks
-                                .filter(isTaskEligibleForInvoicing)
+                              eligible
+                                .filter((t) => {
+                                  const key = getTaskClientKey(t);
+                                  return !anchorKey || !key || key === anchorKey;
+                                })
                                 .map((t) => t.id),
-                            )
-                          }
+                            );
+                          }}
                           className="font-semibold text-accent hover:underline cursor-pointer"
                         >
                           All
@@ -2843,24 +2911,42 @@ export default function TasksView({
                   <h2 className="text-xl font-semibold text-content-neutral-900 leading-snug">
                     {selectedTaskForDetail.title}
                   </h2>
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    onClick={() => setTaskForSubmitWork(selectedTaskForDetail)}
-                    className="shrink-0 text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1.5 font-medium border border-line-emerald-200/80"
-                    title={
-                      selectedTaskForDetail.status === "done"
-                        ? "View deliverable handover details"
-                        : "Submit work and mark deliverable Done"
-                    }
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-content-emerald-600" />
-                    <span>
-                      {selectedTaskForDetail.status === "done"
-                        ? "Handover Details"
-                        : "Submit Work"}
-                    </span>
-                  </Button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isTaskEligibleForInvoicing(selectedTaskForDetail) && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        onClick={() => {
+                          const target = selectedTaskForDetail;
+                          setSelectedTaskForDetail(null);
+                          handleBillSingleTask(target);
+                        }}
+                        className="shrink-0 text-xs text-accent border-accent/30 hover:bg-accent/10 flex items-center gap-1.5 font-semibold"
+                        title="Bill Task — Create an invoice from this completed deliverable"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>Bill Task</span>
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      onClick={() => setTaskForSubmitWork(selectedTaskForDetail)}
+                      className="shrink-0 text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1.5 font-medium border border-line-emerald-200/80"
+                      title={
+                        selectedTaskForDetail.status === "done"
+                          ? "View deliverable handover details"
+                          : "Submit work and mark deliverable Done"
+                      }
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-content-emerald-600" />
+                      <span>
+                        {selectedTaskForDetail.status === "done"
+                          ? "Handover Details"
+                          : "Submit Work"}
+                      </span>
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>

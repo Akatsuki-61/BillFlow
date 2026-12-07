@@ -885,12 +885,11 @@ export function createInvoiceInTx(
         (!task.clientId &&
           task.clientName &&
           task.clientName.toLowerCase() !==
-            (client?.name || value.newClient?.name || "").toLowerCase()) ||
-        task.currency !== value.currency
+            (client?.name || value.newClient?.name || "").toLowerCase())
       )
         throw new AppError(
           "TASK_MISMATCH",
-          "Imported tasks must belong to the invoice client and currency.",
+          "Imported tasks must belong to the invoice client.",
         );
     }
     const today = localDateKey(new Date());
@@ -987,6 +986,7 @@ export function createInvoiceInTx(
                 invoiceItemId: itemId,
                 clientId: existingTask.clientId || clientId || null,
                 clientName: existingTask.clientName || resolvedClientName,
+                currency: value.currency,
                 updatedAt: nowIso,
               })
               .where(eq(tasks.id, item.sourceTaskId))
@@ -1031,6 +1031,7 @@ export function createInvoiceInTx(
               invoiceId: id,
               clientId: existingTask.clientId || clientId || null,
               clientName: existingTask.clientName || resolvedClientName,
+              currency: value.currency,
               updatedAt: nowIso,
             })
             .where(eq(tasks.id, linkedTaskId))

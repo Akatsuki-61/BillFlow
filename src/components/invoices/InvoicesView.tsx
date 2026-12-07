@@ -632,12 +632,24 @@ export default function InvoicesView() {
 
   // Helper to resolve default fee for an imported task
   const getTaskDefaultFee = React.useCallback(
-    (task: TaskItem): string => {
-      if (task.outsourceBudget && task.outsourceBudget > 0) {
-        return String(task.outsourceBudget);
-      }
-      if (task.outsourceBudgetCents && task.outsourceBudgetCents > 0) {
-        return (task.outsourceBudgetCents / 100).toFixed(2);
+    (task: TaskItem, targetCurrency?: Currency): string => {
+      const currency = targetCurrency || task.currency;
+      const budgetCents =
+        task.outsourceBudget && task.outsourceBudget > 0
+          ? Math.round(task.outsourceBudget * 100)
+          : task.outsourceBudgetCents && task.outsourceBudgetCents > 0
+            ? task.outsourceBudgetCents
+            : 0;
+      if (budgetCents > 0) {
+        if (task.currency && task.currency !== currency) {
+          const converted = reporting.convert(
+            budgetCents,
+            task.currency,
+            currency,
+          );
+          if (converted !== null) return (converted / 100).toFixed(2);
+        }
+        return (budgetCents / 100).toFixed(2);
       }
       const matchingCatalog = catalogItems.find(
         (ci) =>
@@ -648,11 +660,11 @@ export default function InvoicesView() {
         const converted = reporting.convert(
           matchingCatalog.priceCents,
           matchingCatalog.currency,
-          task.currency,
+          currency,
         );
-        return converted === null ? "0.00" : (converted / 100).toFixed(2);
+        return converted === null ? "" : (converted / 100).toFixed(2);
       }
-      return "0.00";
+      return "";
     },
     [catalogItems, reporting],
   );
@@ -683,14 +695,27 @@ export default function InvoicesView() {
 
     importedFromQueryRef.current = importTaskIdsParam;
 
+    const taskClientKey = (task: TaskItem) =>
+      task.clientId || task.clientName?.trim().toLowerCase() || null;
+    const primaryClientKey =
+      matchedTasks.map(taskClientKey).find((key) => key !== null) || null;
+    const compatibleTasks = primaryClientKey
+      ? matchedTasks.filter((t) => {
+          const key = taskClientKey(t);
+          return !key || key === primaryClientKey;
+        })
+      : matchedTasks;
+    const skippedCount = matchedTasks.length - compatibleTasks.length;
+
     const due = new Date();
     due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
     const defaultDueStr = localDateKey(due);
 
+    const activeClients = clients.filter((c) => !c.archivedAt);
     // Pre-populate client from first task with a clientId or clientName
-    const taskWithClient = matchedTasks.find((t) => t.clientId || t.clientName);
+    const taskWithClient = compatibleTasks.find((t) => t.clientId || t.clientName);
     const matchedClient = taskWithClient
-      ? clients.find(
+      ? activeClients.find(
           (c) =>
             (taskWithClient.clientId && c.id === taskWithClient.clientId) ||
             (taskWithClient.clientName &&
@@ -698,11 +723,18 @@ export default function InvoicesView() {
         )
       : undefined;
 
+    const resolvedCurrency: Currency =
+      matchedClient?.currency ||
+      compatibleTasks[0]?.currency ||
+      settings?.defaultCurrency ||
+      activeCurrency ||
+      "USD";
+
     // Pre-populate delivery URL from task if available
-    const taskWithDelivery = matchedTasks.find((t) => t.deliveryUrl);
+    const taskWithDelivery = compatibleTasks.find((t) => t.deliveryUrl);
 
     // Build line items from matched tasks
-    const generatedItems: LineItemDraft[] = matchedTasks.map((t) => {
+    const generatedItems: LineItemDraft[] = compatibleTasks.map((t) => {
       const completedSubtaskTitles = t.subtasks
         .filter((st) => st.completed)
         .map((st) => st.title.trim())
@@ -716,48 +748,73 @@ export default function InvoicesView() {
         sourceTaskId: t.id,
         description: `${t.title}${detailsSuffix}`.slice(0, 300),
         quantity: 1,
-        unitPrice: getTaskDefaultFee(t),
+        unitPrice: getTaskDefaultFee(t, resolvedCurrency),
       };
     });
 
     queueMicrotask(() => {
+      requestId.current = null;
+      setHasInvoiceDraft(false);
       setNewStatus("UNPAID");
       setNewPaymentUrl("");
       setNewWorkflowStage(null);
       setNewDiscount("");
       setNewTaxRate("");
-      setNewDueDate((prev) => prev || defaultDueStr);
+      setRequireAdvance(true);
+      setAdvancePercent(50);
+      setSaveAsPermanentClient(true);
+      setNewNotes("");
+      setNewDueDate(defaultDueStr);
+      setClientName("");
+      setClientEmail("");
+      setClientContact("");
+      setClientPhone("");
+      setClientWhatsApp("");
+      setClientCategory("Enterprise");
+      setNewCurrency(resolvedCurrency);
+
       if (matchedClient) {
         setClientMode("existing");
         setNewClientId(matchedClient.id);
-        setNewCurrency(taskWithClient?.currency || matchedClient.currency);
-        if (matchedClient.driveUrl) {
-          setNewDeliveryUrl(matchedClient.driveUrl);
-        }
+        setNewDeliveryUrl(
+          taskWithDelivery?.deliveryUrl || matchedClient.driveUrl || "",
+        );
       } else if (taskWithClient?.clientName) {
         setClientMode("new");
+        setNewClientId("");
         setClientName(taskWithClient.clientName);
+        setNewDeliveryUrl(taskWithDelivery?.deliveryUrl || "");
+      } else {
+        setClientMode(activeClients.length > 0 ? "existing" : "new");
+        setNewClientId("");
+        setNewDeliveryUrl(taskWithDelivery?.deliveryUrl || "");
       }
-      if (taskWithDelivery?.deliveryUrl) {
-        setNewDeliveryUrl((prev) => prev || taskWithDelivery.deliveryUrl || "");
-      }
+
       setNewLineItems(generatedItems);
-      setLinkedTaskIds(matchedTasks.map((t) => t.id));
+      setLinkedTaskIds(compatibleTasks.map((t) => t.id));
       setShowAddInvoiceModal(true);
+
+      if (skippedCount > 0) {
+        showToast(
+          `Skipped ${skippedCount} task${skippedCount === 1 ? "" : "s"} assigned to another client.`,
+          "error",
+        );
+      }
     });
 
     void getNextInvoiceCode()
-      .then((code) => setNewCode((prev) => prev || code))
-      .catch(() =>
-        setNewCode((prev) => prev || `INV-${new Date().getFullYear()}-001`),
-      );
+      .then((code) => setNewCode(code))
+      .catch(() => setNewCode(`INV-${new Date().getFullYear()}-001`));
   }, [
     importTaskIdsParam,
     tasks,
     clients,
     settings?.defaultDueDays,
+    settings?.defaultCurrency,
+    activeCurrency,
     getNextInvoiceCode,
     getTaskDefaultFee,
+    showToast,
   ]);
 
   const isInvoiceFormDirty = () => {
@@ -859,6 +916,7 @@ export default function InvoicesView() {
     if (saveDraft) {
       saveInvoiceDraft();
     }
+    importedFromQueryRef.current = null;
     setNewStatus("UNPAID");
     setShowAddInvoiceModal(false);
     setShowImportTasksModal(false);
@@ -1877,6 +1935,7 @@ export default function InvoicesView() {
       clientId: targetClientId,
       clientName: targetClientName,
       includeAllClients: false,
+      includeUnassigned: true,
     }).filter((t) => !alreadyDraftedTaskIds.has(t.id));
   }, [
     getUnbilledCompletedTasks,
@@ -1887,27 +1946,46 @@ export default function InvoicesView() {
     alreadyDraftedTaskIds,
   ]);
 
-  const taskBillingGroup = (task: TaskItem) =>
-    `${task.clientId || task.clientName?.trim().toLowerCase() || "unassigned"}:${task.currency || newCurrency}`;
-  const selectedAnchor = allUnbilledTasks.find((task) =>
-    selectedImportTaskIds.includes(task.id),
-  );
+  const getTaskClientKey = (task: TaskItem): string | null =>
+    task.clientId || task.clientName?.trim().toLowerCase() || null;
+  const draftedClientKey = React.useMemo(() => {
+    for (const id of alreadyDraftedTaskIds) {
+      const task = tasks.find((t) => t.id === id);
+      if (task) {
+        const key = getTaskClientKey(task);
+        if (key) return key;
+      }
+    }
+    return null;
+  }, [alreadyDraftedTaskIds, tasks]);
+  const selectedClientKey =
+    draftedClientKey ||
+    allUnbilledTasks
+      .filter((task) => selectedImportTaskIds.includes(task.id))
+      .map(getTaskClientKey)
+      .find((key) => key !== null) ||
+    null;
+  const isTaskCompatibleWithClientKey = (
+    task: TaskItem,
+    anchorClientKey: string | null,
+  ) => {
+    if (!anchorClientKey) return true;
+    const key = getTaskClientKey(task);
+    return !key || key === anchorClientKey;
+  };
   const displayedImportTasks = (
     importTasksShowAllClients ? allUnbilledTasks : clientFilteredUnbilledTasks
-  ).filter(
-    (task) =>
-      !selectedAnchor ||
-      taskBillingGroup(task) === taskBillingGroup(selectedAnchor),
-  );
+  ).filter((task) => isTaskCompatibleWithClientKey(task, selectedClientKey));
 
   const handleOpenImportTasksModal = () => {
     // Initialize fee and quantity map for all eligible unbilled tasks
-    const nextFees: Record<string, string> = { ...importTaskFees };
+    const nextFees: Record<string, string> = {};
     const nextQtys: Record<string, number> = { ...importTaskQuantities };
     for (const t of allUnbilledTasks) {
-      if (nextFees[t.id] === undefined) {
-        nextFees[t.id] = getTaskDefaultFee(t);
-      }
+      nextFees[t.id] =
+        importTaskFees[t.id] !== undefined && importTaskFees[t.id] !== ""
+          ? importTaskFees[t.id]
+          : getTaskDefaultFee(t, newCurrency);
       if (nextQtys[t.id] === undefined) {
         nextQtys[t.id] = 1;
       }
@@ -1915,53 +1993,56 @@ export default function InvoicesView() {
     setImportTaskFees(nextFees);
     setImportTaskQuantities(nextQtys);
 
-    // If the currently selected client has no tasks, default to showing all clients so the dialog isn't empty
+    // If the currently selected client (plus unassigned) has no tasks, default to showing all clients so the dialog isn't empty
     const hasClientTasks = clientFilteredUnbilledTasks.length > 0;
     setImportTasksShowAllClients(!hasClientTasks);
     setSelectedImportTaskIds([]);
     setShowImportTasksModal(true);
   };
 
-  const handleToggleImportTask = (task: TaskItem) => {
-    if (
-      selectedAnchor &&
-      taskBillingGroup(task) !== taskBillingGroup(selectedAnchor)
+  const applyClientFromImportedTask = (task: TaskItem, forceSwitch = false) => {
+    if (!task.clientId && !task.clientName) return;
+    const activeClients = clients.filter((c) => !c.archivedAt);
+    const matchedClient = activeClients.find(
+      (c) =>
+        (task.clientId && c.id === task.clientId) ||
+        (task.clientName &&
+          c.name.toLowerCase() === task.clientName.toLowerCase()),
+    );
+    if (matchedClient && (!newClientId || forceSwitch)) {
+      setClientMode("existing");
+      setNewClientId(matchedClient.id);
+      setNewCurrency(matchedClient.currency || task.currency);
+      if (matchedClient.driveUrl && !newDeliveryUrl) {
+        setNewDeliveryUrl(matchedClient.driveUrl);
+      }
+    } else if (
+      !matchedClient &&
+      task.clientName &&
+      ((clientMode === "new" && !clientName.trim()) || forceSwitch)
     ) {
+      setClientMode("new");
+      setNewClientId("");
+      setClientName(task.clientName);
+    }
+  };
+
+  const handleToggleImportTask = (task: TaskItem) => {
+    const isRemoving = selectedImportTaskIds.includes(task.id);
+    if (!isRemoving && !isTaskCompatibleWithClientKey(task, selectedClientKey)) {
       showToast(
-        "Select tasks for one client and currency per invoice.",
+        "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
         "error",
       );
       return;
     }
     setSelectedImportTaskIds((prev) => {
-      const isRemoving = prev.includes(task.id);
       const next = isRemoving
         ? prev.filter((id) => id !== task.id)
         : [...prev, task.id];
 
-      // If no client is selected yet (or when selecting a task belonging to a client), pre-fill the client in the invoice form
       if (!isRemoving && (task.clientId || task.clientName)) {
-        const matchedClient = clients.find(
-          (c) =>
-            (task.clientId && c.id === task.clientId) ||
-            (task.clientName &&
-              c.name.toLowerCase() === task.clientName.toLowerCase()),
-        );
-        if (matchedClient && (!newClientId || importTasksShowAllClients)) {
-          setClientMode("existing");
-          setNewClientId(matchedClient.id);
-          setNewCurrency(task.currency || matchedClient.currency);
-          if (matchedClient.driveUrl && !newDeliveryUrl) {
-            setNewDeliveryUrl(matchedClient.driveUrl);
-          }
-        } else if (
-          !matchedClient &&
-          task.clientName &&
-          clientMode === "new" &&
-          !clientName.trim()
-        ) {
-          setClientName(task.clientName);
-        }
+        applyClientFromImportedTask(task, importTasksShowAllClients);
       }
 
       return next;
@@ -1969,29 +2050,21 @@ export default function InvoicesView() {
   };
 
   const handleSelectAllImportTasks = () => {
-    const anchor = selectedAnchor || displayedImportTasks[0];
+    const anchorClientKey =
+      selectedClientKey ||
+      displayedImportTasks
+        .map(getTaskClientKey)
+        .find((key) => key !== null) ||
+      null;
     const ids = displayedImportTasks
-      .filter(
-        (task) =>
-          !anchor || taskBillingGroup(task) === taskBillingGroup(anchor),
-      )
+      .filter((task) => isTaskCompatibleWithClientKey(task, anchorClientKey))
       .map((t) => t.id);
     setSelectedImportTaskIds(ids);
     const firstWithClient = displayedImportTasks.find(
       (t) => ids.includes(t.id) && (t.clientId || t.clientName),
     );
     if (firstWithClient) {
-      const matchedClient = clients.find(
-        (c) =>
-          (firstWithClient.clientId && c.id === firstWithClient.clientId) ||
-          (firstWithClient.clientName &&
-            c.name.toLowerCase() === firstWithClient.clientName.toLowerCase()),
-      );
-      if (matchedClient && !newClientId) {
-        setClientMode("existing");
-        setNewClientId(matchedClient.id);
-        setNewCurrency(matchedClient.currency);
-      }
+      applyClientFromImportedTask(firstWithClient, importTasksShowAllClients);
     }
   };
 
@@ -2003,13 +2076,12 @@ export default function InvoicesView() {
     const selectedTasks = allUnbilledTasks.filter((t) =>
       selectedImportTaskIds.includes(t.id),
     );
-    if (
-      selectedTasks.some(
-        (task) => taskBillingGroup(task) !== taskBillingGroup(selectedTasks[0]),
-      )
-    ) {
+    const distinctAssignedClients = new Set(
+      selectedTasks.map(getTaskClientKey).filter((key): key is string => Boolean(key)),
+    );
+    if (distinctAssignedClients.size > 1) {
       showToast(
-        "Select tasks for one client and currency per invoice.",
+        "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
         "error",
       );
       return;
@@ -2017,6 +2089,13 @@ export default function InvoicesView() {
     if (selectedTasks.length === 0) {
       showToast("Select at least one completed task to import", "error");
       return;
+    }
+
+    const firstWithClient = selectedTasks.find(
+      (t) => t.clientId || t.clientName,
+    );
+    if (firstWithClient) {
+      applyClientFromImportedTask(firstWithClient, true);
     }
 
     const importedLines: LineItemDraft[] = selectedTasks.map((t) => {
@@ -2033,7 +2112,7 @@ export default function InvoicesView() {
         sourceTaskId: t.id,
         description: `${t.title}${noteSuffix}`.slice(0, 300),
         quantity: Math.max(1, importTaskQuantities[t.id] || 1),
-        unitPrice: importTaskFees[t.id] ?? getTaskDefaultFee(t),
+        unitPrice: importTaskFees[t.id] ?? getTaskDefaultFee(t, newCurrency),
       };
     });
 
@@ -2138,7 +2217,7 @@ export default function InvoicesView() {
             }
           : { clientId: newClientId }),
         code: newCode.trim() || undefined,
-        title: validItems[0]?.description || undefined,
+        title: validItems[0]?.description.slice(0, 160) || undefined,
         items: itemsPayload,
         linkedTaskIds:
           allLinkedTaskIds.length > 0 ? allLinkedTaskIds : undefined,
@@ -3937,7 +4016,7 @@ export default function InvoicesView() {
             selectedImportTaskIds={selectedImportTaskIds}
             importTaskFees={importTaskFees}
             setImportTaskFees={setImportTaskFees}
-            getTaskDefaultFee={getTaskDefaultFee}
+            getTaskDefaultFee={(task) => getTaskDefaultFee(task, newCurrency)}
             onToggleTask={handleToggleImportTask}
             onSelectAll={handleSelectAllImportTasks}
             onDeselectAll={handleDeselectAllImportTasks}
