@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
-import { m, useReducedMotion } from "motion/react";
+import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
 import { SPRING_NAV_GLIDE, SWITCH_KNOB_TRANSITION } from "@/lib/motion";
 
 export function Button({
@@ -61,34 +62,118 @@ export function SegmentedControl<T extends string>({
   onChange,
   options,
   label,
+  className = "",
 }: {
   value: T;
   onChange: (value: T) => void;
   options: readonly { value: T; label: ReactNode }[];
   label: string;
+  className?: string;
 }) {
-  const segmentGroupId = useId();
   const reducedMotion = useReducedMotion();
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const buttonRefs = useRef<Map<T, HTMLButtonElement>>(new Map());
+  const hasMeasuredRef = useRef(false);
+  const activeValueRef = useRef<T>(value);
+
+  const pillX = useMotionValue(0);
+  const pillY = useMotionValue(0);
+  const pillW = useMotionValue(0);
+  const pillH = useMotionValue(0);
+  const pillOpacity = useMotionValue(0);
+
+  useLayoutEffect(() => {
+    activeValueRef.current = value;
+    const btn = buttonRefs.current.get(value);
+    if (!btn) return;
+
+    const left = btn.offsetLeft;
+    const top = btn.offsetTop;
+    const width = btn.offsetWidth;
+    const height = btn.offsetHeight;
+
+    if (!hasMeasuredRef.current || reducedMotion) {
+      pillX.set(left);
+      pillY.set(top);
+      pillW.set(width);
+      pillH.set(height);
+      pillOpacity.set(1);
+      hasMeasuredRef.current = true;
+      return;
+    }
+
+    const controls = [
+      animate(pillX, left, SPRING_NAV_GLIDE),
+      animate(pillY, top, SPRING_NAV_GLIDE),
+      animate(pillW, width, SPRING_NAV_GLIDE),
+      animate(pillH, height, SPRING_NAV_GLIDE),
+    ];
+    pillOpacity.set(1);
+
+    return () => {
+      for (const control of controls) control.stop();
+    };
+  }, [value, options, reducedMotion, pillX, pillY, pillW, pillH, pillOpacity]);
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === "undefined") return;
+    const syncToActive = () => {
+      const btn = buttonRefs.current.get(activeValueRef.current);
+      if (!btn) return;
+      pillX.set(btn.offsetLeft);
+      pillY.set(btn.offsetTop);
+      pillW.set(btn.offsetWidth);
+      pillH.set(btn.offsetHeight);
+      pillOpacity.set(1);
+      hasMeasuredRef.current = true;
+    };
+    const observer = new ResizeObserver(syncToActive);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [pillX, pillY, pillW, pillH, pillOpacity]);
 
   return (
-    <div className="ui-segmented" role="group" aria-label={label}>
+    <div
+      ref={trackRef}
+      className={`ui-segmented overflow-hidden ${className}`.trim()}
+      role="group"
+      aria-label={label}
+    >
+      <m.span
+        aria-hidden="true"
+        className="ui-segmented-pill"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: "auto",
+          bottom: "auto",
+          zIndex: 0,
+          x: pillX,
+          y: pillY,
+          width: pillW,
+          height: pillH,
+          opacity: pillOpacity,
+        }}
+      />
       {options.map((option) => {
         const isActive = value === option.value;
         return (
           <button
             key={option.value}
+            ref={(el) => {
+              if (el) {
+                buttonRefs.current.set(option.value, el);
+              } else {
+                buttonRefs.current.delete(option.value);
+              }
+            }}
             type="button"
             aria-pressed={isActive}
             data-has-pill="true"
             onClick={() => onChange(option.value)}
           >
-            {isActive && (
-              <m.span
-                layoutId={`segmented-pill-${segmentGroupId}`}
-                className="ui-segmented-pill"
-                transition={reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE}
-              />
-            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">
               {option.label}
             </span>

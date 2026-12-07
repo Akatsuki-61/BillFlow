@@ -869,28 +869,15 @@ export function createInvoiceInTx(
       );
     for (const taskId of new Set(taskIds)) {
       const task = tx.select().from(tasks).where(eq(tasks.id, taskId)).get();
-      if (
-        !task ||
-        task.deletedAt ||
-        task.status !== "done" ||
-        task.invoiceId ||
-        task.invoiceItemId
-      )
+      if (!task || task.deletedAt)
         throw new AppError(
           "INVALID_TASKS",
-          "Only completed, active, unbilled tasks can be imported.",
+          "Selected task no longer exists or is in Trash.",
         );
-      if (
-        (task.clientId && task.clientId !== clientId) ||
-        (!task.clientId &&
-          task.clientName &&
-          task.clientName.toLowerCase() !==
-            (client?.name || value.newClient?.name || "").toLowerCase()) ||
-        task.currency !== value.currency
-      )
+      if (task.invoiceId || task.invoiceItemId)
         throw new AppError(
-          "TASK_MISMATCH",
-          "Imported tasks must belong to the invoice client and currency.",
+          "INVALID_TASKS",
+          "Only unbilled tasks can be added to a new invoice.",
         );
     }
     const today = localDateKey(new Date());
@@ -985,8 +972,9 @@ export function createInvoiceInTx(
               .set({
                 invoiceId: id,
                 invoiceItemId: itemId,
-                clientId: existingTask.clientId || clientId || null,
-                clientName: existingTask.clientName || resolvedClientName,
+                clientId: clientId || null,
+                clientName: resolvedClientName || existingTask.clientName,
+                currency: value.currency,
                 updatedAt: nowIso,
               })
               .where(eq(tasks.id, item.sourceTaskId))
@@ -1029,8 +1017,9 @@ export function createInvoiceInTx(
           tx.update(tasks)
             .set({
               invoiceId: id,
-              clientId: existingTask.clientId || clientId || null,
-              clientName: existingTask.clientName || resolvedClientName,
+              clientId: clientId || null,
+              clientName: resolvedClientName || existingTask.clientName,
+              currency: value.currency,
               updatedAt: nowIso,
             })
             .where(eq(tasks.id, linkedTaskId))
@@ -1565,7 +1554,7 @@ export function setInvoiceStatuses(
   const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
   const status = invoiceStatusSchema.parse(statusInput);
   const db = getDb();
-  db.transaction((tx) => {
+  db.transaction(() => {
     for (const id of ids) {
       settleInvoiceStatus(id, status, true, true);
     }
@@ -1668,37 +1657,24 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
 
           const newCurrency = validated.currency ?? existing.currency;
           const newClientId = validated.clientId ?? existing.clientId;
-          if (newClientId !== existing.clientId && existing.status !== "DRAFT")
-            throw new AppError(
-              "ISSUED_CLIENT",
-              "An issued invoice keeps its original client. Create a new invoice for another client.",
-            );
           if (newCurrency !== existing.currency && paymentRows.length)
             throw new AppError(
               "HAS_PAYMENTS",
               "Currency cannot change after payments have been recorded.",
-            );
-          const linkedTasks = tx
-            .select()
-            .from(tasks)
-            .where(eq(tasks.invoiceId, id))
-            .all();
-          if (
-            linkedTasks.length &&
-            (newCurrency !== existing.currency ||
-              newClientId !== existing.clientId)
-          )
-            throw new AppError(
-              "LINKED_TASKS",
-              "Client and currency cannot change while deliverables are linked.",
             );
           if (paymentRows.length && newClientId !== existing.clientId)
             throw new AppError(
               "HAS_PAYMENTS",
               "Client cannot change after payments have been recorded.",
             );
+          const linkedTasks = tx
+            .select()
+            .from(tasks)
+            .where(eq(tasks.invoiceId, id))
+            .all();
 
           let nextClientSnapshot = existing.clientSnapshot;
+          let nextClientName: string | null = null;
           if (newClientId !== existing.clientId && newClientId) {
             const nextClient = tx
               .select()
@@ -1724,6 +1700,7 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
               );
             }
             nextClientSnapshot = buildClientSnapshot(nextClient);
+            nextClientName = nextClient.name;
           }
 
           const oldItems = tx
@@ -1798,6 +1775,22 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
             })
             .where(eq(invoices.id, id))
             .run();
+
+          if (
+            linkedTasks.length &&
+            (newClientId !== existing.clientId ||
+              newCurrency !== existing.currency)
+          ) {
+            tx.update(tasks)
+              .set({
+                clientId: newClientId ?? null,
+                ...(nextClientName ? { clientName: nextClientName } : {}),
+                currency: newCurrency,
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(tasks.invoiceId, id))
+              .run();
+          }
 
           if (validated.items) {
             const ids = validated.items.map(

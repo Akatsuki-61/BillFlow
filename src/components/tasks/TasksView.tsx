@@ -514,13 +514,25 @@ export default function TasksView({
 
   const handleSubmitWork = async (patch: TaskPatchInput) => {
     if (!taskForSubmitWork) return false;
-    const currentId = taskForSubmitWork.id;
-    const currentTitle = taskForSubmitWork.title;
+    const completedTask = taskForSubmitWork;
+    const currentId = completedTask.id;
+    const currentTitle = completedTask.title;
     const success = await saveTask(currentId, patch);
     if (success) {
-      showToast(
-        `Deliverable "${currentTitle.length > 24 ? currentTitle.slice(0, 24) + "..." : currentTitle}" marked Done`,
-      );
+      const label = `Deliverable "${currentTitle.length > 24 ? currentTitle.slice(0, 24) + "..." : currentTitle}" marked Done`;
+      if (!completedTask.invoiceId || completedTask.invoiceId.trim() === "") {
+        pushToast(label, {
+          type: "success",
+          durationMs: 6000,
+          action: {
+            label: "Bill Task",
+            onClick: () =>
+              handleBillSingleTask({ ...completedTask, status: "done" }),
+          },
+        });
+      } else {
+        showToast(label);
+      }
       setTaskForSubmitWork(null);
     }
     return success;
@@ -679,16 +691,12 @@ export default function TasksView({
     router.push(`/outsourcing?${params}`);
   };
 
-  // Task-to-Invoice handlers
   const handleBillSingleTask = (task: TaskItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const params = new URLSearchParams({
       action: "new",
       importTaskIds: task.id,
     });
-    if (task.clientId) {
-      params.set("client", task.clientId);
-    }
     router.push(`/invoices?${params.toString()}`);
   };
 
@@ -717,12 +725,12 @@ export default function TasksView({
   };
 
   /**
-   * Navigates to `/invoices` with the selected completed task IDs so they can be
+   * Navigates to `/invoices` with the selected unbilled task IDs so they can be
    * imported as line items into a new client invoice (Workflow B: Task-First Invoicing).
    */
   const handleSubmitBatchInvoice = () => {
     if (selectedBatchTaskIds.length === 0) {
-      showToast("Select at least one completed task to invoice");
+      showToast("Select at least one task to invoice");
       return;
     }
     const params = new URLSearchParams({
@@ -745,7 +753,7 @@ export default function TasksView({
     if (!task.invoiceId) return;
     const linkedInv = invoices.find((inv) => inv.id === task.invoiceId);
     if (!linkedInv) {
-      router.push("/invoices?trash=1");
+      router.push("/trash");
       return;
     }
     if (linkedInv.items === undefined && window.billflow?.invoices?.details) {
@@ -1500,13 +1508,12 @@ export default function TasksView({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedBatchTaskIds(
-                              columnTasks
-                                .filter(isTaskEligibleForInvoicing)
-                                .map((t) => t.id),
-                            )
-                          }
+                          onClick={() => {
+                            const eligible = columnTasks.filter(
+                              isTaskEligibleForInvoicing,
+                            );
+                            setSelectedBatchTaskIds(eligible.map((t) => t.id));
+                          }}
                           className="font-semibold text-accent hover:underline cursor-pointer"
                         >
                           All
@@ -1883,7 +1890,7 @@ export default function TasksView({
                                   variant="ghost"
                                   size="small"
                                   onClick={(e) => handleBillSingleTask(task, e)}
-                                  title="Bill Task — Create an invoice from this completed deliverable"
+                                  title="Bill Task — Create an invoice directly from this task"
                                   className="text-[11px] text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
                                 >
                                   <Receipt className="w-3 h-3" />
@@ -2189,7 +2196,7 @@ export default function TasksView({
                               size="small"
                               onClick={(e) => handleBillSingleTask(task, e)}
                               className="text-xs text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
-                              title="Bill Task — Create an invoice from this completed deliverable"
+                              title="Bill Task — Create an invoice directly from this task"
                             >
                               <Receipt className="w-3.5 h-3.5" />
                               <span>Bill Task</span>
@@ -2843,24 +2850,42 @@ export default function TasksView({
                   <h2 className="text-xl font-semibold text-content-neutral-900 leading-snug">
                     {selectedTaskForDetail.title}
                   </h2>
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    onClick={() => setTaskForSubmitWork(selectedTaskForDetail)}
-                    className="shrink-0 text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1.5 font-medium border border-line-emerald-200/80"
-                    title={
-                      selectedTaskForDetail.status === "done"
-                        ? "View deliverable handover details"
-                        : "Submit work and mark deliverable Done"
-                    }
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-content-emerald-600" />
-                    <span>
-                      {selectedTaskForDetail.status === "done"
-                        ? "Handover Details"
-                        : "Submit Work"}
-                    </span>
-                  </Button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isTaskEligibleForInvoicing(selectedTaskForDetail) && (
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        onClick={() => {
+                          const target = selectedTaskForDetail;
+                          setSelectedTaskForDetail(null);
+                          handleBillSingleTask(target);
+                        }}
+                        className="shrink-0 text-xs text-accent border-accent/30 hover:bg-accent/10 flex items-center gap-1.5 font-semibold"
+                        title="Bill Task — Create an invoice directly from this task"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>Bill Task</span>
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      onClick={() => setTaskForSubmitWork(selectedTaskForDetail)}
+                      className="shrink-0 text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1.5 font-medium border border-line-emerald-200/80"
+                      title={
+                        selectedTaskForDetail.status === "done"
+                          ? "View deliverable handover details"
+                          : "Submit work and mark deliverable Done"
+                      }
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-content-emerald-600" />
+                      <span>
+                        {selectedTaskForDetail.status === "done"
+                          ? "Handover Details"
+                          : "Submit Work"}
+                      </span>
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>

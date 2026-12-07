@@ -18,6 +18,7 @@ import { Button, SegmentedControl } from "@/components/ui/Workspace";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import { formatDisplayVersion } from "@/lib/version";
+import { formatUserErrorMessage } from "@/lib/user-error";
 import type { AppUpdateChannel } from "@/types/updates";
 
 const UPDATE_CHANNEL_OPTIONS: readonly {
@@ -62,6 +63,13 @@ export function UpdateDialog() {
   const channelLabel =
     status.channel === "dev" ? "Dev (UI-Rework)" : "Stable";
 
+  const errorTitle =
+    status.message && /install/i.test(status.message)
+      ? "Update Installation Failed"
+      : status.message && /download/i.test(status.message)
+        ? "Update Download Failed"
+        : "Update Check Failed";
+
   const title = isChecking
     ? "Checking for Updates"
     : isUpToDate
@@ -77,7 +85,7 @@ export function UpdateDialog() {
             : isInstalling
               ? "Installing Update"
               : isError
-                ? "Update Check Failed"
+                ? errorTitle
                 : "Software Update";
 
   const subtitle =
@@ -126,12 +134,12 @@ export function UpdateDialog() {
           </div>
 
           <div className="app-dialog-body space-y-4">
-            <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3.5 py-3 flex flex-col gap-2.5">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-content-neutral-900">
                   Update channel
                 </p>
-                <p className="text-[11.5px] text-content-neutral-500">
+                <p className="text-[11.5px] text-content-neutral-500 min-h-[18px]">
                   {status.channel === "dev"
                     ? "Preview UI-Rework builds from GitHub pre-releases."
                     : "Verified production releases from main."}
@@ -140,14 +148,15 @@ export function UpdateDialog() {
               <div
                 className={
                   isDownloading || isInstalling
-                    ? "pointer-events-none opacity-60"
-                    : undefined
+                    ? "pointer-events-none opacity-60 w-full"
+                    : "w-full"
                 }
               >
                 <SegmentedControl<AppUpdateChannel>
                   label="Update channel"
                   value={status.channel}
                   options={UPDATE_CHANNEL_OPTIONS}
+                  className="!grid grid-cols-2 w-full"
                   onChange={(nextChannel) => {
                     if (
                       nextChannel === status.channel ||
@@ -285,7 +294,10 @@ export function UpdateDialog() {
             {/* Error state */}
             {isError && (
               <div className="rounded-2xl border border-rose-500/25 bg-rose-500/8 px-4 py-3.5 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
-                {status.error || "Could not complete the update check."}
+                {formatUserErrorMessage(
+                  status.error,
+                  "Could not complete the update check.",
+                )}
               </div>
             )}
           </div>

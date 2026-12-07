@@ -226,18 +226,57 @@ export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
   const db = getDb();
   db.transaction((tx) => {
     const existing = getTask(id);
+    const invoiceChanged =
+      patch.invoiceId !== undefined && patch.invoiceId !== existing.invoiceId;
     const nextInvoiceId =
       patch.invoiceId !== undefined ? patch.invoiceId : existing.invoiceId;
-    const nextItemId =
+    let nextItemId =
       patch.invoiceItemId !== undefined
         ? patch.invoiceItemId
         : existing.invoiceItemId;
-    const nextClientId =
-      patch.clientId !== undefined ? patch.clientId : existing.clientId;
-    const nextCurrency = patch.currency ?? existing.currency;
+    if (invoiceChanged && patch.invoiceItemId === undefined) {
+      nextItemId = null;
+    }
     const invoice = nextInvoiceId
       ? tx.select().from(invoices).where(eq(invoices.id, nextInvoiceId)).get()
       : undefined;
+    if (
+      nextInvoiceId &&
+      (!invoice || (invoice.trashedAt && nextInvoiceId !== existing.invoiceId))
+    ) {
+      throw new AppError(
+        "SOURCE_MISMATCH",
+        "Selected invoice does not exist or is in Trash.",
+      );
+    }
+
+    let nextClientId =
+      patch.clientId !== undefined ? patch.clientId : existing.clientId;
+    let nextCurrency = patch.currency ?? existing.currency;
+    let syncedClientName: string | undefined;
+
+    // When linking a task to an invoice, automatically align the task's client
+    // and currency to the invoice unless the caller explicitly passed a conflicting one.
+    if (invoice && invoiceChanged) {
+      if (patch.clientId === undefined) {
+        nextClientId = invoice.clientId ?? null;
+        if (invoice.clientId) {
+          syncedClientName = tx
+            .select({ name: clients.name })
+            .from(clients)
+            .where(eq(clients.id, invoice.clientId))
+            .get()?.name;
+        }
+        if (!syncedClientName && invoice.clientSnapshot) {
+          const snap = parseClientSnapshot(invoice.clientSnapshot);
+          if (snap?.name) syncedClientName = snap.name;
+        }
+      }
+      if (patch.currency === undefined) {
+        nextCurrency = invoice.currency;
+      }
+    }
+
     const item = nextItemId
       ? tx
           .select()
@@ -246,9 +285,6 @@ export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
           .get()
       : undefined;
     if (
-      (nextInvoiceId &&
-        (!invoice ||
-          (invoice.trashedAt && nextInvoiceId !== existing.invoiceId))) ||
       (nextItemId && (!item || item.invoiceId !== nextInvoiceId)) ||
       (invoice &&
         (invoice.clientId !== nextClientId ||
@@ -257,16 +293,6 @@ export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
       throw new AppError(
         "SOURCE_MISMATCH",
         "Task invoice, item, client and currency must match.",
-      );
-    const orders = tx
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.taskId, id))
-      .all();
-    if (orders.some((order) => order.invoiceId !== nextInvoiceId))
-      throw new AppError(
-        "SOURCE_MISMATCH",
-        "A contractor work order still references this task and invoice.",
       );
     const now = new Date().toISOString();
     const { subtasks: children, ...fields } = patch;
@@ -298,11 +324,27 @@ export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
       .set({
         ...fields,
         ...timing,
+        ...(invoiceChanged
+          ? {
+              invoiceItemId: nextItemId,
+              clientId: nextClientId,
+              currency: nextCurrency,
+              ...(syncedClientName && patch.clientName === undefined
+                ? { clientName: syncedClientName }
+                : {}),
+            }
+          : {}),
         ...(groupChanged && { boardPosition: null }),
         updatedAt: now,
       })
       .where(eq(tasks.id, id))
       .run();
+    if (invoiceChanged) {
+      tx.update(workOrders)
+        .set({ invoiceId: nextInvoiceId ?? null })
+        .where(eq(workOrders.taskId, id))
+        .run();
+    }
     if (patch.title !== undefined && patch.title !== existing.title) {
       tx.update(calendarEvents)
         .set({ taskTitle: patch.title, updatedAt: now })

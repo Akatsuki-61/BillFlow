@@ -157,39 +157,6 @@ export function SmartCaptureDrawer() {
     }
   }, [isOpen]);
 
-  // Progressive fallback for click-outside light dismiss if closedby="any" isn't supported
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return;
-    if ("closedBy" in HTMLDialogElement.prototype) return;
-
-    let pressedOutside = false;
-    const isOutsideDialog = (e: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutsideDialog(e);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutsideDialog(e)) {
-        dialog.close();
-      }
-      pressedOutside = false;
-    };
-    dialog.addEventListener("pointerdown", onPointerDown);
-    dialog.addEventListener("pointerup", onPointerUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", onPointerDown);
-      dialog.removeEventListener("pointerup", onPointerUp);
-    };
-  }, [isOpen]);
-
   const loadImageBlob = useCallback(
     async (blob: Blob, invertDark = autoInvertDark) => {
       setError(null);
@@ -673,7 +640,7 @@ export function SmartCaptureDrawer() {
         : "Standard Offline AI";
 
   const dialogProps = {
-    closedby: "any",
+    closedby: "closerequest",
   } as Record<string, string>;
 
   return (

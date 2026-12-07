@@ -341,10 +341,11 @@ it("rejects mismatched totals and advances before inserting an invoice", () => {
     n: 0,
   });
 });
-it("rejects cross-client, incomplete, duplicate and already-billed task imports", () => {
-  client();
-  client("b");
+it("allows billing tasks in any status or reassigning client, while rejecting duplicate and already-billed task imports", () => {
+  const clientA = client();
+  const clientB = client("b");
   const t = task();
+  updateTask(t.id, { status: "review" });
   const items = [
     {
       description: "Delivery",
@@ -353,12 +354,24 @@ it("rejects cross-client, incomplete, duplicate and already-billed task imports"
       sourceTaskId: t.id,
     },
   ];
-  expect(() => invoice("b", { items })).toThrow(/client/);
-  updateTask(t.id, { status: "review" });
-  expect(() => invoice("a", { items })).toThrow(/completed/);
-  updateTask(t.id, { status: "done" });
-  invoice("a", { items });
+  const created = invoice("b", { items });
+  expect(listTasks().find((row) => row.id === t.id)).toMatchObject({
+    id: t.id,
+    invoiceId: created.id,
+    clientId: clientB,
+    status: "review",
+  });
+  expect(clientA).not.toBe(clientB);
+  expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
   expect(() => invoice("a", { items })).toThrow(/unbilled/);
+  expect(() =>
+    invoice("a", {
+      items: [
+        { description: "Dup 1", quantity: 1, unitPriceCents: 5000, sourceTaskId: t.id },
+        { description: "Dup 2", quantity: 1, unitPriceCents: 5000, sourceTaskId: t.id },
+      ],
+    }),
+  ).toThrow(/once per invoice/);
 });
 it("preserves task IDs, timing and history when trashing and restoring an unpaid invoice", () => {
   client();
@@ -551,8 +564,9 @@ it("rejects permanent deletion of active invoices and rolls back mixed batches",
   expect(listInvoicesWithClient()).toMatchObject([{ id: active.id }]);
 });
 
-it("edits stable invoice items and prevents currency changes after settlement", async () => {
+it("edits stable invoice items, cascades unpaid client/currency updates to linked tasks, and prevents changes after settlement", async () => {
   client();
+  const clientB = client("b");
   const t = task();
   const inv = invoice("a", {
     items: [
@@ -570,10 +584,26 @@ it("edits stable invoice items and prevents currency changes after settlement", 
     items: inv.items,
   });
   expect(updated.items[0].id).toBe(inv.items![0].id);
+
+  // Before any payments are recorded, client and currency can be corrected cleanly
+  const reassigned = await handler("invoices:update")(event, inv.id, {
+    clientId: clientB,
+    currency: "EUR",
+  });
+  expect(reassigned).toMatchObject({ clientId: clientB, currency: "EUR" });
+  expect(listTasks().find((row) => row.id === t.id)).toMatchObject({
+    clientId: clientB,
+    currency: "EUR",
+  });
+  expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+
   recordPayment({ invoiceId: inv.id, amountCents: 1 });
   await expect(
-    handler("invoices:update")(event, inv.id, { currency: "EUR" }),
+    handler("invoices:update")(event, inv.id, { currency: "USD" }),
   ).rejects.toThrow(/Currency/);
+  await expect(
+    handler("invoices:update")(event, inv.id, { clientId: "a" }),
+  ).rejects.toThrow(/Client/);
   expect(removeInvoice(inv.id)).toEqual({ success: true });
   expect(listInvoicesWithClient(undefined, true)).toMatchObject([{ id: inv.id }]);
 });

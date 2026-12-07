@@ -147,7 +147,6 @@ export function ProjectMarginDrawer({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { duration: reducedMotion ? 0 : 0.18, ease: EASE_ENTER } }}
         exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.15, ease: EASE_EXIT } }}
-        onClick={onClose}
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
       />
 

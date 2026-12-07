@@ -18,6 +18,10 @@ import {
   type NotificationDeliveryMode,
 } from "@/lib/notifications";
 import { activeProfileScope } from "@/lib/profile-scope";
+import {
+  formatUserErrorMessage,
+  hasTechnicalErrorPrefix,
+} from "@/lib/user-error";
 
 export type ToastVariant = "success" | "error" | "info";
 
@@ -162,9 +166,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const durationMs = opts.durationMs ?? 3600;
       const id = ++seqRef.current;
 
+      const resolvedMessage: React.ReactNode =
+        typeof message === "string" &&
+        (type === "error" || hasTechnicalErrorPrefix(message))
+          ? formatUserErrorMessage(message, message)
+          : message;
+
       const logToBellInbox = (deliveredVia: "in-app" | "native") => {
-        if (typeof message !== "string") return;
-        const trimmed = message.trim();
+        if (typeof resolvedMessage !== "string") return;
+        const trimmed = resolvedMessage.trim();
         if (!trimmed) return;
         appendNotificationInbox(
           {
@@ -179,7 +189,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
       if (
         deliveryMode === "native" &&
-        typeof message === "string" &&
+        typeof resolvedMessage === "string" &&
         !opts.action &&
         typeof window !== "undefined" &&
         window.billflow?.digest?.notify
@@ -187,25 +197,25 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         void window.billflow.digest
           .notify({
             title: type === "error" ? "BillFlow · Alert" : "BillFlow",
-            body: message,
+            body: resolvedMessage,
           })
           .then((result) => {
             if (result?.sent) {
               logToBellInbox("native");
             } else {
               logToBellInbox("in-app");
-              enqueueInAppToast(message, type, durationMs, opts, id);
+              enqueueInAppToast(resolvedMessage, type, durationMs, opts, id);
             }
           })
           .catch(() => {
             logToBellInbox("in-app");
-            enqueueInAppToast(message, type, durationMs, opts, id);
+            enqueueInAppToast(resolvedMessage, type, durationMs, opts, id);
           });
         return id;
       }
 
       logToBellInbox("in-app");
-      enqueueInAppToast(message, type, durationMs, opts, id);
+      enqueueInAppToast(resolvedMessage, type, durationMs, opts, id);
       return id;
     },
     [deliveryMode, enqueueInAppToast],

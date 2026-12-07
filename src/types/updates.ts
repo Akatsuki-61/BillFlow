@@ -14,6 +14,7 @@ export interface AppUpdateAsset {
   name: string;
   downloadUrl: string;
   sizeBytes: number;
+  sha256?: string | null;
 }
 
 export interface AppUpdateStatus {
