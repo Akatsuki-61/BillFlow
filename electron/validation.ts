@@ -1,7 +1,12 @@
 import path from "path";
 import { z } from "zod";
 import { clientEmailSchema } from "../src/lib/client-email";
-import { deliveryLink, minorAmount, recordId } from "./workflow-validation";
+import {
+  deliveryLink,
+  minorAmount,
+  normalizeWebUrl,
+  recordId,
+} from "./workflow-validation";
 const invoiceDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -25,18 +30,21 @@ export const imageDataSchema = z
   )
   .nullable()
   .optional();
-export const onlinePaymentUrl = z
-  .url({
-    protocol: /^https$/,
-    hostname: /^.+$/,
-  })
-  .max(2048)
-  .refine((value) => {
-    const url = new URL(value);
-    return !url.username && !url.password;
-  }, "Use an HTTPS link without credentials.")
-  .nullable()
-  .optional();
+export const onlinePaymentUrl = z.preprocess(
+  (value) => (value === "" ? null : normalizeWebUrl(value)),
+  z
+    .url({
+      protocol: /^https$/,
+      hostname: /^.+$/,
+    })
+    .max(2048)
+    .refine((value) => {
+      const url = new URL(value);
+      return !url.username && !url.password;
+    }, "Use an HTTPS link without credentials.")
+    .nullable()
+    .optional(),
+);
 export const invoiceWorkflowStage = z.enum([
   "SENT",
   "WORK_CONFIRMED",
@@ -54,20 +62,23 @@ const vendorContactFields = {
   photoData: imageDataSchema,
 };
 
-const driveUrlSchema = z
-  .string()
-  .trim()
-  .max(2048)
-  .url("Please provide a valid URL")
-  .regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL")
-  .refine((val) => {
-    try {
-      const url = new URL(val);
-      return !url.username && !url.password;
-    } catch {
-      return false;
-    }
-  }, "URL must not contain credentials");
+const driveUrlSchema = z.preprocess(
+  normalizeWebUrl,
+  z
+    .string()
+    .trim()
+    .max(2048)
+    .url("Please provide a valid URL")
+    .regex(/^https?:\/\//i, "Use an HTTP or HTTPS URL")
+    .refine((val) => {
+      try {
+        const url = new URL(val);
+        return !url.username && !url.password;
+      } catch {
+        return false;
+      }
+    }, "URL must not contain credentials"),
+);
 
 export const newClientSchema = z.object({
   ...clientContactFields,

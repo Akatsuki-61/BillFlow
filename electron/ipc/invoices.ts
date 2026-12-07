@@ -1554,7 +1554,7 @@ export function setInvoiceStatuses(
   const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
   const status = invoiceStatusSchema.parse(statusInput);
   const db = getDb();
-  db.transaction((tx) => {
+  db.transaction(() => {
     for (const id of ids) {
       settleInvoiceStatus(id, status, true, true);
     }
@@ -1657,37 +1657,24 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
 
           const newCurrency = validated.currency ?? existing.currency;
           const newClientId = validated.clientId ?? existing.clientId;
-          if (newClientId !== existing.clientId && existing.status !== "DRAFT")
-            throw new AppError(
-              "ISSUED_CLIENT",
-              "An issued invoice keeps its original client. Create a new invoice for another client.",
-            );
           if (newCurrency !== existing.currency && paymentRows.length)
             throw new AppError(
               "HAS_PAYMENTS",
               "Currency cannot change after payments have been recorded.",
-            );
-          const linkedTasks = tx
-            .select()
-            .from(tasks)
-            .where(eq(tasks.invoiceId, id))
-            .all();
-          if (
-            linkedTasks.length &&
-            (newCurrency !== existing.currency ||
-              newClientId !== existing.clientId)
-          )
-            throw new AppError(
-              "LINKED_TASKS",
-              "Client and currency cannot change while deliverables are linked.",
             );
           if (paymentRows.length && newClientId !== existing.clientId)
             throw new AppError(
               "HAS_PAYMENTS",
               "Client cannot change after payments have been recorded.",
             );
+          const linkedTasks = tx
+            .select()
+            .from(tasks)
+            .where(eq(tasks.invoiceId, id))
+            .all();
 
           let nextClientSnapshot = existing.clientSnapshot;
+          let nextClientName: string | null = null;
           if (newClientId !== existing.clientId && newClientId) {
             const nextClient = tx
               .select()
@@ -1713,6 +1700,7 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
               );
             }
             nextClientSnapshot = buildClientSnapshot(nextClient);
+            nextClientName = nextClient.name;
           }
 
           const oldItems = tx
@@ -1787,6 +1775,22 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
             })
             .where(eq(invoices.id, id))
             .run();
+
+          if (
+            linkedTasks.length &&
+            (newClientId !== existing.clientId ||
+              newCurrency !== existing.currency)
+          ) {
+            tx.update(tasks)
+              .set({
+                clientId: newClientId ?? null,
+                ...(nextClientName ? { clientName: nextClientName } : {}),
+                currency: newCurrency,
+                updatedAt: new Date().toISOString(),
+              })
+              .where(eq(tasks.invoiceId, id))
+              .run();
+          }
 
           if (validated.items) {
             const ids = validated.items.map(

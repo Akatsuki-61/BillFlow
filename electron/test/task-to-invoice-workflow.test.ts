@@ -9,9 +9,12 @@ import {
   getSqlite,
 } from "../db";
 import { assertWorkspaceIntegrity } from "../db/integrity";
-import { clients } from "../db/schema";
+import { clients, vendors } from "../db/schema";
 import { createInvoice, listInvoicesWithClient } from "../ipc/invoices";
 import { createTask, listTasks, updateTask } from "../ipc/tasks";
+import { createWorkOrder, listWorkOrders } from "../ipc/workOrders";
+import { deliveryLink } from "../workflow-validation";
+import { onlinePaymentUrl } from "../validation";
 import { updateSettings } from "../ipc/settings";
 import {
   isTaskEligibleForInvoicing,
@@ -465,5 +468,92 @@ describe("Task-to-Invoice Workflow & Synchronized Card Link Highlighting", () =>
       status: "in-progress",
     });
     expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+  });
+
+  it("aligns task client, currency, and work orders when linking/unlinking or outsourcing across currencies", () => {
+    const usdClient = createClient({
+      name: "Global Co",
+      email: "billing@global.example.com",
+      currency: "USD",
+    });
+    getDb()
+      .insert(vendors)
+      .values({
+        id: "vnd-local",
+        name: "Local Dev",
+        service: "Frontend",
+      })
+      .run();
+
+    const inv = createInvoice({
+      clientId: usdClient.id,
+      code: "INV-2026-905",
+      currency: "USD",
+      amountCents: 90000,
+      items: [{ description: "Frontend build", quantity: 1, unitPriceCents: 90000 }],
+    });
+
+    const lkrTask = createTask({
+      id: "tsk-cross-wo",
+      title: "Frontend implementation",
+      description: "Build UI",
+      status: "todo",
+      priority: "medium",
+      category: "Development",
+      assignee: defaultAssignee,
+      dueDate: "2026-12-12",
+      clientId: null,
+      currency: "LKR",
+      subtasks: [],
+    });
+
+    // Outsource an LKR/unassigned task against a USD client invoice (local subcontractor paid in LKR)
+    const wo = createWorkOrder({
+      vendorId: "vnd-local",
+      taskId: lkrTask.id,
+      invoiceId: inv.id,
+      scope: "Implement responsive pages",
+      feeCents: 5000000,
+      currency: "LKR",
+    });
+    expect(wo.invoiceId).toBe(inv.id);
+    expect(listTasks().find((t) => t.id === lkrTask.id)).toMatchObject({
+      invoiceId: inv.id,
+      clientId: usdClient.id,
+      clientName: usdClient.name,
+      currency: "USD",
+    });
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+
+    // Unlinking the task from the invoice also detaches its work order cleanly
+    const unlinked = updateTask(lkrTask.id, { invoiceId: null });
+    expect(unlinked.invoiceId).toBeNull();
+    expect(listWorkOrders().find((w) => w.id === wo.id)?.invoiceId).toBeNull();
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+
+    // Re-linking via updateTask aligns client/currency and work orders automatically
+    const relinked = updateTask(lkrTask.id, { invoiceId: inv.id });
+    expect(relinked).toMatchObject({
+      invoiceId: inv.id,
+      clientId: usdClient.id,
+      currency: "USD",
+    });
+    expect(listWorkOrders().find((w) => w.id === wo.id)?.invoiceId).toBe(inv.id);
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+  });
+
+  it("normalizes bare domain URLs to HTTPS while still rejecting unsafe schemes and invalid strings", () => {
+    expect(deliveryLink.parse("drive.google.com/drive/folders/abc123")).toBe(
+      "https://drive.google.com/drive/folders/abc123",
+    );
+    expect(onlinePaymentUrl.parse("pay.stripe.com/invoice/123")).toBe(
+      "https://pay.stripe.com/invoice/123",
+    );
+    expect(() => deliveryLink.parse("javascript:alert(1)")).toThrow();
+    expect(() => deliveryLink.parse("file:///etc/passwd")).toThrow();
+    expect(() => deliveryLink.parse("not-a-valid-url-format")).toThrow();
+    expect(() =>
+      onlinePaymentUrl.parse("https://user:pass@example.com/pay"),
+    ).toThrow();
   });
 });

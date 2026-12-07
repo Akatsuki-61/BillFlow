@@ -297,13 +297,7 @@ export function createWorkOrder(
     throw new AppError("NOT_FOUND", "Task not found.");
   if (effectiveInvoiceId && (!invoice || invoice.trashedAt))
     throw new AppError("NOT_FOUND", "Invoice not found.");
-  if (
-    task &&
-    invoice &&
-    ((task.invoiceId && task.invoiceId !== invoice.id) ||
-      (task.clientId && task.clientId !== invoice.clientId) ||
-      task.currency !== invoice.currency)
-  )
+  if (task && invoice && task.invoiceId && task.invoiceId !== invoice.id)
     throw new AppError(
       "SOURCE_MISMATCH",
       "Contractor work must reference the task's invoice and client.",
@@ -357,13 +351,39 @@ export function createWorkOrder(
         .run();
     }
     if (task) {
+      let resolvedInvoiceClientName: string | undefined;
+      if (invoice) {
+        if (invoice.clientId) {
+          resolvedInvoiceClientName = tx
+            .select({ name: clients.name })
+            .from(clients)
+            .where(eq(clients.id, invoice.clientId))
+            .get()?.name;
+        }
+        if (!resolvedInvoiceClientName && invoice.clientSnapshot) {
+          try {
+            const snap = JSON.parse(invoice.clientSnapshot) as {
+              name?: string;
+            };
+            if (typeof snap?.name === "string" && snap.name.trim()) {
+              resolvedInvoiceClientName = snap.name.trim();
+            }
+          } catch {
+            // ignore snapshot parse errors
+          }
+        }
+      }
       tx.update(tasks)
         .set({
           isOutsourced: true,
           outsourcedVendor: vendor?.name ?? validated.vendorSnapshot?.name,
           outsourceBudgetCents: fee,
           invoiceId: effectiveInvoiceId,
-          clientId: invoice?.clientId || task.clientId,
+          clientId: invoice ? (invoice.clientId ?? null) : task.clientId,
+          ...(resolvedInvoiceClientName
+            ? { clientName: resolvedInvoiceClientName }
+            : {}),
+          currency: invoice ? invoice.currency : task.currency,
           deliveryUrl: validated.deliveryUrl || task.deliveryUrl,
           updatedAt: now,
         })

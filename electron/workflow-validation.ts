@@ -12,25 +12,39 @@ export const minorAmount = z
   .nonnegative()
   .max(Number.MAX_SAFE_INTEGER);
 export const taskStatus = z.enum(["todo", "in-progress", "review", "done"]);
-export const deliveryLink = z
-  .string()
-  .max(2048)
-  .url()
-  .refine((v) => {
-    try {
-      const url = new URL(v);
-      return (
-        ["https:", "http:"].includes(url.protocol) &&
-        !url.username &&
-        !url.password
-      );
-    } catch {
-      return false;
-    }
-  }, "Use an HTTP or HTTPS delivery URL without credentials")
-  .nullable()
-  .optional()
-  .or(z.literal(""));
+export function normalizeWebUrl(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return trimmed;
+  if (/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:[:/?#].*)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export const deliveryLink = z.preprocess(
+  normalizeWebUrl,
+  z
+    .string()
+    .max(2048)
+    .url()
+    .refine((v) => {
+      try {
+        const url = new URL(v);
+        return (
+          ["https:", "http:"].includes(url.protocol) &&
+          !url.username &&
+          !url.password
+        );
+      } catch {
+        return false;
+      }
+    }, "Use an HTTP or HTTPS delivery URL without credentials")
+    .nullable()
+    .optional()
+    .or(z.literal("")),
+);
 const fields = {
   title: z.string().trim().min(1).max(240),
   description: z.string().trim().max(10000),

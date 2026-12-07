@@ -1620,12 +1620,13 @@ export default function InvoicesView() {
       item.currency,
       editCurrency,
     );
+    const resolvedPrice =
+      convertedPrice === null ? "" : (convertedPrice / 100).toFixed(2);
     if (convertedPrice === null) {
       showToast(
-        "Connect to load exchange rates before adding this catalog item.",
-        "error",
+        `Added "${item.title}" — enter the rate in ${editCurrency} (exchange rates unavailable offline).`,
+        "info",
       );
-      return;
     }
     setEditLineItems((prev) => {
       if (prev.length === 1 && !prev[0].description && !prev[0].unitPrice) {
@@ -1635,7 +1636,7 @@ export default function InvoicesView() {
             catalogId: item.id,
             description: item.title,
             quantity: 1,
-            unitPrice: (convertedPrice / 100).toFixed(2),
+            unitPrice: resolvedPrice,
           },
         ];
       }
@@ -1646,7 +1647,7 @@ export default function InvoicesView() {
           catalogId: item.id,
           description: item.title,
           quantity: 1,
-          unitPrice: (convertedPrice / 100).toFixed(2),
+          unitPrice: resolvedPrice,
         },
       ];
     });
@@ -1850,12 +1851,13 @@ export default function InvoicesView() {
       item.currency,
       newCurrency,
     );
+    const resolvedPrice =
+      convertedPrice === null ? "" : (convertedPrice / 100).toFixed(2);
     if (convertedPrice === null) {
       showToast(
-        "Connect to load exchange rates before adding this catalog item.",
-        "error",
+        `Added "${item.title}" — enter the rate in ${newCurrency} (exchange rates unavailable offline).`,
+        "info",
       );
-      return;
     }
     setNewLineItems((prev) => {
       if (prev.length === 1 && !prev[0].description && !prev[0].unitPrice) {
@@ -1865,7 +1867,7 @@ export default function InvoicesView() {
             catalogId: item.id,
             description: item.title,
             quantity: 1,
-            unitPrice: (convertedPrice / 100).toFixed(2),
+            unitPrice: resolvedPrice,
           },
         ];
       }
@@ -1876,7 +1878,7 @@ export default function InvoicesView() {
           catalogId: item.id,
           description: item.title,
           quantity: 1,
-          unitPrice: (convertedPrice / 100).toFixed(2),
+          unitPrice: resolvedPrice,
         },
       ];
     });
