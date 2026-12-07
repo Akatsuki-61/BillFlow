@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { m, useReducedMotion } from "motion/react";
 import {
@@ -37,6 +37,8 @@ interface ProjectMarginDrawerProps {
   returnFocusTo?: HTMLElement | null;
 }
 
+const emptySubscribe = () => () => {};
+
 function formatHours(hours: number): string {
   if (hours <= 0) return "0.0h";
   return `${hours.toFixed(1)}h`;
@@ -51,6 +53,12 @@ export function ProjectMarginDrawer({
   returnFocusTo,
 }: ProjectMarginDrawerProps) {
   const reducedMotion = useReducedMotion();
+  const platform = useSyncExternalStore(
+    emptySubscribe,
+    () => window.billflow?.platform ?? null,
+    () => null,
+  );
+  const isWindows = platform === "win32";
   const reporting = useReportingData();
   const { invoices, workOrders, expenses, tasks } = useData();
   const [basis, setBasis] = useState<"accrual" | "cash">("accrual");
@@ -141,7 +149,9 @@ export function ProjectMarginDrawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex justify-end"
+      className={`fixed inset-0 z-[120] flex justify-end p-3 sm:p-4 ${
+        isWindows ? "pt-12 sm:pt-12" : ""
+      }`}
     >
       <m.div
         initial={{ opacity: 0 }}
@@ -151,7 +161,8 @@ export function ProjectMarginDrawer({
       />
 
       <MotionSurface kind="panel" onDismiss={onClose} aria-label={titleText} returnFocusTo={returnFocusTo}
-        className="relative z-10 h-full w-full max-w-[600px] bg-surface border-l border-line-neutral-200 shadow-[0_2.8px_2.2px_rgba(0,0,0,0.034),0_6.7px_5.3px_rgba(0,0,0,0.048),0_12.5px_10px_rgba(0,0,0,0.06),0_22.3px_17.9px_rgba(0,0,0,0.072),0_41.8px_33.4px_rgba(0,0,0,0.086),0_100px_80px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden"
+        style={{ maxHeight: "100%" }}
+        className="relative z-10 h-full w-full max-w-[600px] bg-surface border border-line-neutral-200 shadow-[0_2.8px_2.2px_rgba(0,0,0,0.034),0_6.7px_5.3px_rgba(0,0,0,0.048),0_12.5px_10px_rgba(0,0,0,0.06),0_22.3px_17.9px_rgba(0,0,0,0.072),0_41.8px_33.4px_rgba(0,0,0,0.086),0_100px_80px_rgba(0,0,0,0.12)] flex flex-col overflow-hidden"
       >
         {/* Drawer Header */}
         <div className="px-6 py-5 border-b border-line-neutral-200/80 flex items-start justify-between gap-4 shrink-0">
@@ -171,7 +182,7 @@ export function ProjectMarginDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close margin drawer"
-            className="p-2 rounded-lg text-content-neutral-500 hover:text-content-neutral-900 hover:bg-surface-neutral-100 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-content-neutral-500 hover:text-content-neutral-900 hover:bg-surface-neutral-100 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
