@@ -30,6 +30,7 @@ import {
   publishManagedAttachment,
   atomicWrite,
 } from "../managed-files";
+import { reclaimUnreferencedReceipts } from "../receipt-cleanup";
 export { managedAttachmentPath } from "../managed-files";
 
 const ownerColumn = (type: AttachmentOwner["type"]) =>
@@ -182,6 +183,63 @@ export function copyReceipt(
     throw new Error("Receipt must be a file smaller than 20 MB.");
   const bytes = fs.readFileSync(source);
   return copyReceiptBytes(owner, bytes, path.basename(source), requestId);
+}
+
+/** Atomically replaces an existing stored receipt attachment and reclaims any unreferenced blob. */
+export function replaceReceiptBytes(
+  attachmentId: string,
+  bytes: Buffer,
+  originalName: string,
+): AttachmentItem {
+  const id = recordId.parse(attachmentId);
+  const db = getDb();
+  const existing = db
+    .select()
+    .from(attachments)
+    .where(eq(attachments.id, id))
+    .get();
+  if (!existing) throw new AppError("NOT_FOUND", "Receipt not found.");
+  if (bytes.length === 0 || bytes.length > MAX_RECEIPT_BYTES)
+    throw new Error("Receipt must be smaller than 20 MB.");
+  const { extension, mimeType } = receiptFormat(bytes);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const storedName = `${sha256}.${extension}`;
+  const { destination, created } = publishManagedAttachment(storedName, bytes);
+  const cleanName =
+    path.basename(originalName || "").slice(0, 255) || `receipt.${extension}`;
+  try {
+    db.update(attachments)
+      .set({
+        originalName: cleanName,
+        storedName,
+        mimeType,
+        sizeBytes: bytes.length,
+        sha256,
+        createdAt: new Date().toISOString(),
+      })
+      .where(eq(attachments.id, id))
+      .run();
+  } catch (error) {
+    if (created) fs.rmSync(destination, { force: true });
+    throw error;
+  }
+  reclaimUnreferencedReceipts();
+  return publicAttachment(
+    db.select().from(attachments).where(eq(attachments.id, id)).get()!,
+  );
+}
+
+/** Replaces an existing stored receipt attachment from a validated disk source path. */
+export function replaceReceipt(
+  attachmentId: string,
+  source: string,
+): AttachmentItem {
+  recordId.parse(attachmentId);
+  const stat = fs.statSync(source);
+  if (!stat.isFile() || stat.size === 0 || stat.size > MAX_RECEIPT_BYTES)
+    throw new Error("Receipt must be a file smaller than 20 MB.");
+  const bytes = fs.readFileSync(source);
+  return replaceReceiptBytes(attachmentId, bytes, path.basename(source));
 }
 export async function openAttachment(id: string) {
   const row = getDb()
@@ -550,6 +608,40 @@ export function registerFileHandlers(broadcast: () => void) {
             requestId,
           )
         : copyReceipt(owner, selection.source!, requestId);
+      broadcast();
+      return receipt;
+    },
+  );
+  ipcMain.handle(
+    "attachments:replace",
+    async (event, attachmentIdInput: string, token?: string) => {
+      const workspace = captureWorkspace();
+      const attachmentId = recordId.parse(attachmentIdInput);
+      const existing = getDb()
+        .select()
+        .from(attachments)
+        .where(eq(attachments.id, attachmentId))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Receipt not found.");
+      const selected = token ? { path: token } : await selectReceiptFile(event);
+      workspace.assertCurrent();
+      if (!selected) return null;
+      const selection = selections.get(selected.path);
+      if (
+        !selection ||
+        selection.sender !== event.sender ||
+        selection.expires < Date.now()
+      )
+        throw new Error("Select this receipt using the file picker again.");
+      selections.delete(selected.path);
+      selection.workspace.assertCurrent();
+      const receipt = selection.bytes
+        ? replaceReceiptBytes(
+            attachmentId,
+            selection.bytes,
+            selection.originalName || "receipt",
+          )
+        : replaceReceipt(attachmentId, selection.source!);
       broadcast();
       return receipt;
     },

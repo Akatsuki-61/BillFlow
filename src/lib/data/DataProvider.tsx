@@ -1054,6 +1054,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         await refresh();
         return result;
       },
+      replace: async (attachmentId, filePath?) => {
+        const result = await requireDesktop().attachments.replace(
+          attachmentId,
+          filePath,
+        );
+        await refresh();
+        return result;
+      },
       chooseFile: async () => {
         const fn = requireDesktop().attachments.chooseFile;
         return fn ? fn() : null;
@@ -1189,6 +1197,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             actionsRef.current.workflow.attachments.list(...args),
           select: (...args) =>
             actionsRef.current.workflow.attachments.select(...args),
+          replace: (...args) =>
+            actionsRef.current.workflow.attachments.replace(...args),
           chooseFile: () =>
             actionsRef.current.workflow.attachments.chooseFile?.() ??
             Promise.resolve(null),

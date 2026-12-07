@@ -137,9 +137,14 @@ export function PaymentsFunnelCard({
   const uid = useId().replaceAll(":", "");
 
   const [activeIdx, setActiveIdx] = useState<number>(Math.min(2, Math.max(0, stages.length - 1)));
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const safeActiveIdx = Math.min(activeIdx, Math.max(0, stages.length - 1));
-  const activeStage = stages[safeActiveIdx];
+  const safeHoveredIdx =
+    hoveredIdx !== null
+      ? Math.min(hoveredIdx, Math.max(0, stages.length - 1))
+      : null;
+  const hoveredStage = safeHoveredIdx !== null ? stages[safeHoveredIdx] : null;
   const maxStageValue = Math.max(...stages.map((stage) => stage.value), 0);
   const minStageValue = Math.min(...stages.map((stage) => stage.value), 0);
 
@@ -188,7 +193,10 @@ export function PaymentsFunnelCard({
       <div className={`relative flex-1 flex flex-col justify-end ${isCompact ? "min-h-[180px]" : "min-h-[224px]"}`}>
         <div className="relative grid grid-cols-12 flex-1">
           {/* 5 Columns + Unified SVG Sloped Hatched Funnel */}
-          <div className="col-span-12 relative flex flex-col justify-between">
+          <div
+            onMouseLeave={() => setHoveredIdx(null)}
+            className="col-span-12 relative flex flex-col justify-between"
+          >
             {/* Background Vertical Dividers & Column Headers */}
             <div className="grid grid-cols-5 relative z-10 flex-1">
               {stages.map((stage, idx) => {
@@ -197,8 +205,17 @@ export function PaymentsFunnelCard({
                   <button
                     key={stage.label}
                     type="button"
-                    onMouseEnter={() => setActiveIdx(idx)}
-                    onFocus={() => setActiveIdx(idx)}
+                    onMouseEnter={() => {
+                      setActiveIdx(idx);
+                      setHoveredIdx(idx);
+                    }}
+                    onFocus={() => {
+                      setActiveIdx(idx);
+                      setHoveredIdx(idx);
+                    }}
+                    onBlur={() =>
+                      setHoveredIdx((prev) => (prev === idx ? null : prev))
+                    }
                     onClick={() => router.push(stage.href)}
                     className={`relative flex flex-col items-start text-left px-3 pt-1 pb-2 border-l border-[var(--ui-border-hairline)] cursor-pointer transition-colors outline-none ${
                       isSelected ? "pipeline-stage-active" : "hover:bg-black/[0.015] dark:hover:bg-white/[0.015]"
@@ -326,22 +343,22 @@ export function PaymentsFunnelCard({
                 })}
               </svg>
 
-              {/* Floating Glass Pill Tooltip anchored above the active stage */}
-              {activeStage && (
+              {/* Floating Glass Pill Tooltip anchored above the hovered stage */}
+              {hoveredStage && safeHoveredIdx !== null && (
                 <div
                   className="absolute z-20 pointer-events-none transition-all duration-200"
                   style={{
-                    left: `${Math.min(72, Math.max(18, (safeActiveIdx + 0.5) * 20))}%`,
-                    top: `${Math.max(10, Math.min(54, (1 - activeStage.heightPct / 100) * 62))}%`,
+                    left: `${Math.min(72, Math.max(18, (safeHoveredIdx + 0.5) * 20))}%`,
+                    top: `${Math.max(10, Math.min(54, (1 - hoveredStage.heightPct / 100) * 62))}%`,
                     transform: "translate(-50%, -85%)",
                   }}
                 >
                   <div className="zentra-pill-badge !py-1.5 !px-3.5 !text-[11.5px] backdrop-blur-md">
                     <strong className="font-semibold text-content-neutral-950 tabular-nums">
-                      {formatCompactMoney(activeStage.value, currency)}
+                      {formatCompactMoney(hoveredStage.value, currency)}
                     </strong>
                     <span className="text-content-neutral-300">|</span>
-                    <span className="text-content-neutral-500">{activeStage.sub}</span>
+                    <span className="text-content-neutral-500">{hoveredStage.sub}</span>
 
                   </div>
                 </div>

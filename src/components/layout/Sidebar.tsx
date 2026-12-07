@@ -87,9 +87,9 @@ interface NavItem {
 
 const mainNavItems: NavItem[] = [
   { id: "dashboard", name: "Home", href: "/", icon: LayoutGrid },
-  { id: "invoices", name: "Invoices", href: "/invoices", icon: Receipt },
   { id: "clients", name: "Clients", href: "/clients", icon: Users },
   { id: "catalog", name: "Catalog", href: "/catalog", icon: Shapes },
+  { id: "invoices", name: "Invoices", href: "/invoices", icon: Receipt },
   { id: "expenses", name: "Expenses", href: "/expenses", icon: CreditCard },
   {
     id: "outsourcing",
@@ -603,6 +603,7 @@ export default function Sidebar() {
   };
 
   const dragClass = isGateOpen ? "app-no-drag" : "app-drag-region";
+  const trashActive = isNavActive(pathname, "/trash");
 
   return (
     <MotionConfig reducedMotion="user">
@@ -721,7 +722,7 @@ export default function Sidebar() {
             })}
           </nav>
 
-          {/* Right: Delicate 42px Hairline Utility Circles (Smart Capture, Search, Bell, Profile) */}
+          {/* Right: Delicate 42px Hairline Utility Circles (Smart Capture, Trash, Search, Bell, Profile) */}
           <div className="flex items-center justify-self-end gap-2.5 shrink-0 app-no-drag">
             {/* Smart Invoice Capture Drawer Trigger */}
             <button
@@ -743,6 +744,26 @@ export default function Sidebar() {
             >
               <Sparkles className="w-[17px] h-[17px]" strokeWidth={1.6} />
             </button>
+
+            {/* Quick Trash Bin Shortcut */}
+            <Link
+              href="/trash"
+              onClick={() => {
+                closeSearch();
+                setNotificationsOpen(false);
+                setProfileOpen(false);
+              }}
+              aria-current={trashActive ? "page" : undefined}
+              aria-label="Open Trash"
+              title="Trash"
+              className={`w-[42px] h-[42px] rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                trashActive
+                  ? "border-accent bg-accent-faint text-accent shadow-[0_2px_10px_-2px_color-mix(in_srgb,var(--theme-accent-solid)_30%,transparent)]"
+                  : "border-line-neutral-300/80 dark:border-line-neutral-200 bg-transparent hover:bg-surface-bright text-content-neutral-900"
+              }`}
+            >
+              <Trash2 className="w-[17px] h-[17px]" strokeWidth={1.6} />
+            </Link>
 
             {/* Quick Search Popover */}
             <div className="relative" ref={searchRef}>

@@ -79,9 +79,9 @@ describe("macOS Menu & About Panel Configuration", () => {
 
     const expectedTabs = [
       { label: "Dashboard", accelerator: "CmdOrCtrl+1", route: "/" },
-      { label: "Invoices", accelerator: "CmdOrCtrl+2", route: "/invoices" },
-      { label: "Clients", accelerator: "CmdOrCtrl+3", route: "/clients" },
-      { label: "Catalog", accelerator: "CmdOrCtrl+4", route: "/catalog" },
+      { label: "Clients", accelerator: "CmdOrCtrl+2", route: "/clients" },
+      { label: "Catalog", accelerator: "CmdOrCtrl+3", route: "/catalog" },
+      { label: "Invoices", accelerator: "CmdOrCtrl+4", route: "/invoices" },
       { label: "Expenses", accelerator: "CmdOrCtrl+5", route: "/expenses" },
       {
         label: "Outsourcing",
@@ -92,6 +92,12 @@ describe("macOS Menu & About Panel Configuration", () => {
       { label: "Analytics", accelerator: "CmdOrCtrl+8", route: "/analytics" },
       { label: "Support", route: "/support" },
     ];
+
+    expect(
+      tabsSubmenu
+        .filter((i) => i.type !== "separator")
+        .map((i) => i.label),
+    ).toEqual(expectedTabs.map((t) => t.label));
 
     expectedTabs.forEach(({ label, accelerator, route }) => {
       const item = tabsSubmenu.find((i) => i.label === label);

@@ -1468,10 +1468,18 @@ const invoiceStatusSchema = z.enum([
   "PAID",
   "OVERDUE",
 ]);
+const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  DRAFT: "Draft",
+  UNPAID: "Unpaid",
+  ADVANCE_PAID: "Advance Paid",
+  PAID: "Paid",
+  OVERDUE: "Overdue",
+};
 export function settleInvoiceStatus(
   id: string,
   requested: InvoiceStatus,
   recordMissing = true,
+  requireExactStatus = false,
 ): void {
   recordId.parse(id);
   const status = invoiceStatusSchema.parse(requested);
@@ -1519,6 +1527,25 @@ export function settleInvoiceStatus(
           : status === "PAID" || status === "ADVANCE_PAID"
             ? "UNPAID"
             : status;
+    if (requireExactStatus && derived !== status) {
+      const targetLabel = INVOICE_STATUS_LABELS[status];
+      if (derived === "PAID") {
+        throw new AppError(
+          "STATUS_CONFLICT",
+          `Cannot change ${invoice.code} to ${targetLabel} because it is already fully paid. Reverse or correct recorded payments first.`,
+        );
+      }
+      if (derived === "ADVANCE_PAID") {
+        throw new AppError(
+          "STATUS_CONFLICT",
+          `Cannot change ${invoice.code} to ${targetLabel} because an advance payment is already recorded. Reverse or correct recorded payments first.`,
+        );
+      }
+      throw new AppError(
+        "STATUS_CONFLICT",
+        `Cannot change ${invoice.code} to ${targetLabel} with its current payment history.`,
+      );
+    }
     tx.update(invoices)
       .set({
         status: derived,
@@ -1540,17 +1567,7 @@ export function setInvoiceStatuses(
   const db = getDb();
   db.transaction((tx) => {
     for (const id of ids) {
-      settleInvoiceStatus(id, status);
-      const invoice = tx
-        .select({ status: invoices.status, code: invoices.code })
-        .from(invoices)
-        .where(eq(invoices.id, id))
-        .get()!;
-      if (invoice.status !== status)
-        throw new AppError(
-          "STATUS_CONFLICT",
-          `${invoice.code} cannot move to this status with its current payment history.`,
-        );
+      settleInvoiceStatus(id, status, true, true);
     }
   });
   ids.forEach(scheduleInvoiceExport);
@@ -1852,11 +1869,14 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
                   .run();
             });
           }
+          const statusExplicitlyChanged =
+            validated.status !== undefined &&
+            validated.status !== existing.status;
           settleInvoiceStatus(
             id,
             (validated.status ?? existing.status) as InvoiceStatus,
-            validated.status !== undefined &&
-              validated.status !== existing.status,
+            statusExplicitlyChanged,
+            statusExplicitlyChanged,
           );
         });
 
@@ -1887,7 +1907,7 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
     "invoices:setStatus",
     async (_event, id: string, status: InvoiceStatus) => {
       try {
-        settleInvoiceStatus(id, status);
+        settleInvoiceStatus(id, status, true, true);
         scheduleInvoiceExport(id);
 
         broadcastDataChanged();

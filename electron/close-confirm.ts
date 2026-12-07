@@ -69,6 +69,12 @@ export function createCloseConfirmController(deps: {
 
   return {
     quitWithoutPrompt,
+    markQuitting() {
+      quitting = true;
+    },
+    isQuitting() {
+      return quitting;
+    },
     handleWindowClose(event: CloseEvent) {
       if (quitting || deps.platform !== "win32" || deps.isAutomated()) return;
       event.preventDefault();

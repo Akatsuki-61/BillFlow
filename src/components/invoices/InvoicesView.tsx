@@ -17,6 +17,7 @@ import {
 import { buildSampleInvoice } from "./sample-invoice";
 import { ImportCompletedTasksModal } from "./ImportCompletedTasksModal";
 import { PaymentInspectionModal } from "./PaymentInspectionModal";
+import { InvoiceBulkImportControl } from "./InvoiceBulkImport";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -32,7 +33,11 @@ import {
 } from "@/components/ui/Workspace";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import { useToast } from "@/context/ToastContext";
+import {
+  useToast,
+  type ToastOptions,
+  type ToastVariant,
+} from "@/context/ToastContext";
 import { AnimatePresence, m } from "motion/react";
 import {
   SPRING_MENU_POPOVER,
@@ -63,11 +68,8 @@ import {
   Upload,
   Eye,
   AlertTriangle,
-  Download,
   FileSpreadsheet,
   ListChecks,
-  Copy,
-  TrendingUp,
   Sparkles,
   Loader2,
 } from "@/components/icons";
@@ -75,7 +77,6 @@ import { useAiCapture } from "@/context/AiCaptureContext";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiPaymentSlipScanResult } from "@/types/ai";
 import dynamic from "next/dynamic";
-import { formatInvoicePaymentSummary } from "@/lib/payment-summary";
 
 function isDeletedClientSnapshot(snapshot?: string | null): boolean {
   if (!snapshot) return false;
@@ -137,15 +138,64 @@ const RecurringRulesTab = dynamic(
   () => import("./RecurringRulesTab").then((m) => m.RecurringRulesTab),
   { ssr: false, loading: () => null },
 );
-const ProjectMarginDrawer = dynamic(
-  () =>
-    import("@/components/analytics/ProjectMarginDrawer").then(
-      (m) => m.ProjectMarginDrawer,
-    ),
-  { ssr: false, loading: () => null },
-);
 
 const ACCENT_ICON_CLASS = "text-accent-deep-solid dark:text-accent";
+
+const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  DRAFT: "Draft",
+  UNPAID: "Unpaid",
+  ADVANCE_PAID: "Advance Paid",
+  PAID: "Paid",
+  OVERDUE: "Overdue",
+};
+
+const INVOICE_STATUS_META: Record<
+  InvoiceStatus,
+  { dot: string; activeText: string }
+> = {
+  DRAFT: {
+    dot: "bg-neutral-400",
+    activeText: "text-content-neutral-800 dark:text-content-neutral-200",
+  },
+  UNPAID: {
+    dot: "bg-blue-500",
+    activeText: "text-blue-600 dark:text-blue-400",
+  },
+  ADVANCE_PAID: {
+    dot: "bg-amber-500",
+    activeText: "text-amber-600 dark:text-amber-400",
+  },
+  PAID: {
+    dot: "bg-emerald-500",
+    activeText: "text-emerald-600 dark:text-emerald-400",
+  },
+  OVERDUE: {
+    dot: "bg-rose-500",
+    activeText: "text-rose-600 dark:text-rose-400",
+  },
+};
+
+function computeAdvanceFromPercent(
+  amountCents: number,
+  remainingCents: number,
+  percentStr: string,
+): number {
+  const parsed = Number.parseFloat(percentStr);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  const clamped = Math.min(100, Math.max(0, parsed));
+  return Math.min(remainingCents, Math.round((amountCents * clamped) / 100));
+}
+
+function computePercentFromAmount(
+  amountStr: string,
+  totalCents: number,
+): string {
+  if (totalCents <= 0 || !amountStr.trim()) return "";
+  const amountCents = parseAmountToCents(amountStr);
+  if (amountCents <= 0) return "";
+  const pct = Math.min(100, Math.max(0, (amountCents / totalCents) * 100));
+  return String(Number(pct.toFixed(2)));
+}
 
 type FilterTab =
   "All Invoices" | "Advance Paid" | "Drafts" | "Overdue" | "Paid";
@@ -247,9 +297,6 @@ export default function InvoicesView() {
   // Document Design Preview Sheet Modal
   const [previewInvoice, setPreviewInvoice] =
     useState<InvoiceWithClient | null>(null);
-  const [marginReturnFocus, setMarginReturnFocus] = useState<HTMLElement | null>(null);
-  const [marginDrawerInvoice, setMarginDrawerInvoice] =
-    useState<InvoiceWithClient | null>(null);
 
   const requestedViewParam = searchParams.get("view");
   const resolvedViewMode =
@@ -340,6 +387,10 @@ export default function InvoicesView() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoice, setPaymentInvoice] =
     useState<InvoiceWithClient | null>(null);
+  const [paymentType, setPaymentType] = useState<"advance" | "balance">(
+    "advance",
+  );
+  const [paymentAdvancePercent, setPaymentAdvancePercent] = useState("30");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
@@ -368,8 +419,15 @@ export default function InvoicesView() {
   const { showToast: pushToast } = useToast();
 
   const showToast = React.useCallback(
-    (message: string, type: "success" | "error" = "success") => {
-      pushToast(message, { type, durationMs: 3800 });
+    (
+      message: string,
+      variantOrOptions: ToastVariant | ToastOptions = "success",
+    ) => {
+      const opts: ToastOptions =
+        typeof variantOrOptions === "string"
+          ? { type: variantOrOptions }
+          : variantOrOptions;
+      pushToast(message, { durationMs: 3800, ...opts });
     },
     [pushToast],
   );
@@ -1080,16 +1138,6 @@ export default function InvoicesView() {
     setShowAddInvoiceModal(true);
   };
 
-  const handleCopyInvoiceSummary = async (inv: InvoiceWithClient) => {
-    try {
-      const text = formatInvoicePaymentSummary(inv, settings);
-      await navigator.clipboard.writeText(text);
-      showToast(`Copied payment summary for ${inv.code}`);
-    } catch {
-      showToast("Could not copy payment summary", "error");
-    }
-  };
-
   // Filter invoices according to selected client, search query and tabs
   const [invoicePage, setInvoicePage] = useState(1);
   const filteredInvoices = allInvoices.filter((inv) => {
@@ -1327,13 +1375,16 @@ export default function InvoicesView() {
       await window.billflow!.invoices.setStatuses(targetIds, nextStatus);
       await refresh();
       setSelectedIds([]);
-      showToast("Invoice statuses updated.");
+      showToast(
+        `Updated ${targetIds.length} invoice${targetIds.length === 1 ? "" : "s"} to ${INVOICE_STATUS_LABELS[nextStatus]}.`,
+        { type: "success", dedupeKey: "invoice-status-change" },
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to update invoice statuses.";
-      showToast(msg, "error");
+      showToast(msg, { type: "error", dedupeKey: "invoice-status-change" });
     } finally {
       setUpdatingBulkStatus(false);
     }
@@ -1345,48 +1396,84 @@ export default function InvoicesView() {
       const inv = allInvoices.find((i) => i.id === id);
       if (!inv) return;
 
-      if (nextStatus === "PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
-        const needed = inv.amountCents - (inv.paidCents || 0);
-        if (needed <= 0) {
-          showToast("Invoice is already fully paid.");
-          return;
-        }
-        handleOpenPayment(inv, "full");
+      setStatusMenu(null);
+      setActionMenu(null);
+
+      if (inv.status === nextStatus) {
+        showToast(
+          `${inv.code} is already marked as ${INVOICE_STATUS_LABELS[nextStatus]}.`,
+          { type: "info", dedupeKey: "invoice-status-change" },
+        );
         return;
       }
 
+      if (nextStatus === "PAID") {
+        const currentPaid = inv.paidCents || 0;
+        const needed = inv.amountCents - currentPaid;
+        if (needed <= 0 && currentPaid > 0) {
+          showToast(`${inv.code} is already fully paid.`, {
+            type: "info",
+            dedupeKey: "invoice-status-change",
+          });
+          return;
+        }
+        if (needed > 0) {
+          handleOpenPayment(inv, "full");
+          return;
+        }
+      }
+
       if (nextStatus === "ADVANCE_PAID") {
-        setStatusMenu(null);
-        setActionMenu(null);
+        const currentPaid = inv.paidCents || 0;
+        if (currentPaid >= inv.amountCents && currentPaid > 0) {
+          showToast(
+            `Cannot change ${inv.code} to Advance Paid because it is already fully paid. Reverse or correct recorded payments first.`,
+            { type: "error", dedupeKey: "invoice-status-change" },
+          );
+          return;
+        }
         const existingAdvance = inv.advanceCents ?? 0;
         const targetAdvance =
           existingAdvance > 0
             ? existingAdvance
             : Math.round(inv.amountCents * 0.5);
-        if (existingAdvance <= 0) {
-          void updateInvoice(id, { advanceCents: targetAdvance });
+        if (targetAdvance <= 0) {
+          showToast(
+            `Cannot mark ${inv.code} as Advance Paid because its invoice total is zero.`,
+            { type: "error", dedupeKey: "invoice-status-change" },
+          );
+          return;
         }
-        const currentPaid = inv.paidCents || 0;
         if (currentPaid >= targetAdvance && currentPaid > 0) {
-          showToast("Advance payment has already been recorded.");
+          showToast(
+            `Advance payment has already been recorded for ${inv.code}.`,
+            { type: "info", dedupeKey: "invoice-status-change" },
+          );
           return;
         }
         handleOpenPayment(inv, "advance");
         return;
       }
 
-      await setInvoiceStatus(id, nextStatus);
-      setStatusMenu(null);
-      setActionMenu(null);
-      showToast(`Invoice status updated to ${nextStatus}.`);
+      const updated = await setInvoiceStatus(id, nextStatus);
+      const actualStatus = updated?.status ?? nextStatus;
+      if (actualStatus !== nextStatus) {
+        showToast(
+          `Could not change ${inv.code} to ${INVOICE_STATUS_LABELS[nextStatus]}. Status remains ${INVOICE_STATUS_LABELS[actualStatus]}.`,
+          { type: "error", dedupeKey: "invoice-status-change" },
+        );
+        return;
+      }
+      showToast(
+        `${inv.code} marked as ${INVOICE_STATUS_LABELS[actualStatus]}.`,
+        { type: "success", dedupeKey: "invoice-status-change" },
+      );
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
           : "Failed to update status";
-      showToast(msg, "error");
+      showToast(msg, { type: "error", dedupeKey: "invoice-status-change" });
     }
   };
 
@@ -1685,21 +1772,6 @@ export default function InvoicesView() {
       );
     } finally {
       setExportingBatch(false);
-    }
-  };
-
-  const prepareShare = async (id: string) => {
-    setActionMenu(null);
-    try {
-      const result = await window.billflow!.invoices.prepareShare(id);
-      if (result.success) showToast("PDF saved and share message copied.");
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Could not prepare the invoice for sharing.",
-        "error",
-      );
     }
   };
 
@@ -2123,20 +2195,25 @@ export default function InvoicesView() {
     setPaymentDate(today);
 
     const paid = inv.paidCents || 0;
-    const advance = inv.advanceCents || Math.round(inv.amountCents * 0.5);
     const remaining = Math.max(0, inv.amountCents - paid);
+    const defaultPercent = "30";
+    const mode: "advance" | "balance" =
+      targetType === "full" || (targetType !== "advance" && paid > 0)
+        ? "balance"
+        : "advance";
 
-    if (targetType === "advance") {
-      const advNeeded = Math.max(0, advance - paid);
-      setPaymentAmount((advNeeded / 100).toFixed(2));
-    } else if (targetType === "full") {
-      setPaymentAmount((remaining / 100).toFixed(2));
+    setPaymentAdvancePercent(defaultPercent);
+    setPaymentType(mode);
+
+    if (mode === "advance") {
+      const advCents = computeAdvanceFromPercent(
+        inv.amountCents,
+        remaining,
+        defaultPercent,
+      );
+      setPaymentAmount(advCents > 0 ? (advCents / 100).toFixed(2) : "");
     } else {
-      if (advance > 0 && paid < advance) {
-        setPaymentAmount(((advance - paid) / 100).toFixed(2));
-      } else {
-        setPaymentAmount((remaining / 100).toFixed(2));
-      }
+      setPaymentAmount((remaining / 100).toFixed(2));
     }
 
     setPaymentReference(
@@ -2201,7 +2278,17 @@ export default function InvoicesView() {
       });
 
       setSlipScanResult(scanned);
-      if (scanned.amount) setPaymentAmount(scanned.amount);
+      if (scanned.amount) {
+        setPaymentAmount(scanned.amount);
+        if (paymentType === "advance") {
+          setPaymentAdvancePercent(
+            computePercentFromAmount(
+              scanned.amount,
+              paymentInvoice.amountCents,
+            ),
+          );
+        }
+      }
       if (scanned.paymentDate) setPaymentDate(scanned.paymentDate);
       if (scanned.reference) setPaymentReference(scanned.reference);
       if (scanned.matchLabel) {
@@ -2336,9 +2423,22 @@ export default function InvoicesView() {
     e.preventDefault();
     if (!paymentInvoice) return;
 
+    const amountCents = parseAmountToCents(paymentAmount);
+    if (amountCents <= 0) {
+      showToast("Enter a valid payment amount greater than 0.", "error");
+      return;
+    }
+
     setIsSubmittingPayment(true);
     try {
-      const amountCents = parseAmountToCents(paymentAmount);
+      const projectedPaid = (paymentInvoice.paidCents || 0) + amountCents;
+      if (
+        paymentType === "advance" &&
+        projectedPaid < paymentInvoice.amountCents &&
+        (paymentInvoice.advanceCents || 0) !== projectedPaid
+      ) {
+        await updateInvoice(paymentInvoice.id, { advanceCents: projectedPaid });
+      }
       const reqId = crypto.randomUUID();
       const res = await recordPayment({
         invoiceId: paymentInvoice.id,
@@ -2446,6 +2546,29 @@ export default function InvoicesView() {
     }
   };
 
+  // Replace an existing payment slip if the wrong file was uploaded
+  const handleReplaceReceiptOnPayment = async (
+    paymentId: string,
+    attachmentId: string,
+  ) => {
+    if (!workflow) return;
+    try {
+      const slip = await workflow.attachments.replace(attachmentId);
+      if (slip) {
+        showToast(`Payment slip updated to "${slip.originalName}".`);
+        const list = await workflow.attachments.list({
+          type: "payment",
+          id: paymentId,
+        });
+        setPaymentAttachments((prev) => ({ ...prev, [paymentId]: list }));
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to update payment slip";
+      showToast(msg, "error");
+    }
+  };
+
   return (
     <div className="workspace-page motion-page">
       {/* Zentra Top Header */}
@@ -2460,6 +2583,17 @@ export default function InvoicesView() {
             <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
             <span>Smart Capture</span>
           </button>
+          <InvoiceBulkImportControl
+            clients={clients}
+            defaultCurrency={(settings?.defaultCurrency || activeCurrency || "USD") as Currency}
+            defaultDueDays={settings?.defaultDueDays ?? 7}
+            createInvoice={createInvoice}
+            onImported={async (count) => {
+              await refresh();
+              showToast(`Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`);
+            }}
+            onError={(msg) => showToast(msg, "error")}
+          />
           <Button variant="primary" type="button" onClick={handleOpenAddModal}>
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
@@ -2467,36 +2601,21 @@ export default function InvoicesView() {
         </div>
       </PageHeader>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl
-          label="Billing section switcher"
-          value={viewMode}
-          onChange={(val) =>
-            setViewMode(val as "invoices" | "quotes" | "recurring")
-          }
-          options={[
-            { value: "invoices", label: "Invoices" },
-            { value: "quotes", label: "Proposals & Quotes" },
-            { value: "recurring", label: "Recurring Retainers" },
-          ]}
-        />
-      </div>
-
-      {/* =====================================================================
-          ZENTRA 3-CARD INVOICES BENTO HEADER ROW
-         ===================================================================== */}
-      {viewMode === "quotes" ? (
-        <QuotesTab onConvertedToInvoice={() => setViewMode("invoices")} />
-      ) : viewMode === "recurring" ? (
-        <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
-      ) : (
-        <>
-
-
-      {/* Filters, Search and Active Client Chip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 w-full pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 w-full">
         <div className="flex flex-wrap items-center gap-2">
-          {activeClientFilterObj && (
+          <SegmentedControl
+            label="Billing section switcher"
+            value={viewMode}
+            onChange={(val) =>
+              setViewMode(val as "invoices" | "quotes" | "recurring")
+            }
+            options={[
+              { value: "invoices", label: "Invoices" },
+              { value: "quotes", label: "Proposals & Quotes" },
+              { value: "recurring", label: "Recurring Retainers" },
+            ]}
+          />
+          {viewMode === "invoices" && activeClientFilterObj && (
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
               <span>Client: {activeClientFilterObj.name}</span>
               <Button
@@ -2510,85 +2629,77 @@ export default function InvoicesView() {
               </Button>
             </div>
           )}
-
-          <SegmentedControl
-            value={activeTab}
-            onChange={setActiveTab}
-            label="Invoice status"
-            options={(
-              [
-                "All Invoices",
-                "Advance Paid",
-                "Drafts",
-                "Overdue",
-                "Paid",
-              ] as FilterTab[]
-            ).map((value) => ({ value, label: value }))}
-          />
-
-          {activeTab === "Overdue" && (
-            <Button
-              variant="secondary"
-              size="small"
-              type="button"
-              onClick={() => setShowOverdueSummary(true)}
-              className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
-              title="Open Overdue Summary & Aging Analysis"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>Overdue Summary</span>
-            </Button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search invoices and clients"
-              placeholder="Search invoices, clients..."
-              className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-              style={{ paddingLeft: "38px" }}
+        {viewMode === "invoices" && (
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+            <SegmentedControl
+              value={activeTab}
+              onChange={setActiveTab}
+              label="Invoice status"
+              options={(
+                [
+                  "All Invoices",
+                  "Advance Paid",
+                  "Drafts",
+                  "Overdue",
+                  "Paid",
+                ] as FilterTab[]
+              ).map((value) => ({ value, label: value }))}
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
 
-          <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
-            Invoice Tools
-          </button>
-          <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
-            className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setIsExportDialogOpen(true);
-            }}>Export invoices</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setShowOverdueSummary(true);
-            }}>Overdue summary and CSV</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              void openPreview(allInvoices[0] ?? getSampleInvoice());
-            }}>Preview invoice template</button>
-            <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-              invoiceTools.current?.hidePopover();
-              setActiveTab("Advance Paid");
-            }}>Advance queue</button>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Search invoices and clients"
+                  placeholder="Search invoices, clients..."
+                  className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
+                  style={{ paddingLeft: "38px" }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+                    aria-label="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
+                Invoice Tools
+              </button>
+              <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
+                className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  setIsExportDialogOpen(true);
+                }}>Export invoices</button>
+                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
+                  invoiceTools.current?.hidePopover();
+                  setShowOverdueSummary(true);
+                }}>Overdue summary and CSV</button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
+
+      {/* =====================================================================
+          ZENTRA 3-CARD INVOICES BENTO HEADER ROW
+         ===================================================================== */}
+      {viewMode === "quotes" ? (
+        <QuotesTab onConvertedToInvoice={() => setViewMode("invoices")} />
+      ) : viewMode === "recurring" ? (
+        <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
+      ) : (
+        <>
 
       {/* Invoice register */}
       <details open className="ui-card px-4 py-2">
@@ -2615,17 +2726,7 @@ export default function InvoicesView() {
           return (
             <div className="kpi-strip grid grid-cols-1 lg:grid-cols-12 gap-3">
               <section className="lg:col-span-5 ui-card kpi-strip-card">
-                <div className="flex items-center justify-between gap-2">
-                  <h2>Billed & Collected</h2>
-                  <button
-                    type="button"
-                    onClick={handleOpenAddModal}
-                    className="zentra-circle-btn zentra-circle-btn--sm"
-                    aria-label="Create new invoice"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <h2>Billed & Collected</h2>
                 <div>
                   <div className="summary-value">{money(billed)}</div>
                   <p className="summary-caption">
@@ -2695,7 +2796,7 @@ export default function InvoicesView() {
                       aria-label="Export overdue invoices to CSV"
                       title="Export Overdue Invoices to CSV (.csv)"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -2721,19 +2822,10 @@ export default function InvoicesView() {
                 </div>
                 <div>
                   <div className="summary-value">{money(pastDue)}</div>
-                  <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <p className="summary-caption">
-                      {overdue.length} past-due invoice
-                      {overdue.length === 1 ? "" : "s"}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowOverdueSummary(true)}
-                      className="text-[11px] text-accent hover:underline font-medium cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Breakdown →
-                    </button>
-                  </div>
+                  <p className="summary-caption mt-0.5">
+                    {overdue.length} past-due invoice
+                    {overdue.length === 1 ? "" : "s"}
+                  </p>
                 </div>
                 <MonthlyBars
                   label={`Unpaid by due month · ${primaryCurrency}`}
@@ -2812,7 +2904,7 @@ export default function InvoicesView() {
                   onClick={() => handleExportInvoicesCsv("selected", "csv")}
                   title="Export selected invoices to CSV (.csv)"
                 >
-                  <Download className="w-3.5 h-3.5 text-accent" />
+                  <Upload className="w-3.5 h-3.5 text-accent" />
                   <span>Export CSV</span>
                 </Button>
                 <Button
@@ -2826,6 +2918,19 @@ export default function InvoicesView() {
                   <span>Export Excel</span>
                 </Button>
               </div>
+            )}
+            {activeTab === "Overdue" && (
+              <Button
+                variant="secondary"
+                size="small"
+                type="button"
+                onClick={() => setShowOverdueSummary(true)}
+                className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+                title="Open Overdue Summary & Aging Analysis"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Overdue Summary</span>
+              </Button>
             )}
           </div>
         </div>
@@ -2992,7 +3097,6 @@ export default function InvoicesView() {
                               title={`View invoice design ${inv.code}`}
                             >
                               <span>{inv.code}</span>
-                              <Eye className={`w-3 h-3 ${ACCENT_ICON_CLASS}`} />
                               {!inv.clientId &&
                               !isDeletedClientSnapshot(inv.clientSnapshot)
                                 ? " · Temporary"
@@ -3103,12 +3207,7 @@ export default function InvoicesView() {
                             className="record-status-dot"
                             aria-hidden="true"
                           />
-                          <span>
-                            {inv.status === "ADVANCE_PAID"
-                              ? "Advance paid"
-                              : inv.status.charAt(0) +
-                                inv.status.slice(1).toLowerCase()}
-                          </span>
+                          <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
                           <ChevronDown className="w-3 h-3 opacity-50" />
                         </button>
                       </td>
@@ -3875,117 +3974,266 @@ export default function InvoicesView() {
             </div>
             <form onSubmit={handlePaymentSubmit} className="app-dialog-form">
               <div className="app-dialog-body">
-                {/* Financial context */}
-                <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1.5">
-                  <div className="flex justify-between text-content-neutral-600">
-                    <span>Total Billed:</span>
-                    <span>
-                      {formatCents(
-                        paymentInvoice.amountCents,
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                  {paymentInvoice.advanceCents ? (
-                    <div className="flex justify-between text-content-amber-800 font-medium">
-                      <span>Required Advance:</span>
-                      <span>
-                        {formatCents(
-                          paymentInvoice.advanceCents,
-                          paymentInvoice.currency,
-                        )}
-                      </span>
-                    </div>
-                  ) : null}
-                  <div className="flex justify-between text-content-emerald-700 font-medium">
-                    <span>Already Paid:</span>
-                    <span>
-                      {formatCents(
-                        paymentInvoice.paidCents || 0,
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-content-neutral-900 font-bold pt-1 border-t border-line-neutral-200">
-                    <span>Remaining Balance:</span>
-                    <span>
-                      {formatCents(
-                        Math.max(
-                          0,
-                          paymentInvoice.amountCents -
-                            (paymentInvoice.paidCents || 0),
-                        ),
-                        paymentInvoice.currency,
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Quick Presets */}
-                <div className="flex gap-2">
-                  {paymentInvoice.advanceCents &&
-                    (paymentInvoice.paidCents || 0) <
-                      paymentInvoice.advanceCents && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="small"
-                        onClick={() =>
-                          setPaymentAmount(
-                            (
-                              (paymentInvoice.advanceCents! -
-                                (paymentInvoice.paidCents || 0)) /
-                              100
-                            ).toFixed(2),
-                          )
-                        }
-                      >
-                        Fill Advance (
-                        {formatCents(
-                          paymentInvoice.advanceCents -
-                            (paymentInvoice.paidCents || 0),
-                          paymentInvoice.currency,
-                        )}
+                {(() => {
+                  const paidCents = paymentInvoice.paidCents || 0;
+                  const remainingCents = Math.max(
+                    0,
+                    paymentInvoice.amountCents - paidCents,
+                  );
+                  const parsedPct = Number.parseFloat(paymentAdvancePercent);
+                  const pctDisplay = Number.isFinite(parsedPct)
+                    ? Math.min(100, Math.max(0, parsedPct))
+                    : 0;
+                  const rawAdvanceCents = Math.round(
+                    (paymentInvoice.amountCents * pctDisplay) / 100,
+                  );
+                  const effectiveAdvanceCents = Math.min(
+                    remainingCents,
+                    rawAdvanceCents,
+                  );
+                  const typedAmountCents = paymentAmount.trim()
+                    ? Math.max(0, parseAmountToCents(paymentAmount))
+                    : 0;
+                  const displayedAdvanceCents = paymentAmount.trim()
+                    ? typedAmountCents
+                    : effectiveAdvanceCents;
+                  const currentBalancePaymentCents = paymentAmount.trim()
+                    ? typedAmountCents
+                    : 0;
+                  const maxAmountStr = (remainingCents / 100).toFixed(2);
+                  const maxAdvancePct =
+                    paymentInvoice.amountCents > 0
+                      ? Number(
+                          Math.min(
+                            100,
+                            (remainingCents / paymentInvoice.amountCents) * 100,
+                          ).toFixed(2),
                         )
-                      </Button>
-                    )}
+                      : 100;
+                  const pendingPaymentCents =
+                    paymentType === "advance"
+                      ? displayedAdvanceCents
+                      : currentBalancePaymentCents;
+                  const projectedRemainingCents =
+                    paymentInvoice.amountCents -
+                    (pendingPaymentCents + paidCents);
+                  return (
+                    <>
+                      {/* Financial context */}
+                      <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1.5">
+                        <div className="flex justify-between text-content-neutral-600">
+                          <span>Total Billed:</span>
+                          <span>
+                            {formatCents(
+                              paymentInvoice.amountCents,
+                              paymentInvoice.currency,
+                            )}
+                          </span>
+                        </div>
+                        {paymentType === "advance" ? (
+                          <div className="flex justify-between text-content-amber-800 font-medium">
+                            <span>Required Advance:</span>
+                            <span>
+                              {formatCents(
+                                displayedAdvanceCents,
+                                paymentInvoice.currency,
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between text-content-amber-800 font-medium">
+                            <span>Amount Received:</span>
+                            <span>
+                              {formatCents(
+                                currentBalancePaymentCents,
+                                paymentInvoice.currency,
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-content-emerald-700 font-medium">
+                          <span>Already Paid:</span>
+                          <span>
+                            {formatCents(paidCents, paymentInvoice.currency)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-content-neutral-900 font-bold pt-1 border-t border-line-neutral-200">
+                          <span>Remaining Balance:</span>
+                          <span>
+                            {formatCents(
+                              projectedRemainingCents,
+                              paymentInvoice.currency,
+                            )}
+                          </span>
+                        </div>
+                      </div>
 
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={() =>
-                      setPaymentAmount(
-                        (
-                          Math.max(
-                            0,
-                            paymentInvoice.amountCents -
-                              (paymentInvoice.paidCents || 0),
-                          ) / 100
-                        ).toFixed(2),
-                      )
-                    }
-                  >
-                    Fill Full Balance
-                  </Button>
-                </div>
+                      {/* Payment Type Selector & Advance Percentage */}
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                            Payment Type
+                          </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentType("advance");
+                                const calc = computeAdvanceFromPercent(
+                                  paymentInvoice.amountCents,
+                                  remainingCents,
+                                  paymentAdvancePercent,
+                                );
+                                setPaymentAmount(
+                                  calc > 0 ? (calc / 100).toFixed(2) : "",
+                                );
+                              }}
+                              aria-pressed={paymentType === "advance"}
+                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                paymentType === "advance"
+                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
+                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
+                              }`}
+                            >
+                              <div className="text-xs leading-tight">
+                                Advance Payment
+                              </div>
+                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
+                                Set percentage of total
+                              </div>
+                            </button>
 
-                {/* Fields */}
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                    Amount Received ({paymentInvoice.currency}){" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="1"
-                    required
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    className="ui-field w-full px-3.5"
-                  />
-                </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentType("balance");
+                                setPaymentAmount(
+                                  (remainingCents / 100).toFixed(2),
+                                );
+                              }}
+                              aria-pressed={paymentType === "balance"}
+                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                                paymentType === "balance"
+                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
+                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
+                              }`}
+                            >
+                              <div className="text-xs leading-tight">
+                                Remaining Balance
+                              </div>
+                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
+                                Full due:{" "}
+                                {formatCents(
+                                  remainingCents,
+                                  paymentInvoice.currency,
+                                )}
+                              </div>
+                            </button>
+                          </div>
+                        </div>
+
+                        {paymentType === "advance" && (
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                              Advance Percentage (%){" "}
+                              <span className="text-content-rose-500 font-bold">
+                                *
+                              </span>
+                            </label>
+                            <div className="flex items-center gap-3 flex-wrap">
+                              <input
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                max={maxAdvancePct}
+                                value={paymentAdvancePercent}
+                                onChange={(e) => {
+                                  const nextPct = e.target.value;
+                                  const parsed = Number.parseFloat(nextPct);
+                                  if (
+                                    Number.isFinite(parsed) &&
+                                    parsed > maxAdvancePct
+                                  ) {
+                                    setPaymentAdvancePercent(
+                                      String(maxAdvancePct),
+                                    );
+                                    setPaymentAmount(maxAmountStr);
+                                    return;
+                                  }
+                                  setPaymentAdvancePercent(nextPct);
+                                  const calc = computeAdvanceFromPercent(
+                                    paymentInvoice.amountCents,
+                                    remainingCents,
+                                    nextPct,
+                                  );
+                                  setPaymentAmount(
+                                    calc > 0 ? (calc / 100).toFixed(2) : "",
+                                  );
+                                }}
+                                className="ui-field w-24 px-3"
+                                placeholder="30"
+                              />
+                              <p className="text-[11px] text-content-neutral-500">
+                                {pctDisplay}% of{" "}
+                                {formatCents(
+                                  paymentInvoice.amountCents,
+                                  paymentInvoice.currency,
+                                )}{" "}
+                                ={" "}
+                                <span className="font-semibold text-content-neutral-800">
+                                  {formatCents(
+                                    displayedAdvanceCents,
+                                    paymentInvoice.currency,
+                                  )}
+                                </span>
+                                {rawAdvanceCents > remainingCents &&
+                                typedAmountCents <= remainingCents
+                                  ? " (capped at remaining balance)"
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Fields */}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                          Amount Received ({paymentInvoice.currency}){" "}
+                          <span className="text-content-rose-500 font-bold">
+                            *
+                          </span>
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          max={maxAmountStr}
+                          required
+                          value={paymentAmount}
+                          onChange={(e) => {
+                            const rawAmt = e.target.value;
+                            const nextAmt =
+                              rawAmt.trim() &&
+                              parseAmountToCents(rawAmt) > remainingCents
+                                ? maxAmountStr
+                                : rawAmt;
+                            setPaymentAmount(nextAmt);
+                            if (paymentType === "advance") {
+                              setPaymentAdvancePercent(
+                                computePercentFromAmount(
+                                  nextAmt,
+                                  paymentInvoice.amountCents,
+                                ),
+                              );
+                            }
+                          }}
+                          className="ui-field w-full px-3.5"
+                        />
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -4231,6 +4479,9 @@ export default function InvoicesView() {
             onUpdateInvoice={(updated) => setInspectingInvoice(updated)}
             onRefresh={refresh}
             onAttachReceipt={(paymentId) => handleAttachReceiptToPayment(paymentId)}
+            onReplaceReceipt={(paymentId, attachmentId) =>
+              handleReplaceReceiptOnPayment(paymentId, attachmentId)
+            }
             onToast={(msg) => showToast(msg)}
           />
         )}
@@ -4357,11 +4608,11 @@ export default function InvoicesView() {
                         }
                         className="ui-field w-full px-3.5 cursor-pointer"
                       >
-                        <option value="DRAFT">DRAFT</option>
-                        <option value="UNPAID">UNPAID</option>
-                        <option value="ADVANCE_PAID">ADVANCE_PAID</option>
-                        <option value="PAID">PAID</option>
-                        <option value="OVERDUE">OVERDUE</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="UNPAID">Unpaid</option>
+                        <option value="ADVANCE_PAID">Advance Paid</option>
+                        <option value="PAID">Paid</option>
+                        <option value="OVERDUE">Overdue</option>
                       </select>
                     </div>
                   </div>
@@ -4837,37 +5088,47 @@ export default function InvoicesView() {
             </div>
             {[
               {
-                value: "UNPAID",
-                label: "Unpaid",
-                desc: "No payments recorded yet",
-                dot: "bg-accent",
-              },
-              {
-                value: "ADVANCE_PAID",
-                label: "Advance Paid",
-                desc: "Deposit received, ready to track",
-                dot: "bg-amber-500",
-              },
-              {
-                value: "PAID",
-                label: "Paid",
-                desc: "Fully settled invoice",
-                dot: "bg-emerald-500",
-              },
-              {
-                value: "OVERDUE",
-                label: "Overdue",
-                desc: "Past agreed payment date",
-                dot: "bg-rose-500",
-              },
-              {
-                value: "DRAFT",
+                value: "DRAFT" as InvoiceStatus,
                 label: "Draft",
                 desc: "Estimate or unfinalized invoice",
-                dot: "bg-neutral-400",
+              },
+              {
+                value: "UNPAID" as InvoiceStatus,
+                label: "Unpaid",
+                desc: "No payments recorded yet",
+              },
+              {
+                value: "ADVANCE_PAID" as InvoiceStatus,
+                label: "Advance Paid",
+                desc: "Deposit received, ready to track",
+              },
+              {
+                value: "PAID" as InvoiceStatus,
+                label: "Paid",
+                desc: "Fully settled invoice",
+              },
+              {
+                value: "OVERDUE" as InvoiceStatus,
+                label: "Overdue",
+                desc: "Past agreed payment date",
               },
             ].map((opt, idx) => {
               const isCurrent = statusMenu.invoice.status === opt.value;
+              const statusMeta = INVOICE_STATUS_META[opt.value];
+              const paidCents = statusMenu.invoice.paidCents || 0;
+              const advanceCents = statusMenu.invoice.advanceCents || 0;
+              const isFullyPaid =
+                paidCents > 0 && paidCents >= statusMenu.invoice.amountCents;
+              const hasAdvanceCovered =
+                advanceCents > 0 && paidCents >= advanceCents;
+              const blockedReason =
+                !isCurrent &&
+                ((opt.value === "DRAFT" && paidCents > 0) ||
+                  (isFullyPaid && opt.value !== "PAID") ||
+                  (hasAdvanceCovered &&
+                    (opt.value === "UNPAID" || opt.value === "OVERDUE")))
+                  ? "Reverse recorded payments first"
+                  : null;
               return (
                 <m.button
                   key={opt.value}
@@ -4877,30 +5138,31 @@ export default function InvoicesView() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={listRowTransition(idx)}
                   onClick={() =>
-                    void handleChangeStatus(
-                      statusMenu.invoice.id,
-                      opt.value as InvoiceStatus,
-                    )
+                    void handleChangeStatus(statusMenu.invoice.id, opt.value)
                   }
                   className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors ${
                     isCurrent
-                      ? "bg-surface-neutral-50/80 font-semibold text-accent"
-                      : ""
+                      ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
+                      : blockedReason
+                        ? "opacity-65"
+                        : ""
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     <span
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
                     />
                     <div>
                       <div className="text-xs leading-none">{opt.label}</div>
                       <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
-                        {opt.desc}
+                        {blockedReason ?? opt.desc}
                       </div>
                     </div>
                   </div>
                   {isCurrent && (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
+                    />
                   )}
                 </m.button>
               );
@@ -4965,37 +5227,33 @@ export default function InvoicesView() {
               </div>
               {[
                 {
-                  value: "UNPAID",
-                  label: "Unpaid",
-                  desc: "No payments recorded yet",
-                  dot: "bg-accent",
-                },
-                {
-                  value: "ADVANCE_PAID",
-                  label: "Advance Paid",
-                  desc: "Records missing deposit if needed",
-                  dot: "bg-amber-500",
-                },
-                {
-                  value: "PAID",
-                  label: "Paid",
-                  desc: "Records remaining balance as settled",
-                  dot: "bg-emerald-500",
-                },
-                {
-                  value: "OVERDUE",
-                  label: "Overdue",
-                  desc: "Past agreed payment date",
-                  dot: "bg-rose-500",
-                },
-                {
-                  value: "DRAFT",
+                  value: "DRAFT" as InvoiceStatus,
                   label: "Draft",
                   desc: "Estimate or unfinalized invoice",
-                  dot: "bg-neutral-400",
+                },
+                {
+                  value: "UNPAID" as InvoiceStatus,
+                  label: "Unpaid",
+                  desc: "No payments recorded yet",
+                },
+                {
+                  value: "ADVANCE_PAID" as InvoiceStatus,
+                  label: "Advance Paid",
+                  desc: "Records missing deposit if needed",
+                },
+                {
+                  value: "PAID" as InvoiceStatus,
+                  label: "Paid",
+                  desc: "Records remaining balance as settled",
+                },
+                {
+                  value: "OVERDUE" as InvoiceStatus,
+                  label: "Overdue",
+                  desc: "Past agreed payment date",
                 },
               ].map((opt, idx) => {
                 const isCurrent = commonSelectedStatus === opt.value;
+                const statusMeta = INVOICE_STATUS_META[opt.value];
                 return (
                   <m.button
                     key={opt.value}
@@ -5005,18 +5263,16 @@ export default function InvoicesView() {
                     initial={{ opacity: 0, y: -3 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={listRowTransition(idx)}
-                    onClick={() =>
-                      void handleBulkChangeStatus(opt.value as InvoiceStatus)
-                    }
+                    onClick={() => void handleBulkChangeStatus(opt.value)}
                     className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors disabled:opacity-50 ${
                       isCurrent
-                        ? "bg-surface-neutral-50/80 font-semibold text-accent"
+                        ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
                         : ""
                     }`}
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${opt.dot}`}
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
                       />
                       <div>
                         <div className="text-xs leading-none">{opt.label}</div>
@@ -5026,7 +5282,9 @@ export default function InvoicesView() {
                       </div>
                     </div>
                     {isCurrent && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 ml-2" />
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
+                      />
                     )}
                   </m.button>
                 );
@@ -5095,21 +5353,6 @@ export default function InvoicesView() {
               onClick={() => {
                 const inv = actionMenu.invoice;
                 setActionMenu(null);
-                setMarginReturnFocus(invoiceMenuTrigger.current);
-                setMarginDrawerInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
-            >
-              <TrendingUp className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-              <span>Project Margin (P&amp;L)</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
                 void handleOpenPdf(inv);
               }}
               className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
@@ -5132,17 +5375,24 @@ export default function InvoicesView() {
               <span>Reveal PDF in folder</span>
             </button>
 
-            {isElectron && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void prepareShare(actionMenu.invoice.id)}
-                className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-content-neutral-500" />
-                <span>Prepare PDF and copy share message</span>
-              </button>
-            )}
+            {actionMenu.invoice.status !== "PAID" &&
+              actionMenu.invoice.amountCents -
+                (actionMenu.invoice.paidCents || 0) >
+                0 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const inv = actionMenu.invoice;
+                    setActionMenu(null);
+                    handleOpenPayment(inv);
+                  }}
+                  className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Record Payment</span>
+                </button>
+              )}
 
             {actionMenu.invoice.payments &&
               actionMenu.invoice.payments.length > 0 && (
@@ -5187,20 +5437,6 @@ export default function InvoicesView() {
               onClick={() => {
                 const inv = actionMenu.invoice;
                 setActionMenu(null);
-                void handleCopyInvoiceSummary(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Copy className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Copy Payment Summary</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
                 void handleDuplicateInvoice(inv);
               }}
               className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
@@ -5229,32 +5465,41 @@ export default function InvoicesView() {
             </div>
             {(
               [
-                { value: "UNPAID", label: "UNPAID" },
-                { value: "ADVANCE_PAID", label: "ADVANCE PAID" },
-                { value: "PAID", label: "PAID" },
-                { value: "OVERDUE", label: "OVERDUE" },
-                { value: "DRAFT", label: "DRAFT" },
+                { value: "DRAFT", label: "Draft" },
+                { value: "UNPAID", label: "Unpaid" },
+                { value: "ADVANCE_PAID", label: "Advance Paid" },
+                { value: "PAID", label: "Paid" },
+                { value: "OVERDUE", label: "Overdue" },
               ] as { value: InvoiceStatus; label: string }[]
-            ).map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                role="menuitem"
-                onClick={() =>
-                  void handleChangeStatus(actionMenu.invoice.id, s.value)
-                }
-                className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
-                  actionMenu.invoice.status === s.value
-                    ? "font-bold text-accent"
-                    : ""
-                }`}
-              >
-                <span>{s.label}</span>
-                {actionMenu.invoice.status === s.value && (
-                  <CheckCircle2 className="w-3 h-3 text-accent" />
-                )}
-              </button>
-            ))}
+            ).map((s) => {
+              const isCurrent = actionMenu.invoice.status === s.value;
+              const statusMeta = INVOICE_STATUS_META[s.value];
+              return (
+                <button
+                  key={s.value}
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    void handleChangeStatus(actionMenu.invoice.id, s.value)
+                  }
+                  className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
+                    isCurrent ? `font-bold ${statusMeta.activeText}` : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
+                    />
+                    <span>{s.label}</span>
+                  </span>
+                  {isCurrent && (
+                    <CheckCircle2
+                      className={`w-3 h-3 shrink-0 ${statusMeta.activeText}`}
+                    />
+                  )}
+                </button>
+              );
+            })}
 
             <div className="my-1 border-t border-line-neutral-100" />
             <button
@@ -5335,7 +5580,7 @@ export default function InvoicesView() {
                 className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
               >
                 <span className="w-10 h-10 rounded-[12px] bg-accent/12 text-accent flex items-center justify-center shrink-0">
-                  <Download className="w-4.5 h-4.5" strokeWidth={1.9} />
+                  <Upload className="w-4.5 h-4.5" strokeWidth={1.9} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-medium text-content-neutral-950">
@@ -5382,16 +5627,6 @@ export default function InvoicesView() {
               </Button>
             </div>
           </Dialog>
-        )}
-      </MotionPresence>
-      <MotionPresence>
-        {marginDrawerInvoice && (
-          <ProjectMarginDrawer
-            mode="invoice"
-            invoice={marginDrawerInvoice}
-            returnFocusTo={marginReturnFocus}
-            onClose={() => setMarginDrawerInvoice(null)}
-          />
         )}
       </MotionPresence>
     </div>

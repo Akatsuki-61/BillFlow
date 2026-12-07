@@ -1388,3 +1388,53 @@ it("strips photoData from profiles.json with 0o600 permissions and rejects white
     }),
   ).toThrow(/whitespace/i);
 });
+
+it("rejects single invoice status transitions blocked by recorded payments with clear messages", async () => {
+  client();
+  registerInvoiceHandlers(() => {});
+  const event = trustedEvent();
+
+  const paidInv = invoice();
+  recordPayment({ invoiceId: paidInv.id, amountCents: 10000 });
+
+  for (const blocked of ["OVERDUE", "UNPAID", "ADVANCE_PAID"] as const) {
+    await expect(
+      handler("invoices:setStatus")(event, paidInv.id, blocked),
+    ).rejects.toThrow(/already fully paid/i);
+  }
+  await expect(
+    handler("invoices:setStatus")(event, paidInv.id, "DRAFT"),
+  ).rejects.toThrow(/Reverse or correct recorded payments/i);
+  expect(
+    listInvoicesWithClient().find((item) => item.id === paidInv.id)?.status,
+  ).toBe("PAID");
+
+  await expect(
+    handler("invoices:update")(event, paidInv.id, { status: "OVERDUE" }),
+  ).rejects.toThrow(/already fully paid/i);
+
+  const advInv = invoice("a", { advanceCents: 5000 });
+  recordPayment({ invoiceId: advInv.id, amountCents: 5000 });
+  for (const blocked of ["OVERDUE", "UNPAID"] as const) {
+    await expect(
+      handler("invoices:setStatus")(event, advInv.id, blocked),
+    ).rejects.toThrow(/advance payment is already recorded/i);
+  }
+  expect(
+    listInvoicesWithClient().find((item) => item.id === advInv.id)?.status,
+  ).toBe("ADVANCE_PAID");
+
+  const unpaidInv = invoice();
+  const markedOverdue = await handler("invoices:setStatus")(
+    event,
+    unpaidInv.id,
+    "OVERDUE",
+  );
+  expect(markedOverdue.status).toBe("OVERDUE");
+  const markedUnpaid = await handler("invoices:setStatus")(
+    event,
+    unpaidInv.id,
+    "UNPAID",
+  );
+  expect(markedUnpaid.status).toBe("UNPAID");
+});

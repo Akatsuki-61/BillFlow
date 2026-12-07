@@ -198,19 +198,19 @@ export function buildMenuTemplate(
         click: () => navigate("/"),
       },
       {
-        label: "Invoices",
-        accelerator: "CmdOrCtrl+2",
-        click: () => navigate("/invoices"),
-      },
-      {
         label: "Clients",
-        accelerator: "CmdOrCtrl+3",
+        accelerator: "CmdOrCtrl+2",
         click: () => navigate("/clients"),
       },
       {
         label: "Catalog",
-        accelerator: "CmdOrCtrl+4",
+        accelerator: "CmdOrCtrl+3",
         click: () => navigate("/catalog"),
+      },
+      {
+        label: "Invoices",
+        accelerator: "CmdOrCtrl+4",
+        click: () => navigate("/invoices"),
       },
       {
         label: "Expenses",

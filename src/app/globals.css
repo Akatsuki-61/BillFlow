@@ -1924,8 +1924,86 @@ input[type="checkbox"] {
     transform: scale(1.06) translate(0, 0);
   }
 }
+@keyframes nav-sparkles-twinkle {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.16) rotate(-14deg);
+  }
+  62% {
+    transform: scale(1.06) rotate(10deg);
+  }
+  82% {
+    transform: scale(1.1) rotate(-4deg);
+  }
+  100% {
+    transform: scale(1.05) rotate(0deg);
+  }
+}
+@keyframes nav-sparkles-glint {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: scale(0.55);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.32);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes nav-trash-tilt {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  32% {
+    transform: scale(1.06) rotate(-5deg);
+  }
+  68% {
+    transform: scale(1.04) rotate(3deg);
+  }
+  100% {
+    transform: scale(1.04) rotate(0deg);
+  }
+}
+@keyframes nav-trash-lid {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  38% {
+    transform: translateY(-1.8px) rotate(-18deg);
+  }
+  72% {
+    transform: translateY(-0.9px) rotate(-9deg);
+  }
+  100% {
+    transform: translateY(-1.2px) rotate(-12deg);
+  }
+}
 .workspace-nav button:not(:disabled) > :is(.hairline-bell, .lucide-bell) {
   transform-origin: 50% 18%;
+}
+.workspace-nav button:not(:disabled) > :is(.hairline-sparkles, .lucide-sparkles) {
+  transform-origin: 50% 50%;
+}
+.workspace-nav button:not(:disabled) > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.workspace-nav :is(a, button):not(:disabled) > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) {
+  transform-origin: 50% 62%;
+  overflow: visible;
+}
+.workspace-nav :is(a, button):not(:disabled) > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1) {
+  transform-box: fill-box;
+  transform-origin: 92% 100%;
 }
 .workspace-nav button:not(:disabled):hover > :is(.hairline-bell, .lucide-bell),
 .workspace-nav button:not(:disabled):focus-visible > :is(.hairline-bell, .lucide-bell) {
@@ -1934,6 +2012,22 @@ input[type="checkbox"] {
 .workspace-nav button:not(:disabled):hover > :is(.hairline-search, .lucide-search),
 .workspace-nav button:not(:disabled):focus-visible > :is(.hairline-search, .lucide-search) {
   animation: nav-search-inspect 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.workspace-nav button:not(:disabled):hover > :is(.hairline-sparkles, .lucide-sparkles),
+.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-sparkles, .lucide-sparkles) {
+  animation: nav-sparkles-twinkle 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.workspace-nav button:not(:disabled):hover > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2),
+.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2) {
+  animation: nav-sparkles-glint 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.workspace-nav :is(a, button):not(:disabled):hover > :is(.hairline-trash, .lucide-trash, .lucide-trash-2),
+.workspace-nav :is(a, button):not(:disabled):focus-visible > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) {
+  animation: nav-trash-tilt 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.workspace-nav :is(a, button):not(:disabled):hover > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1),
+.workspace-nav :is(a, button):not(:disabled):focus-visible > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1) {
+  animation: nav-trash-lid 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @media (forced-colors: active) {
   .workspace-nav-link[aria-current="page"] {
@@ -2835,9 +2929,17 @@ button.record-status:focus-visible {
   background: var(--status-color);
   flex-shrink: 0;
 }
-.record-status[data-status="in-progress"],
-.record-status[data-status="advance_paid"] {
+.record-status[data-status="in-progress"] {
   --status-color: var(--theme-accent);
+}
+.record-status[data-status="draft"] {
+  --status-color: #a1a1aa;
+}
+.record-status[data-status="unpaid"] {
+  --status-color: #3b82f6;
+}
+.record-status[data-status="advance_paid"] {
+  --status-color: #f59e0b;
 }
 .record-status[data-status="review"],
 .record-status[data-status="pending"] {

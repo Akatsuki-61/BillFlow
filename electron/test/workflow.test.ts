@@ -14,6 +14,7 @@ import {
   invoicePayments,
   expenses,
   vendors,
+  attachments,
 } from "../db/schema";
 import {
   createTask,
@@ -26,6 +27,7 @@ import {
 } from "../ipc/tasks";
 import {
   copyReceipt,
+  replaceReceiptBytes,
   listAttachments,
   managedAttachmentPath,
   saveInvoicePdf,
@@ -307,6 +309,65 @@ describe("managed files and complete backups", () => {
     expect(listTasks()).toHaveLength(2);
     expect(listAttachments({ type: "payment", id: "advance" })).toHaveLength(1);
     expect(getTaskHistory(listTasks()[0].id)).toHaveLength(1);
+  });
+  it("replaces an existing payment slip atomically, reclaims the old file, and rejects invalid replacements", () => {
+    invoiceFixture();
+    pay();
+    const initialPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const source = path.join(directory, "wrong-slip.png");
+    fs.writeFileSync(source, initialPng);
+    const created = copyReceipt(
+      { type: "payment", id: "advance" },
+      source,
+      "slip-attachment-1",
+    );
+    const oldRow = getDb()
+      .select()
+      .from(attachments)
+      .where(eq(attachments.id, created.id))
+      .get()!;
+
+    const correctedPdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+    const updated = replaceReceiptBytes(
+      created.id,
+      correctedPdf,
+      "correct-slip.pdf",
+    );
+    expect(updated).toMatchObject({
+      id: created.id,
+      paymentId: "advance",
+      originalName: "correct-slip.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: correctedPdf.length,
+    });
+    const newRow = getDb()
+      .select()
+      .from(attachments)
+      .where(eq(attachments.id, created.id))
+      .get()!;
+    expect(newRow.storedName).not.toBe(oldRow.storedName);
+    expect(fs.existsSync(managedAttachmentPath(oldRow.storedName))).toBe(false);
+    expect(fs.readFileSync(managedAttachmentPath(newRow.storedName))).toEqual(
+      correctedPdf,
+    );
+
+    expect(() =>
+      replaceReceiptBytes(
+        created.id,
+        Buffer.from("not-a-valid-receipt"),
+        "bad.exe",
+      ),
+    ).toThrow();
+    expect(listAttachments({ type: "payment", id: "advance" })).toHaveLength(1);
+    expect(
+      listAttachments({ type: "payment", id: "advance" })[0].originalName,
+    ).toBe("correct-slip.pdf");
+    expect(() =>
+      replaceReceiptBytes("nonexistent-slip-id", correctedPdf, "other.pdf"),
+    ).toThrow("Receipt not found.");
   });
   it("rejects missing/corrupt files and broken relationships before changing the workspace", () => {
     invoiceFixture();
