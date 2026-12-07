@@ -87,17 +87,17 @@ interface NavItem {
 
 const mainNavItems: NavItem[] = [
   { id: "dashboard", name: "Home", href: "/", icon: LayoutGrid },
+  { id: "invoices", name: "Invoices", href: "/invoices", icon: Receipt },
   { id: "clients", name: "Clients", href: "/clients", icon: Users },
   { id: "catalog", name: "Catalog", href: "/catalog", icon: Shapes },
-  { id: "invoices", name: "Invoices", href: "/invoices", icon: Receipt },
-  { id: "expenses", name: "Expenses", href: "/expenses", icon: CreditCard },
+  { id: "tasks", name: "Tasks", href: "/tasks", icon: ClipboardList },
   {
     id: "outsourcing",
     name: "Outsourcing",
     href: "/outsourcing",
     icon: GitFork,
   },
-  { id: "tasks", name: "Tasks", href: "/tasks", icon: ClipboardList },
+  { id: "expenses", name: "Expenses", href: "/expenses", icon: CreditCard },
   { id: "analytics", name: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
 
