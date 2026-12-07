@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe("Task-to-Invoice Workflow & Synchronized Card Link Highlighting", () => {
-  it("identifies only unbilled completed tasks and filters by client", () => {
+  it("identifies all unbilled tasks regardless of status and filters by client", () => {
     const clientA = createClient({
       name: "Acme Cloud",
       email: "billing@acme.io",
@@ -124,20 +124,23 @@ describe("Task-to-Invoice Workflow & Synchronized Card Link Highlighting", () =>
 
     const allTasks = listTasks();
     expect(isTaskEligibleForInvoicing(doneTaskA)).toBe(true);
-    expect(isTaskEligibleForInvoicing(inProgressTaskA)).toBe(false);
+    expect(isTaskEligibleForInvoicing(inProgressTaskA)).toBe(true);
 
-    // Filter for Client A only
+    // Filter for Client A only (completed tasks sorted ahead of in-progress)
     const eligibleForA = filterUnbilledCompletedTasks(allTasks, {
       clientId: clientA.id,
     });
-    expect(eligibleForA.map((t) => t.id)).toEqual([doneTaskA.id]);
+    expect(eligibleForA.map((t) => t.id)).toEqual([
+      doneTaskA.id,
+      inProgressTaskA.id,
+    ]);
 
     // Include all clients
     const eligibleAll = filterUnbilledCompletedTasks(allTasks, {
       includeAllClients: true,
     });
     expect(eligibleAll.map((t) => t.id).sort()).toEqual(
-      [doneTaskA.id, doneTaskB.id].sort(),
+      [doneTaskA.id, inProgressTaskA.id, doneTaskB.id].sort(),
     );
   });
 
@@ -379,6 +382,88 @@ describe("Task-to-Invoice Workflow & Synchronized Card Link Highlighting", () =>
     expect(linked.clientId).toBeNull();
     expect(linked.clientName).toBe("One-off Client");
     expect(linked.currency).toBe("EUR");
+    expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
+  });
+
+  it("bills a todo/in-progress task directly and reassigns it to any selected client", () => {
+    const clientA = createClient({
+      name: "Initial Client",
+      email: "initial@example.com",
+      currency: "LKR",
+    });
+    const clientB = createClient({
+      name: "Selected Billing Client",
+      email: "billing@selected.example.com",
+      currency: "USD",
+    });
+
+    const todoTask = createTask({
+      id: "tsk-todo-landing",
+      title: "Developing a landing page",
+      description: "Build marketing landing page",
+      status: "todo",
+      priority: "high",
+      category: "Development",
+      assignee: defaultAssignee,
+      dueDate: "2026-12-10",
+      clientId: null,
+      currency: "LKR",
+      subtasks: [],
+    });
+
+    const assignedWipTask = createTask({
+      id: "tsk-wip-reassigned",
+      title: "Landing page copywriting",
+      description: "Draft hero and pricing sections",
+      status: "in-progress",
+      priority: "medium",
+      category: "Design",
+      assignee: defaultAssignee,
+      dueDate: "2026-12-11",
+      clientId: clientA.id,
+      currency: "LKR",
+      subtasks: [],
+    });
+
+    const inv = createInvoice({
+      clientId: clientB.id,
+      code: "INV-2026-904",
+      currency: "USD",
+      amountCents: 120000,
+      items: [
+        {
+          sourceTaskId: todoTask.id,
+          description: todoTask.title,
+          quantity: 1,
+          unitPriceCents: 80000,
+        },
+        {
+          sourceTaskId: assignedWipTask.id,
+          description: assignedWipTask.title,
+          quantity: 1,
+          unitPriceCents: 40000,
+        },
+      ],
+      linkedTaskIds: [todoTask.id, assignedWipTask.id],
+    });
+
+    const updated = listTasks();
+    expect(updated.find((t) => t.id === todoTask.id)).toMatchObject({
+      invoiceId: inv.id,
+      invoiceCode: "INV-2026-904",
+      clientId: clientB.id,
+      clientName: clientB.name,
+      currency: "USD",
+      status: "todo",
+    });
+    expect(updated.find((t) => t.id === assignedWipTask.id)).toMatchObject({
+      invoiceId: inv.id,
+      invoiceCode: "INV-2026-904",
+      clientId: clientB.id,
+      clientName: clientB.name,
+      currency: "USD",
+      status: "in-progress",
+    });
     expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
   });
 });

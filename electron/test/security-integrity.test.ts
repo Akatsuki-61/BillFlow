@@ -341,10 +341,11 @@ it("rejects mismatched totals and advances before inserting an invoice", () => {
     n: 0,
   });
 });
-it("rejects cross-client, incomplete, duplicate and already-billed task imports", () => {
-  client();
-  client("b");
+it("allows billing tasks in any status or reassigning client, while rejecting duplicate and already-billed task imports", () => {
+  const clientA = client();
+  const clientB = client("b");
   const t = task();
+  updateTask(t.id, { status: "review" });
   const items = [
     {
       description: "Delivery",
@@ -353,12 +354,24 @@ it("rejects cross-client, incomplete, duplicate and already-billed task imports"
       sourceTaskId: t.id,
     },
   ];
-  expect(() => invoice("b", { items })).toThrow(/client/);
-  updateTask(t.id, { status: "review" });
-  expect(() => invoice("a", { items })).toThrow(/completed/);
-  updateTask(t.id, { status: "done" });
-  invoice("a", { items });
+  const created = invoice("b", { items });
+  expect(listTasks().find((row) => row.id === t.id)).toMatchObject({
+    id: t.id,
+    invoiceId: created.id,
+    clientId: clientB,
+    status: "review",
+  });
+  expect(clientA).not.toBe(clientB);
+  expect(() => assertWorkspaceIntegrity(getSqlite())).not.toThrow();
   expect(() => invoice("a", { items })).toThrow(/unbilled/);
+  expect(() =>
+    invoice("a", {
+      items: [
+        { description: "Dup 1", quantity: 1, unitPriceCents: 5000, sourceTaskId: t.id },
+        { description: "Dup 2", quantity: 1, unitPriceCents: 5000, sourceTaskId: t.id },
+      ],
+    }),
+  ).toThrow(/once per invoice/);
 });
 it("preserves task IDs, timing and history when trashing and restoring an unpaid invoice", () => {
   client();

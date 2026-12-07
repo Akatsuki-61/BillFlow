@@ -29,6 +29,20 @@ interface ImportCompletedTasksModalProps {
   onClose: () => void;
 }
 
+const TASK_STATUS_LABEL: Record<TaskItem["status"], string> = {
+  todo: "To Do",
+  "in-progress": "In Progress",
+  review: "Under Review",
+  done: "Done",
+};
+
+const TASK_STATUS_STYLE: Record<TaskItem["status"], string> = {
+  todo: "bg-surface-neutral-100 text-content-neutral-600 border-line-neutral-200",
+  "in-progress": "bg-surface-blue-50 text-content-blue-700 border-line-blue-200",
+  review: "bg-surface-amber-50 text-content-amber-700 border-line-amber-200",
+  done: "bg-surface-emerald-50 text-content-emerald-700 border-line-emerald-200",
+};
+
 export function ImportCompletedTasksModal({
   activeDraftClientObj,
   clientMode,
@@ -58,11 +72,11 @@ export function ImportCompletedTasksModal({
           </div>
           <div>
             <h3 className="text-base font-semibold text-content-neutral-900">
-              Import Completed Tasks
+              Import Tasks
             </h3>
             <p className="text-xs text-content-neutral-400">
-              Select unbilled completed deliverables to add as line items and
-              link to this invoice.
+              Select any unbilled task to add as a line item and link to this
+              invoice.
             </p>
           </div>
         </div>
@@ -121,12 +135,12 @@ export function ImportCompletedTasksModal({
             <div className="py-10 text-center space-y-2">
               <CheckSquare className="w-8 h-8 text-content-neutral-300 mx-auto" />
               <p className="text-sm font-semibold text-content-neutral-700">
-                No unbilled completed tasks found
+                No unbilled tasks found
               </p>
               <p className="text-xs text-content-neutral-400 max-w-md mx-auto">
                 {!importTasksShowAllClients && allUnbilledTasks.length > 0
-                  ? `No completed unbilled tasks match "${activeDraftClientObj?.name || clientName.trim()}", but ${allUnbilledTasks.length} completed task(s) exist across other clients.`
-                  : "Move tasks to the Done column on the Kanban board to import them into an invoice."}
+                  ? `No unbilled tasks match "${activeDraftClientObj?.name || clientName.trim()}", but ${allUnbilledTasks.length} unbilled task(s) exist across other clients.`
+                  : "Create a task on the Tasks board to import it into an invoice."}
               </p>
               {!importTasksShowAllClients && allUnbilledTasks.length > 0 && (
                 <div className="pt-2">
@@ -178,6 +192,11 @@ export function ImportCompletedTasksModal({
                           <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface border border-line-neutral-200 text-content-neutral-600">
                             {task.category}
                           </span>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${TASK_STATUS_STYLE[task.status]}`}
+                          >
+                            {TASK_STATUS_LABEL[task.status]}
+                          </span>
                           {task.clientName ? (
                             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/10 text-accent">
                               {task.clientName}
@@ -190,10 +209,11 @@ export function ImportCompletedTasksModal({
                         </div>
                         <div className="flex items-center gap-3 text-[11px] text-content-neutral-400">
                           <span>
-                            Completed:{" "}
-                            {task.completedAt
-                              ? formatDateDisplay(task.completedAt)
-                              : task.dueDate || "Done"}
+                            {task.status === "done"
+                              ? `Completed: ${task.completedAt ? formatDateDisplay(task.completedAt) : task.dueDate || "Done"}`
+                              : task.dueDate
+                                ? `Due: ${task.dueDate}`
+                                : TASK_STATUS_LABEL[task.status]}
                           </span>
                           {loggedHours && <span>Logged: {loggedHours}h</span>}
                           {task.outsourceBudget ? (

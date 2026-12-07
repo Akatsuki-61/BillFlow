@@ -691,10 +691,6 @@ export default function TasksView({
     router.push(`/outsourcing?${params}`);
   };
 
-  // Task-to-Invoice handlers
-  const getTaskClientKey = (task: TaskItem): string | null =>
-    task.clientId || task.clientName?.trim().toLowerCase() || null;
-
   const handleBillSingleTask = (task: TaskItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const params = new URLSearchParams({
@@ -712,15 +708,7 @@ export default function TasksView({
       setSelectedBatchTaskIds([]);
     } else {
       setIsBatchInvoicingMode(true);
-      const primaryClientKey =
-        unbilledTasks.map(getTaskClientKey).find((key) => key !== null) || null;
-      const compatible = primaryClientKey
-        ? unbilledTasks.filter((t) => {
-            const key = getTaskClientKey(t);
-            return !key || key === primaryClientKey;
-          })
-        : unbilledTasks;
-      setSelectedBatchTaskIds(compatible.map((t) => t.id));
+      setSelectedBatchTaskIds(unbilledTasks.map((t) => t.id));
     }
   };
 
@@ -729,50 +717,20 @@ export default function TasksView({
     e?: React.MouseEvent,
   ) => {
     e?.stopPropagation();
-    if (selectedBatchTaskIds.includes(taskId)) {
-      setSelectedBatchTaskIds((prev) => prev.filter((id) => id !== taskId));
-      return;
-    }
-    const candidate = tasks.find((t) => t.id === taskId);
-    const candidateKey = candidate ? getTaskClientKey(candidate) : null;
-    if (candidateKey) {
-      const existingClientKey = tasks
-        .filter((t) => selectedBatchTaskIds.includes(t.id))
-        .map(getTaskClientKey)
-        .find((key) => key !== null);
-      if (existingClientKey && existingClientKey !== candidateKey) {
-        showToast(
-          "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
-          "error",
-        );
-        return;
-      }
-    }
-    setSelectedBatchTaskIds((prev) => [...prev, taskId]);
+    setSelectedBatchTaskIds((prev) =>
+      prev.includes(taskId)
+        ? prev.filter((id) => id !== taskId)
+        : [...prev, taskId],
+    );
   };
 
   /**
-   * Navigates to `/invoices` with the selected completed task IDs so they can be
+   * Navigates to `/invoices` with the selected unbilled task IDs so they can be
    * imported as line items into a new client invoice (Workflow B: Task-First Invoicing).
    */
   const handleSubmitBatchInvoice = () => {
     if (selectedBatchTaskIds.length === 0) {
-      showToast("Select at least one completed task to invoice");
-      return;
-    }
-    const selectedTasks = tasks.filter((t) =>
-      selectedBatchTaskIds.includes(t.id),
-    );
-    const distinctAssignedClients = new Set(
-      selectedTasks
-        .map(getTaskClientKey)
-        .filter((key): key is string => Boolean(key)),
-    );
-    if (distinctAssignedClients.size > 1) {
-      showToast(
-        "Select tasks for one client per invoice (unassigned tasks can be included with any client).",
-        "error",
-      );
+      showToast("Select at least one task to invoice");
       return;
     }
     const params = new URLSearchParams({
@@ -795,7 +753,7 @@ export default function TasksView({
     if (!task.invoiceId) return;
     const linkedInv = invoices.find((inv) => inv.id === task.invoiceId);
     if (!linkedInv) {
-      router.push("/invoices?trash=1");
+      router.push("/trash");
       return;
     }
     if (linkedInv.items === undefined && window.billflow?.invoices?.details) {
@@ -1554,26 +1512,7 @@ export default function TasksView({
                             const eligible = columnTasks.filter(
                               isTaskEligibleForInvoicing,
                             );
-                            const existingKey = tasks
-                              .filter((t) =>
-                                selectedBatchTaskIds.includes(t.id),
-                              )
-                              .map(getTaskClientKey)
-                              .find((key) => key !== null);
-                            const anchorKey =
-                              existingKey ||
-                              eligible
-                                .map(getTaskClientKey)
-                                .find((key) => key !== null) ||
-                              null;
-                            setSelectedBatchTaskIds(
-                              eligible
-                                .filter((t) => {
-                                  const key = getTaskClientKey(t);
-                                  return !anchorKey || !key || key === anchorKey;
-                                })
-                                .map((t) => t.id),
-                            );
+                            setSelectedBatchTaskIds(eligible.map((t) => t.id));
                           }}
                           className="font-semibold text-accent hover:underline cursor-pointer"
                         >
@@ -1951,7 +1890,7 @@ export default function TasksView({
                                   variant="ghost"
                                   size="small"
                                   onClick={(e) => handleBillSingleTask(task, e)}
-                                  title="Bill Task — Create an invoice from this completed deliverable"
+                                  title="Bill Task — Create an invoice directly from this task"
                                   className="text-[11px] text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
                                 >
                                   <Receipt className="w-3 h-3" />
@@ -2257,7 +2196,7 @@ export default function TasksView({
                               size="small"
                               onClick={(e) => handleBillSingleTask(task, e)}
                               className="text-xs text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
-                              title="Bill Task — Create an invoice from this completed deliverable"
+                              title="Bill Task — Create an invoice directly from this task"
                             >
                               <Receipt className="w-3.5 h-3.5" />
                               <span>Bill Task</span>
@@ -2922,7 +2861,7 @@ export default function TasksView({
                           handleBillSingleTask(target);
                         }}
                         className="shrink-0 text-xs text-accent border-accent/30 hover:bg-accent/10 flex items-center gap-1.5 font-semibold"
-                        title="Bill Task — Create an invoice from this completed deliverable"
+                        title="Bill Task — Create an invoice directly from this task"
                       >
                         <Receipt className="w-3.5 h-3.5" />
                         <span>Bill Task</span>

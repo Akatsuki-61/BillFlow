@@ -409,12 +409,18 @@ function requireDesktop() {
 
 export function isTaskEligibleForInvoicing(task: TaskItem): boolean {
   return (
-    task.status === "done" &&
-    (task.invoiceId === null ||
-      task.invoiceId === undefined ||
-      task.invoiceId.trim() === "")
+    task.invoiceId === null ||
+    task.invoiceId === undefined ||
+    task.invoiceId.trim() === ""
   );
 }
+
+const TASK_IMPORT_STATUS_ORDER: Record<TaskItem["status"], number> = {
+  done: 0,
+  review: 1,
+  "in-progress": 2,
+  todo: 3,
+};
 
 export function filterUnbilledCompletedTasks(
   tasks: TaskItem[],
@@ -425,16 +431,22 @@ export function filterUnbilledCompletedTasks(
     includeUnassigned?: boolean;
   },
 ): TaskItem[] {
-  const unbilledDone = tasks.filter(isTaskEligibleForInvoicing);
+  const unbilled = tasks
+    .filter(isTaskEligibleForInvoicing)
+    .sort(
+      (a, b) =>
+        (TASK_IMPORT_STATUS_ORDER[a.status] ?? 9) -
+        (TASK_IMPORT_STATUS_ORDER[b.status] ?? 9),
+    );
   if (!options || options.includeAllClients) {
-    return unbilledDone;
+    return unbilled;
   }
   const targetClientId = options.clientId?.trim() || "";
   const targetClientName = options.clientName?.trim().toLowerCase() || "";
   if (!targetClientId && !targetClientName) {
-    return unbilledDone;
+    return unbilled;
   }
-  return unbilledDone.filter((t) => {
+  return unbilled.filter((t) => {
     if (options.includeUnassigned && !t.clientId && !t.clientName?.trim()) {
       return true;
     }

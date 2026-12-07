@@ -869,27 +869,15 @@ export function createInvoiceInTx(
       );
     for (const taskId of new Set(taskIds)) {
       const task = tx.select().from(tasks).where(eq(tasks.id, taskId)).get();
-      if (
-        !task ||
-        task.deletedAt ||
-        task.status !== "done" ||
-        task.invoiceId ||
-        task.invoiceItemId
-      )
+      if (!task || task.deletedAt)
         throw new AppError(
           "INVALID_TASKS",
-          "Only completed, active, unbilled tasks can be imported.",
+          "Selected task no longer exists or is in Trash.",
         );
-      if (
-        (task.clientId && task.clientId !== clientId) ||
-        (!task.clientId &&
-          task.clientName &&
-          task.clientName.toLowerCase() !==
-            (client?.name || value.newClient?.name || "").toLowerCase())
-      )
+      if (task.invoiceId || task.invoiceItemId)
         throw new AppError(
-          "TASK_MISMATCH",
-          "Imported tasks must belong to the invoice client.",
+          "INVALID_TASKS",
+          "Only unbilled tasks can be added to a new invoice.",
         );
     }
     const today = localDateKey(new Date());
@@ -984,8 +972,8 @@ export function createInvoiceInTx(
               .set({
                 invoiceId: id,
                 invoiceItemId: itemId,
-                clientId: existingTask.clientId || clientId || null,
-                clientName: existingTask.clientName || resolvedClientName,
+                clientId: clientId || null,
+                clientName: resolvedClientName || existingTask.clientName,
                 currency: value.currency,
                 updatedAt: nowIso,
               })
@@ -1029,8 +1017,8 @@ export function createInvoiceInTx(
           tx.update(tasks)
             .set({
               invoiceId: id,
-              clientId: existingTask.clientId || clientId || null,
-              clientName: existingTask.clientName || resolvedClientName,
+              clientId: clientId || null,
+              clientName: resolvedClientName || existingTask.clientName,
               currency: value.currency,
               updatedAt: nowIso,
             })
