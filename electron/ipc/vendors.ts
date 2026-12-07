@@ -1,9 +1,16 @@
+/**
+ * Vendors IPC Controller (`electron/ipc/vendors.ts`)
+ *
+ * Manages subcontractor profiles in SQLite (`vendors` table) for Outsourcing,
+ * including listing active vs. trashed contractors, soft-delete to Trash, and
+ * permanent purge with automatic `vendorSnapshot` preservation on linked work orders.
+ */
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc, sql, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, sql, isNull, isNotNull, and, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db";
-import { vendors, clients, workOrders } from "../db/schema";
+import { vendors, clients, workOrders, tasks } from "../db/schema";
 import { newVendorSchema, vendorPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError, formatError } from "./errors";
@@ -42,6 +49,7 @@ export function listVendors(trash = false): VendorItem[] {
     email: v.email,
     phone: v.phone,
     billingAddress: v.billingAddress,
+    paymentDetails: v.paymentDetails,
     photoData: v.photoData,
     linkedClientId: v.linkedClientId,
     linkedClientName:
@@ -54,6 +62,10 @@ export function listVendors(trash = false): VendorItem[] {
   }));
 }
 
+/**
+ * Soft-deletes or restores contractor profiles by toggling `vendors.trashedAt`.
+ * Preserves all foreign keys to existing work orders while hiding trashed vendors.
+ */
 export function setVendorTrash(
   idsInput: string[],
   trash: boolean,
@@ -78,6 +90,12 @@ export function setVendorTrash(
   });
 }
 
+/**
+ * Permanently deletes trashed contractor profiles.
+ * Before deleting each vendor row, populates `workOrders.vendorSnapshot` (if absent)
+ * and sets `vendorId = null` so historical work orders keep contractor details
+ * and satisfy the `work_order_vendor` SQLite CHECK constraint.
+ */
 export function purgeTrashedVendors(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
@@ -111,6 +129,7 @@ export function purgeTrashedVendors(
               email: existing.email,
               phone: existing.phone,
               billingAddress: existing.billingAddress,
+              paymentDetails: existing.paymentDetails,
             },
           })
           .where(eq(workOrders.id, wo.id))
@@ -188,6 +207,7 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           phone: validated.phone || null,
           photoData: validated.photoData,
           billingAddress: validated.billingAddress,
+          paymentDetails: validated.paymentDetails || null,
           linkedClientId: validated.linkedClientId || null,
           linkedClientName: validated.linkedClientName || null,
           payoutDueDate: validated.payoutDueDate || null,
@@ -238,6 +258,8 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           updateData.photoData = validated.photoData;
         if (validated.billingAddress !== undefined)
           updateData.billingAddress = validated.billingAddress;
+        if (validated.paymentDetails !== undefined)
+          updateData.paymentDetails = validated.paymentDetails || null;
         if (validated.name !== undefined) updateData.name = validated.name;
         if (validated.service !== undefined)
           updateData.service = validated.service;
@@ -256,9 +278,37 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
         if (validated.payoutDueDate !== undefined)
           updateData.payoutDueDate = validated.payoutDueDate;
         if (validated.notes !== undefined) updateData.notes = validated.notes;
-        updateData.updatedAt = new Date().toISOString();
+        const now = new Date().toISOString();
+        updateData.updatedAt = now;
 
-        db.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
+        db.transaction((tx) => {
+          tx.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
+          if (validated.name !== undefined && validated.name !== existing.name) {
+            const linkedTaskIds = [
+              ...new Set(
+                tx
+                  .select({ taskId: workOrders.taskId })
+                  .from(workOrders)
+                  .where(
+                    and(
+                      eq(workOrders.vendorId, id),
+                      isNull(workOrders.trashedAt),
+                      isNotNull(workOrders.taskId),
+                    ),
+                  )
+                  .all()
+                  .map((row) => row.taskId)
+                  .filter((taskId): taskId is string => Boolean(taskId)),
+              ),
+            ];
+            if (linkedTaskIds.length > 0) {
+              tx.update(tasks)
+                .set({ outsourcedVendor: validated.name, updatedAt: now })
+                .where(inArray(tasks.id, linkedTaskIds))
+                .run();
+            }
+          }
+        });
 
         broadcastDataChanged();
         const updated = listVendors().find((v) => v.id === id);
@@ -286,6 +336,21 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
           .get();
         if (!existing || existing.trashedAt)
           throw new AppError("NOT_FOUND", "Vendor not found");
+
+        const activeOrderCount =
+          db
+            .select({ count: sql<number>`count(*)` })
+            .from(workOrders)
+            .where(
+              and(eq(workOrders.vendorId, id), isNull(workOrders.trashedAt)),
+            )
+            .get()?.count ?? 0;
+        if (activeOrderCount > 0) {
+          throw new AppError(
+            "AUTO_MANAGED_STATUS",
+            "Settlement status is calculated automatically from this vendor's linked work orders.",
+          );
+        }
 
         db.update(vendors)
           .set({ status, updatedAt: new Date().toISOString() })

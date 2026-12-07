@@ -50,6 +50,7 @@ const clientContactFields = {
 };
 const vendorContactFields = {
   billingAddress: clientContactFields.billingAddress,
+  paymentDetails: z.string().trim().max(2000).nullable().optional(),
   photoData: imageDataSchema,
 };
 
@@ -399,6 +400,7 @@ export const payableVendorSchema = z.object({
   email: z.string().trim().max(120).email().nullable().optional(),
   phone: z.string().trim().max(40).nullable().optional(),
   billingAddress: clientContactFields.billingAddress,
+  paymentDetails: vendorContactFields.paymentDetails,
 });
 const payableFields = {
   items: z.array(payableItemSchema).min(1).max(500).nullable().optional(),
@@ -426,6 +428,8 @@ export const newWorkOrderSchema = z
     status: z.enum(["todo", "in-progress", "review", "done"]).default("todo"),
     deliveryUrl: deliveryLink,
     notes: z.string().trim().max(2000).nullable().optional(),
+    initialAdvanceCents: minorAmount.optional(),
+    initialAdvancePaidAt: timestamp.nullable().optional(),
   })
   .refine(
     (value) => Boolean(value.vendorId) !== Boolean(value.vendorSnapshot),

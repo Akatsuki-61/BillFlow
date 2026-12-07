@@ -1653,6 +1653,9 @@ export function registerCalendarHandlers(broadcast: () => void): void {
         shouldImport,
         !shouldImport,
       );
+      if (taskTimeSlots && Object.keys(taskTimeSlots).length > 0) {
+        broadcast();
+      }
       return {
         syncedFromMac: result.syncedFromMac,
         pushedToMac: result.pushedToMac,

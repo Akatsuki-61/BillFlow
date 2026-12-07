@@ -148,6 +148,13 @@
       "when": 1791262000000,
       "tag": "0020_unified_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1791263000000,
+      "tag": "0021_vendor_payment_details",
+      "breakpoints": true
     }
   ]
 }

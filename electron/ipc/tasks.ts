@@ -1,3 +1,10 @@
+/**
+ * Tasks IPC Controller (`electron/ipc/tasks.ts`)
+ *
+ * Manages Kanban tasks, subtasks, task status history, invoice-to-task tracking
+ * offers (`decideTracking`), calendar event relinking, soft-deletion (`deletedAt`),
+ * token-based Undo, and unified Trash listing/restore/purge.
+ */
 import { z } from "zod";
 import { compareBoardTasks } from "../../src/lib/task-order";
 import { listPayments } from "./invoices";
@@ -81,6 +88,7 @@ export function listTasks(): TaskItem[] {
   );
 }
 
+/** Returns soft-deleted tasks (`deletedAt IS NOT NULL`) for the unified Trash view. */
 export function listTrashedTasks(): Array<TaskItem & { deletedAt: string }> {
   return hydrateTaskRows(
     getDb()
@@ -401,6 +409,10 @@ function restoreTaskRowsInTx(
   return { restored: deleted.length };
 }
 
+/**
+ * Restores soft-deleted tasks by ID (used by unified Trash) and relinks any
+ * calendar events that were detached at the exact `deletedAt` timestamp.
+ */
 export function restoreTasksByIds(idsInput: string[]): { restored: number } {
   const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
   return getDb().transaction((tx) => {
@@ -413,6 +425,11 @@ export function restoreTasksByIds(idsInput: string[]): { restored: number } {
   });
 }
 
+/**
+ * Permanently deletes trashed tasks.
+ * Clears both `workOrders.taskId` and `workOrders.invoiceId` on any linked work
+ * order to satisfy the `work_order_source` CHECK constraint (`invoice_id IS NULL OR task_id IS NOT NULL`).
+ */
 export function purgeTrashedTasks(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {

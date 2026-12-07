@@ -1,4 +1,11 @@
 "use client";
+/**
+ * SubmitWorkModal — Deliverable Handoff Dialog (Triggered on Moving Task → Done)
+ *
+ * Resolves the client's Google Drive / GitHub / staging delivery URL from the
+ * task, linked invoice, or client profile, lets the freelancer verify/open the
+ * link, copy or send a WhatsApp handoff message, and mark the task completed.
+ */
 import { activeProfileScope } from "@/lib/profile-scope";
 import { localDateKey } from "@/lib/visual-metrics";
 
@@ -196,7 +203,7 @@ export default function SubmitWorkModal({
   };
 
   const priorityPillClass =
-    task.priority === "high"
+    task.priority === "urgent" || task.priority === "high"
       ? "ui-status-pill--rose"
       : task.priority === "medium"
         ? "ui-status-pill--amber"

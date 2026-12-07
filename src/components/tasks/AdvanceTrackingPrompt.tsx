@@ -1,5 +1,11 @@
 "use client";
-
+/**
+ * AdvanceTrackingPrompt — Automatic Invoice-to-Tasks Conversion Prompt
+ *
+ * Appears after an advance payment is recorded on an invoice (Workflow A, Step 6),
+ * offering one-click conversion of every invoice line item into tracked Kanban
+ * deliverables on `/tasks`, or deferring the decision for later review.
+ */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useData } from "@/lib/data/DataProvider";
@@ -35,10 +41,12 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState("Creating tasks…");
   const chosen = useRef(false);
   const createTasks = async () => {
     if (chosen.current) return;
     chosen.current = true;
+    setBusyLabel("Creating tasks…");
     setBusy(true);
     setError(null);
     try {
@@ -47,6 +55,20 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
     } catch (error) {
       chosen.current = false;
       setError(error instanceof Error ? error.message : "Could not create the tasks. Try again.");
+      setBusy(false);
+    }
+  };
+  const declineTasks = async () => {
+    if (chosen.current) return;
+    chosen.current = true;
+    setBusyLabel("Saving choice…");
+    setBusy(true);
+    setError(null);
+    try {
+      await workflow.tracking.decide(offer.invoiceId, "no");
+    } catch (error) {
+      chosen.current = false;
+      setError(error instanceof Error ? error.message : "Could not save your choice. Try again.");
       setBusy(false);
     }
   };
@@ -62,10 +84,11 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
           Advance received: {formatCents(offer.receivedCents, offer.currency)}.
           BillFlow can create a task for each deliverable. You can review this choice later from the invoice list.
         </p>
-        {busy && <p role="status">Creating tasks…</p>}
+        {busy && <p role="status">{busyLabel}</p>}
         {error && <p role="alert" className="text-content-red-700">{error}</p>}
       </div>
       <div className="app-dialog-footer">
+        <Button variant="ghost" disabled={busy} onClick={() => void declineTasks()}>Don&apos;t track</Button>
         <Button disabled={busy} onClick={onLater}>Later</Button>
         <Button variant="primary" disabled={busy} onClick={() => void createTasks()}>Create Tasks</Button>
       </div>

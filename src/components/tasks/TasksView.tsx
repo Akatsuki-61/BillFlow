@@ -1,4 +1,14 @@
 "use client";
+/**
+ * TasksView — 4-Stage Kanban Execution Board, List & Calendar Workspace
+ *
+ * Linked BillFlow workflows:
+ * - Invoices (`/invoices`): Supports batch invoicing completed Done tasks (`?importTaskIds=...`),
+ *   live preview of linked client invoices, and synchronized hover highlights across cards sharing an invoice.
+ * - Outsourcing (`/outsourcing`): Delegates any task to a subcontractor via `?taskId=...` work order creation.
+ * - Submit Work (`SubmitWorkModal`): Prompts for Google Drive / repository handoff when moving cards to Done.
+ * - Unified Trash (`/trash`): Soft-deletes tasks (`deletedAt`) with a 6-second Undo toast and full Trash restore.
+ */
 import { localDateKey } from "@/lib/visual-metrics";
 import { workspaceDraft } from "@/lib/workspace-drafts";
 
@@ -90,6 +100,7 @@ const CATEGORY_OPTIONS: SelectOption[] = [
   { value: "Design", label: "Design" },
   { value: "Infrastructure", label: "Infrastructure" },
   { value: "Legal", label: "Legal" },
+  { value: "Client Ops", label: "Client Ops" },
   { value: "Documentation", label: "Documentation" },
 ];
 
@@ -464,18 +475,19 @@ export default function TasksView({
   });
 
   const showToast = React.useCallback(
-    (message: string) => {
-      const icon = /\b(deleted|removed)\b/i.test(message) ? (
-        <i className="fa-solid fa-trash" aria-hidden="true" />
-      ) : /\b(created|added|scheduled)\b/i.test(message) ? (
-        <i className="fa-solid fa-circle-plus" aria-hidden="true" />
-      ) : /\b(updated|edited|rescheduled|saved|modified|moved)\b/i.test(
-          message,
-        ) ? (
-        <i className="fa-solid fa-pen-to-square" aria-hidden="true" />
-      ) : undefined;
+    (message: string, type: "success" | "error" | "info" = "success") => {
+      const icon =
+        type === "error" ? undefined : /\b(deleted|removed)\b/i.test(message) ? (
+          <i className="fa-solid fa-trash" aria-hidden="true" />
+        ) : /\b(created|added|scheduled)\b/i.test(message) ? (
+          <i className="fa-solid fa-circle-plus" aria-hidden="true" />
+        ) : /\b(updated|edited|rescheduled|saved|modified|moved)\b/i.test(
+            message,
+          ) ? (
+          <i className="fa-solid fa-pen-to-square" aria-hidden="true" />
+        ) : undefined;
       pushToast(message, {
-        type: "success",
+        type,
         durationMs: 3500,
         ...(icon ? { icon } : {}),
       });
@@ -492,6 +504,7 @@ export default function TasksView({
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not save task.",
+        "error",
       );
       return false;
     } finally {
@@ -556,11 +569,12 @@ export default function TasksView({
     });
   };
 
-  // In List View, matching tasks float to top
+  // In List View, sort by priority & soonest due date, with search matches floating to top
   const displayListTasks = useMemo(() => {
+    const sorted = [...baseTasks].sort(compareBoardTasks);
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return baseTasks;
-    return [...baseTasks].sort((a, b) => {
+    if (!query) return sorted;
+    return sorted.sort((a, b) => {
       const aMatch = a.title.toLowerCase().includes(query);
       const bMatch = b.title.toLowerCase().includes(query);
       if (aMatch && !bMatch) return -1;
@@ -597,7 +611,8 @@ export default function TasksView({
     }
   };
 
-  const handleDragLeave = () => {
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
     setDragOverColumn(null);
   };
 
@@ -609,6 +624,11 @@ export default function TasksView({
 
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
+
+    if (task.status === targetStatus) {
+      setDraggedTaskId(null);
+      return;
+    }
 
     // Moving to 'done' triggers the Submit Work popup before completing
     if (targetStatus === "done" && task.status !== "done") {
@@ -696,6 +716,10 @@ export default function TasksView({
     );
   };
 
+  /**
+   * Navigates to `/invoices` with the selected completed task IDs so they can be
+   * imported as line items into a new client invoice (Workflow B: Task-First Invoicing).
+   */
   const handleSubmitBatchInvoice = () => {
     if (selectedBatchTaskIds.length === 0) {
       showToast("Select at least one completed task to invoice");
@@ -709,18 +733,33 @@ export default function TasksView({
     router.push(`/invoices?${params.toString()}`);
   };
 
-  const handleOpenLinkedInvoicePreview = (
+  /**
+   * Opens the live `InvoiceDocumentSheet` preview for the invoice linked to this task,
+   * or redirects to Trash if the linked invoice has been trashed.
+   */
+  const handleOpenLinkedInvoicePreview = async (
     task: TaskItem,
     e?: React.MouseEvent,
   ) => {
     e?.stopPropagation();
     if (!task.invoiceId) return;
     const linkedInv = invoices.find((inv) => inv.id === task.invoiceId);
-    if (linkedInv) {
-      setPreviewInvoice(linkedInv);
-    } else {
+    if (!linkedInv) {
       router.push("/invoices?trash=1");
+      return;
     }
+    if (linkedInv.items === undefined && window.billflow?.invoices?.details) {
+      try {
+        const detailed = await window.billflow.invoices.details([linkedInv.id]);
+        if (detailed[0]) {
+          setPreviewInvoice(detailed[0]);
+          return;
+        }
+      } catch {
+        // Fall back to summary invoice if detail fetch fails
+      }
+    }
+    setPreviewInvoice(linkedInv);
   };
 
   // Create Task or Event Submission (Unified Creation Modal)
@@ -762,6 +801,7 @@ export default function TasksView({
       } catch (error) {
         showToast(
           error instanceof Error ? error.message : "Could not create event.",
+          "error",
         );
       } finally {
         setSaving(false);
@@ -777,6 +817,19 @@ export default function TasksView({
     };
 
     const taskId = draftId.current || (draftId.current = crypto.randomUUID());
+
+    const parsedBudget = newOutsourceBudget.trim()
+      ? Number(newOutsourceBudget)
+      : NaN;
+    if (
+      newIsOutsourced &&
+      newOutsourceBudget.trim() !== "" &&
+      (!Number.isFinite(parsedBudget) || parsedBudget < 0)
+    ) {
+      showToast("Estimated budget must be a non-negative number.", "error");
+      setSaving(false);
+      return;
+    }
 
     const newTask = {
       id: taskId,
@@ -794,24 +847,30 @@ export default function TasksView({
         activeCurrency ||
         "LKR",
       isOutsourced: newIsOutsourced,
-      outsourcedVendor: newIsOutsourced ? newOutsourcedVendor : undefined,
-      outsourceBudgetCents: newIsOutsourced
-        ? Math.round(Number(newOutsourceBudget) * 100)
+      outsourcedVendor: newIsOutsourced
+        ? newOutsourcedVendor.trim() || undefined
         : undefined,
+      outsourceBudgetCents:
+        newIsOutsourced && Number.isFinite(parsedBudget)
+          ? Math.round(parsedBudget * 100)
+          : undefined,
       subtasks: [],
     };
 
     try {
-      saveTaskTimeSlot(taskId, {
-        startTime: normalizedTime.isAllDay ? null : normalizedTime.startTime,
-        endTime: normalizedTime.isAllDay ? null : normalizedTime.endTime,
-      });
       await workflow.tasks.create(newTask);
+      if (normalizedTime.startTime || normalizedTime.endTime) {
+        saveTaskTimeSlot(taskId, {
+          startTime: normalizedTime.isAllDay ? null : normalizedTime.startTime,
+          endTime: normalizedTime.isAllDay ? null : normalizedTime.endTime,
+        });
+      }
       setTimeSlotVersion((v) => v + 1);
       draftId.current = null;
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not create task.",
+        "error",
       );
       return;
     } finally {
@@ -824,28 +883,35 @@ export default function TasksView({
     const createdTitle = newTitle.trim();
     setNewTitle("");
     setNewDescription("");
+    setNewClientName("");
+    setNewDueDate("");
     setNewIsOutsourced(false);
+    setNewOutsourcedVendor("");
+    setNewOutsourceBudget("");
     showToast(
       `Task "${createdTitle}" created in ${newStatus.replace("-", " ")}`,
     );
   };
 
   // Toggle Subtask Completion in Detail Modal
-  const handleToggleSubtask = (taskId: string, subtaskId: string) => {
+  const handleToggleSubtask = async (taskId: string, subtaskId: string) => {
     const task = tasks.find((t) => t.id === taskId);
-    if (task) {
-      void saveTask(taskId, {
-        subtasks: task.subtasks.map((st) =>
-          st.id === subtaskId ? { ...st, completed: !st.completed } : st,
-        ),
-      });
-      showToast("Updated task subtasks");
-    }
+    if (!task) return;
+    const saved = await saveTask(taskId, {
+      subtasks: task.subtasks.map((st) =>
+        st.id === subtaskId ? { ...st, completed: !st.completed } : st,
+      ),
+    });
+    if (saved) showToast("Updated task subtasks");
   };
   const toggleTaskSelection = (id: string) =>
     setSelectedForDeletion((ids) =>
       ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
     );
+  /**
+   * Soft-deletes all selected tasks into Trash (sets `deletedAt` + deletion token)
+   * and shows a 6-second Undo action toast to restore them immediately.
+   */
   const deleteSelectedTasks = async () => {
     if (!selectedForDeletion.length || saving) return;
     setSaving(true);
@@ -891,6 +957,7 @@ export default function TasksView({
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not delete the tasks.",
+        "error",
       );
     } finally {
       setSaving(false);
@@ -902,12 +969,22 @@ export default function TasksView({
     try {
       const result = await workflow.tasks.undoRemove(taskUndoToken);
       rememberTaskDeletion(null);
-      showToast(`Restored ${result.restored} tasks.`);
+      if (result.restored > 0) {
+        showToast(
+          `Restored ${result.restored} ${result.restored === 1 ? "task" : "tasks"}.`,
+        );
+      } else {
+        showToast(
+          "Those deleted tasks were already restored or removed in Trash.",
+          "info",
+        );
+      }
     } catch (error) {
       showToast(
         error instanceof Error
           ? error.message
           : "Could not undo task deletion.",
+        "error",
       );
     } finally {
       setSaving(false);
@@ -925,6 +1002,7 @@ export default function TasksView({
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Could not reorder the task.",
+        "error",
       );
     } finally {
       setSaving(false);
@@ -946,6 +1024,7 @@ export default function TasksView({
         error instanceof Error
           ? error.message
           : "Could not open the SMS draft.",
+        "error",
       );
     }
   };
@@ -963,6 +1042,10 @@ export default function TasksView({
     (task) => task.id === selectedTaskForDetail?.id,
   );
 
+  /**
+   * Soft-deletes a single task into Trash and shows a 6-second Undo toast.
+   * Restorable either via the Undo button or from Profile Menu → Trash (`/trash`).
+   */
   const handleDeleteTask = async (taskId: string) => {
     if (saving) return;
     const target = tasks.find((t) => t.id === taskId);
@@ -2252,6 +2335,7 @@ export default function TasksView({
             } catch (err) {
               showToast(
                 err instanceof Error ? err.message : "Could not delete event.",
+                "error",
               );
             }
           }}
@@ -2263,10 +2347,6 @@ export default function TasksView({
               textColor: "text-content-purple-700",
             };
             const taskId = crypto.randomUUID();
-            saveTaskTimeSlot(taskId, {
-              startTime: input.startTime || null,
-              endTime: input.endTime || null,
-            });
             await workflow.tasks.create({
               id: taskId,
               title: input.title,
@@ -2282,6 +2362,12 @@ export default function TasksView({
               currency: settings?.defaultCurrency || activeCurrency || "LKR",
               subtasks: [],
             });
+            if (input.startTime || input.endTime) {
+              saveTaskTimeSlot(taskId, {
+                startTime: input.startTime || null,
+                endTime: input.endTime || null,
+              });
+            }
             setTimeSlotVersion((v) => v + 1);
             showToast(
               `Added task "${input.title}" for ${input.dueDate}${input.startTime ? ` at ${input.startTime}` : ""}`,
@@ -2518,6 +2604,7 @@ export default function TasksView({
                           <option value="Design">Design</option>
                           <option value="Infrastructure">Infrastructure</option>
                           <option value="Legal">Legal</option>
+                          <option value="Client Ops">Client Ops</option>
                           <option value="Documentation">Documentation</option>
                         </select>
                       </div>
@@ -2591,6 +2678,8 @@ export default function TasksView({
                             </label>
                             <input
                               type="number"
+                              min="0"
+                              step="0.01"
                               value={newOutsourceBudget}
                               onChange={(e) =>
                                 setNewOutsourceBudget(e.target.value)
@@ -3012,7 +3101,7 @@ export default function TasksView({
                     <div>
                       <h5 className="text-sm font-semibold text-content-neutral-900">
                         {selectedTaskForDetail.isOutsourced
-                          ? `Outsourced to ${selectedTaskForDetail.outsourcedVendor}`
+                          ? `Outsourced to ${selectedTaskForDetail.outsourcedVendor || "Vendor"}`
                           : "Outsource this Task"}
                       </h5>
                       <p className="text-xs text-content-neutral-600 mt-0.5">
@@ -3046,7 +3135,7 @@ export default function TasksView({
                       aria-label="Task status"
                       value={selectedTaskForDetail.status}
                       disabled={saving}
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const newStatus = e.target.value as TaskStatus;
                         if (
                           newStatus === "done" &&
@@ -3054,12 +3143,15 @@ export default function TasksView({
                         ) {
                           setTaskForSubmitWork(selectedTaskForDetail);
                         } else {
-                          void saveTask(selectedTaskForDetail.id, {
-                            status: newStatus,
-                          });
-                          showToast(
-                            `Updated task status to ${newStatus.replace("-", " ")}`,
+                          const saved = await saveTask(
+                            selectedTaskForDetail.id,
+                            { status: newStatus },
                           );
+                          if (saved) {
+                            showToast(
+                              `Updated task status to ${newStatus.replace("-", " ")}`,
+                            );
+                          }
                         }
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
@@ -3079,11 +3171,14 @@ export default function TasksView({
                       aria-label="Task priority"
                       value={selectedTaskForDetail.priority}
                       disabled={saving}
-                      onChange={(e) => {
-                        void saveTask(selectedTaskForDetail.id, {
-                          priority: e.target.value as TaskPriority,
+                      onChange={async (e) => {
+                        const nextPriority = e.target.value as TaskPriority;
+                        const saved = await saveTask(selectedTaskForDetail.id, {
+                          priority: nextPriority,
                         });
-                        showToast(`Updated priority to ${e.target.value}`);
+                        if (saved) {
+                          showToast(`Updated priority to ${nextPriority}`);
+                        }
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
                     >
@@ -3102,11 +3197,14 @@ export default function TasksView({
                       aria-label="Task category"
                       value={selectedTaskForDetail.category}
                       disabled={saving}
-                      onChange={(e) => {
-                        void saveTask(selectedTaskForDetail.id, {
-                          category: e.target.value as TaskCategory,
+                      onChange={async (e) => {
+                        const nextCategory = e.target.value as TaskCategory;
+                        const saved = await saveTask(selectedTaskForDetail.id, {
+                          category: nextCategory,
                         });
-                        showToast(`Updated category to ${e.target.value}`);
+                        if (saved) {
+                          showToast(`Updated category to ${nextCategory}`);
+                        }
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
                     >
@@ -3114,6 +3212,7 @@ export default function TasksView({
                       <option value="Design">Design</option>
                       <option value="Infrastructure">Infrastructure</option>
                       <option value="Legal">Legal</option>
+                      <option value="Client Ops">Client Ops</option>
                       <option value="Documentation">Documentation</option>
                     </select>
                   </div>
@@ -3131,11 +3230,14 @@ export default function TasksView({
                           : ""
                       }
                       disabled={saving}
-                      onChange={(e) => {
-                        void saveTask(selectedTaskForDetail.id, {
-                          dueDate: e.target.value,
+                      onChange={async (e) => {
+                        const nextDate = e.target.value;
+                        const saved = await saveTask(selectedTaskForDetail.id, {
+                          dueDate: nextDate,
                         });
-                        showToast(`Updated due date to ${e.target.value}`);
+                        if (saved) {
+                          showToast(`Updated due date to ${nextDate}`);
+                        }
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800 cursor-pointer"
                     />
@@ -3147,22 +3249,24 @@ export default function TasksView({
                     </span>
                     <TimePickerInput
                       aria-label="Task start time"
-                      value={
-                        selectedTaskForDetail.startTime ??
-                        getTaskTimeSlot(selectedTaskForDetail.id)?.startTime ??
-                        ""
-                      }
+                      value={(() => {
+                        const slot = getTaskTimeSlot(selectedTaskForDetail.id);
+                        return slot !== null
+                          ? (slot.startTime ?? "")
+                          : (selectedTaskForDetail.startTime ?? "");
+                      })()}
                       disabled={saving}
                       onChange={(e) => {
                         const currentSlot = getTaskTimeSlot(
                           selectedTaskForDetail.id,
                         );
+                        const existingEnd =
+                          currentSlot !== null
+                            ? currentSlot.endTime
+                            : (selectedTaskForDetail.endTime ?? null);
                         saveTaskTimeSlot(selectedTaskForDetail.id, {
                           startTime: e.target.value || null,
-                          endTime:
-                            selectedTaskForDetail.endTime ??
-                            currentSlot?.endTime ??
-                            null,
+                          endTime: existingEnd,
                         });
                         setTimeSlotVersion((v) => v + 1);
                       }}
@@ -3176,21 +3280,23 @@ export default function TasksView({
                     </span>
                     <TimePickerInput
                       aria-label="Task end time"
-                      value={
-                        selectedTaskForDetail.endTime ??
-                        getTaskTimeSlot(selectedTaskForDetail.id)?.endTime ??
-                        ""
-                      }
+                      value={(() => {
+                        const slot = getTaskTimeSlot(selectedTaskForDetail.id);
+                        return slot !== null
+                          ? (slot.endTime ?? "")
+                          : (selectedTaskForDetail.endTime ?? "");
+                      })()}
                       disabled={saving}
                       onChange={(e) => {
                         const currentSlot = getTaskTimeSlot(
                           selectedTaskForDetail.id,
                         );
+                        const existingStart =
+                          currentSlot !== null
+                            ? currentSlot.startTime
+                            : (selectedTaskForDetail.startTime ?? "09:00");
                         saveTaskTimeSlot(selectedTaskForDetail.id, {
-                          startTime:
-                            selectedTaskForDetail.startTime ??
-                            currentSlot?.startTime ??
-                            "09:00",
+                          startTime: existingStart,
                           endTime: e.target.value || null,
                         });
                         setTimeSlotVersion((v) => v + 1);

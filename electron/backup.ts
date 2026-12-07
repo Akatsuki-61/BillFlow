@@ -462,6 +462,7 @@ const newerFields: Partial<Record<(typeof backupTables)[number], Row>> = {
     archived_at: null,
     trashed_at: null,
     billing_address: null,
+    payment_details: null,
     photo_data: null,
   },
   catalog_items: { trashed_at: null },

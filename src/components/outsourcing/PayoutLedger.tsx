@@ -1,5 +1,11 @@
 "use client";
-
+/**
+ * PayoutLedger — Contractor Payout Installments, Voiding & Receipt Proof Ledger
+ *
+ * Embedded inside the Payable Work Order Voucher dialog. Tracks partial or full
+ * contractor payouts separately from deliverable completion, manages scheduled
+ * payout dates, attaches local receipt proofs, and voids mistaken payouts safely.
+ */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Workspace";
 import { remainingPayout } from "@/lib/cashflow-forecast";
@@ -168,6 +174,19 @@ export function PayoutLedger({
           <Button size="small" variant="primary" type="submit" disabled={busy}>
             Record payout
           </Button>
+          {balance === order.feeCents && balance > 0 && (
+            <Button
+              size="small"
+              variant="ghost"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                setAmount((Math.round(balance / 2) / 100).toFixed(2))
+              }
+            >
+              Use 50% advance
+            </Button>
+          )}
           <Button
             size="small"
             variant="ghost"

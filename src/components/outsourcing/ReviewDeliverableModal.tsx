@@ -1,5 +1,11 @@
 "use client";
-
+/**
+ * ReviewDeliverableModal — Contractor Deliverable Inspection & Task Sync Dialog
+ *
+ * Lets the freelancer review a subcontractor's submitted work order, save the
+ * deliverable URL and review notes, update execution status (`todo` → `done`),
+ * and optionally synchronize that status back to the linked Kanban task.
+ */
 import React from "react";
 import { ExternalLink, FileCheck } from "@/components/icons";
 import { m } from "motion/react";
@@ -186,7 +192,13 @@ export function ReviewDeliverableModal({
                   </span>
                   <span className="text-content-purple-700 text-[11px] mt-0.5 block">
                     Syncs the delivered URL and sets the linked task to{" "}
-                    {reviewStatus === "done" ? "Done" : "Under Review"}{" "}
+                    {reviewStatus === "done"
+                      ? "Done"
+                      : reviewStatus === "review"
+                        ? "Under Review"
+                        : reviewStatus === "in-progress"
+                          ? "In Progress"
+                          : "To Do"}{" "}
                     automatically.
                   </span>
                 </div>

@@ -1,3 +1,11 @@
+/**
+ * Work Orders IPC Controller (`electron/ipc/workOrders.ts`)
+ *
+ * Manages subcontractor work orders & payable vouchers in SQLite (`work_orders`,
+ * `vendor_payouts`), keeping contractor balances, linked Kanban task outsource
+ * flags (`tasks.isOutsourced`), Trash soft-deletes/purges, and template-based
+ * PDF voucher exports synchronized transactionally.
+ */
 import { payableAmount } from "../../src/lib/payable-math";
 import { recordId } from "../workflow-validation";
 import { updateTask } from "./tasks";
@@ -41,16 +49,60 @@ function adjustVendorBalance(
   vendorId: string | null | undefined,
   deltaCents: number,
 ) {
-  if (!vendorId || !deltaCents) return;
+  if (!vendorId) return;
   const vendor = tx
     .select()
     .from(vendors)
     .where(eq(vendors.id, vendorId))
     .get();
   if (!vendor) return;
+
+  const activeOrders = tx
+    .select({ id: workOrders.id, feeCents: workOrders.feeCents })
+    .from(workOrders)
+    .where(and(eq(workOrders.vendorId, vendor.id), isNull(workOrders.trashedAt)))
+    .all();
+
+  let nextStatus = vendor.status;
+  if (activeOrders.length > 0) {
+    const orderIds = activeOrders.map((o) => o.id);
+    const activePayouts = tx
+      .select({
+        workOrderId: vendorPayouts.workOrderId,
+        amountCents: vendorPayouts.amountCents,
+      })
+      .from(vendorPayouts)
+      .where(
+        and(
+          inArray(vendorPayouts.workOrderId, orderIds),
+          isNull(vendorPayouts.voidedAt),
+        ),
+      )
+      .all();
+    const paidByOrder = new Map<string, number>();
+    for (const p of activePayouts) {
+      paidByOrder.set(
+        p.workOrderId,
+        (paidByOrder.get(p.workOrderId) ?? 0) + p.amountCents,
+      );
+    }
+    const totalUnpaid = activeOrders.reduce(
+      (sum, o) =>
+        sum + Math.max(0, o.feeCents - (paidByOrder.get(o.id) ?? 0)),
+      0,
+    );
+    nextStatus = totalUnpaid === 0 ? "PAID" : "PENDING";
+  }
+
+  const nextBalance = Math.max(0, vendor.balanceCents + deltaCents);
+  if (nextBalance === vendor.balanceCents && nextStatus === vendor.status) {
+    return;
+  }
+
   tx.update(vendors)
     .set({
-      balanceCents: Math.max(0, vendor.balanceCents + deltaCents),
+      balanceCents: nextBalance,
+      status: nextStatus,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(vendors.id, vendor.id))
@@ -177,6 +229,7 @@ export function listWorkOrders(
       vendorEmail: v?.email,
       vendorPhone: v?.phone,
       vendorBillingAddress: v?.billingAddress,
+      vendorPaymentDetails: v?.paymentDetails ?? null,
       vendorIconType: wo.vendorId
         ? vendorMap.get(wo.vendorId)?.iconType
         : undefined,
@@ -263,19 +316,46 @@ export function createWorkOrder(
       "INVALID_DISCOUNT",
       "Add line items before applying a discount.",
     );
+  const initialAdvanceCents = validated.initialAdvanceCents ?? 0;
+  if (initialAdvanceCents > fee)
+    throw new AppError(
+      "PAYOUT_EXCEEDS_BALANCE",
+      "Advance payment cannot exceed the agreed contractor fee.",
+    );
+
+  const {
+    initialAdvanceCents: _omitAdvance,
+    initialAdvancePaidAt,
+    ...workOrderValues
+  } = validated;
+  void _omitAdvance;
 
   const id = validated.id || crypto.randomUUID();
+  const now = new Date().toISOString();
   db.transaction((tx) => {
     tx.insert(workOrders)
       .values({
-        ...validated,
+        ...workOrderValues,
         invoiceId: effectiveInvoiceId,
         id,
         feeCents: fee,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
         deliveryUrl: validated.deliveryUrl || task?.deliveryUrl || null,
       })
       .run();
+    if (initialAdvanceCents > 0) {
+      const payoutId = crypto.randomUUID();
+      tx.insert(vendorPayouts)
+        .values({
+          id: payoutId,
+          workOrderId: id,
+          amountCents: initialAdvanceCents,
+          currency: validated.currency,
+          paidAt: initialAdvancePaidAt || now,
+          requestId: payoutId,
+        })
+        .run();
+    }
     if (task) {
       tx.update(tasks)
         .set({
@@ -285,7 +365,7 @@ export function createWorkOrder(
           invoiceId: effectiveInvoiceId,
           clientId: invoice?.clientId || task.clientId,
           deliveryUrl: validated.deliveryUrl || task.deliveryUrl,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         })
         .where(eq(tasks.id, task.id))
         .run();
@@ -297,7 +377,7 @@ export function createWorkOrder(
       }
     }
     if (vendor) {
-      adjustVendorBalance(tx, vendor.id, fee);
+      adjustVendorBalance(tx, vendor.id, fee - initialAdvanceCents);
     }
   });
 
@@ -600,6 +680,11 @@ export function setWorkOrderPayoutStatus(
   }
 }
 
+/**
+ * Re-synchronizes a linked Kanban task's outsource flags (`isOutsourced`,
+ * `outsourcedVendor`, `outsourceBudgetCents`) using only active (non-trashed)
+ * work orders for that task.
+ */
 function syncTaskOutsourceStateInTx(
   tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
   taskId: string | null | undefined,
@@ -641,6 +726,11 @@ function syncTaskOutsourceStateInTx(
   }
 }
 
+/**
+ * Moves work orders to Trash or restores them from Trash.
+ * Subtracts/restores the unpaid portion of `feeCents` on the vendor's balance
+ * and re-syncs the linked Kanban task's outsource status transactionally.
+ */
 export function setWorkOrderTrash(
   idsInput: string[],
   trash: boolean,
@@ -683,6 +773,11 @@ export function setWorkOrderTrash(
   });
 }
 
+/**
+ * Permanently deletes trashed work orders along with their `vendor_payouts`
+ * and payout receipt `attachments`, then reclaims unreferenced receipt files
+ * from disk and re-syncs linked task outsource state.
+ */
 export function purgeTrashedWorkOrders(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
@@ -770,7 +865,10 @@ export function removeWorkOrder(
 /**
  * Generates and saves a formal PDF voucher for a work order.
  */
-export async function exportWorkOrderPdf(id: string): Promise<string> {
+export async function exportWorkOrderPdf(
+  id: string,
+  templateOverride?: string,
+): Promise<string> {
   const workspace = captureWorkspace();
   const wo = getWorkOrder(id);
   if (!wo) throw new AppError("NOT_FOUND", "Work order not found");
@@ -783,6 +881,8 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
 
   const pdfBuffer = await generateWorkOrderPdfBuffer({
     voucherNumber: wo.id.slice(-8).toUpperCase(),
+    template:
+      templateOverride || profile.defaultInvoiceTemplate || "geometric-teal",
     scope: wo.scope,
     items: wo.items,
     discountCents: wo.discountCents,
@@ -795,6 +895,7 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
     status: wo.status,
     payoutStatus: wo.payoutStatus || "PENDING",
     dueDate: wo.dueDate,
+    createdAt: wo.createdAt,
     completedAt: wo.completedAt,
     paidAt: wo.paidAt,
     deliveryUrl: wo.deliveryUrl,
@@ -805,6 +906,7 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
       email: wo.vendorEmail,
       phone: wo.vendorPhone,
       billingAddress: wo.vendorBillingAddress,
+      paymentDetails: wo.vendorPaymentDetails,
     },
     task: {
       title: task?.title || wo.taskTitle,
@@ -821,6 +923,9 @@ export async function exportWorkOrderPdf(id: string): Promise<string> {
       phone: profile.phone,
       website: profile.website,
       address: profile.address,
+      taxId: profile.taxId,
+      paymentDetails: profile.paymentDetails,
+      signatureData: profile.signatureData,
     },
   });
 
@@ -946,14 +1051,27 @@ export function registerWorkOrderHandlers(broadcastDataChanged: () => void) {
     }
   });
 
-  ipcMain.handle("workOrders:exportPdf", async (_event, id: string) => {
-    try {
-      const filePath = await exportWorkOrderPdf(recordId.parse(id));
-      return { success: true, filePath };
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle(
+    "workOrders:exportPdf",
+    async (_event, id: string, template?: string) => {
+      try {
+        const parsedTemplate = z
+          .string()
+          .trim()
+          .min(1)
+          .max(40)
+          .optional()
+          .parse(template);
+        const filePath = await exportWorkOrderPdf(
+          recordId.parse(id),
+          parsedTemplate,
+        );
+        return { success: true, filePath };
+      } catch (err) {
+        throw formatError(err);
+      }
+    },
+  );
 
   ipcMain.handle(
     "workOrders:openPdf",

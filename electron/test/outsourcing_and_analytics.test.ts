@@ -26,7 +26,10 @@ import {
 } from "../ipc/workOrders";
 import { updateSettings } from "../ipc/settings";
 import { saveWorkOrderPdf } from "../ipc/files";
-import { generateWorkOrderPdfBuffer } from "../pdf-generator";
+import {
+  buildWorkOrderHtml,
+  generateWorkOrderPdfBuffer,
+} from "../pdf-generator";
 import { getAnalyticsSummary } from "../ipc/analytics";
 import {
   newVendorSchema,
@@ -1430,9 +1433,10 @@ describe("Outsourcing & Analytics Pages Test Suite", () => {
         status: "in-progress",
       });
 
-      // 1. Direct PDF Buffer Generation
-      const pdfBuffer = await generateWorkOrderPdfBuffer({
+      // 1. Direct PDF Buffer Generation & Invoice-Template HTML
+      const voucherPayload = {
         voucherNumber: createdWo.id.slice(-8).toUpperCase(),
+        template: "geometric-teal",
         scope: createdWo.scope,
         feeCents: createdWo.feeCents,
         currency: createdWo.currency,
@@ -1460,7 +1464,32 @@ describe("Outsourcing & Analytics Pages Test Suite", () => {
           phone: "+94 77 123 4567",
           address: "Colombo, Sri Lanka",
         },
-      });
+      };
+
+      const voucherHtml = buildWorkOrderHtml(voucherPayload);
+      expect(voucherHtml).toContain("VOUCHER");
+      expect(voucherHtml).toContain(`VND-INV-${voucherPayload.voucherNumber}`);
+      expect(voucherHtml).toContain("Kasun Jayasuriya");
+      expect(voucherHtml).toContain(createdWo.scope);
+      expect(voucherHtml).toContain("Payable to:");
+
+      // Verify switching templates updates voucher HTML layout cleanly
+      for (const templateId of [
+        "executive-wave",
+        "scarlet-modern",
+        "apex-orange",
+        "noir-crimson",
+      ] as const) {
+        const html = buildWorkOrderHtml({
+          ...voucherPayload,
+          template: templateId,
+        });
+        expect(html).toContain("VOUCHER");
+        expect(html).toContain(`VND-INV-${voucherPayload.voucherNumber}`);
+        expect(html).toContain("Kasun Jayasuriya");
+      }
+
+      const pdfBuffer = await generateWorkOrderPdfBuffer(voucherPayload);
 
       expect(pdfBuffer).toBeInstanceOf(Buffer);
       expect(pdfBuffer.subarray(0, 5).toString()).toBe("%PDF-");
@@ -1480,6 +1509,107 @@ describe("Outsourcing & Analytics Pages Test Suite", () => {
       expect(() =>
         saveWorkOrderPdf(createdWo.id, Buffer.from("invalid-binary-data")),
       ).toThrow("Voucher exporter did not produce a PDF.");
+    });
+  });
+
+  describe("Vendor Payment Details & Advance Payouts", () => {
+    it("persists vendor payment details, links them to work orders & voucher HTML, and records vendor advance payouts", () => {
+      const db = getDb();
+      const vendorId = "vnd-pay-details-1";
+      const bankDetails =
+        "Commercial Bank PLC\nAccount: 8001234567\nBranch: Colombo 03\nSWIFT: CCEYLKLX";
+
+      db.insert(vendors)
+        .values({
+          id: vendorId,
+          name: "Nimal Perera Studio",
+          service: "UI/UX & Brand Systems",
+          balanceCents: 0,
+          status: "PENDING",
+          iconType: "design",
+          email: "nimal@perera.studio",
+          phone: "+94771112233",
+          paymentDetails: bankDetails,
+        })
+        .run();
+
+      // 1. Vendor directory returns persisted paymentDetails
+      const listedVendor = listVendors().find((v) => v.id === vendorId);
+      expect(listedVendor?.paymentDetails).toBe(bankDetails);
+
+      // 2. Work order hydrates vendorPaymentDetails from directory vendor
+      const created = createWorkOrder({
+        vendorId,
+        scope: "Design system tokens & dark mode kit",
+        feeCents: 100_000,
+        currency: "LKR",
+      });
+      expect(created.vendorPaymentDetails).toBe(bankDetails);
+      expect(created.payoutStatus).toBe("PENDING");
+      expect(created.payoutAmountCents).toBe(0);
+      expect(created.remainingPayoutCents).toBe(100_000);
+
+      // 3. Voucher HTML includes contractor's bank/payment details
+      const html = buildWorkOrderHtml({
+        voucherNumber: created.id.slice(-8).toUpperCase(),
+        scope: created.scope,
+        feeCents: created.feeCents,
+        paidCents: 0,
+        currency: created.currency,
+        status: created.status,
+        payoutStatus: created.payoutStatus || "PENDING",
+        vendor: {
+          name: created.vendorName || "Nimal Perera Studio",
+          service: created.vendorService,
+          email: created.vendorEmail,
+          phone: created.vendorPhone,
+          paymentDetails: created.vendorPaymentDetails,
+        },
+        business: {
+          businessName: "Chethaka Engineering",
+          paymentDetails: "Studio Fallback Account",
+        },
+      });
+      expect(html).toContain("Commercial Bank PLC");
+      expect(html).toContain("8001234567");
+
+      // 4. Recording a 50% advance payment updates paid/remaining/balance while keeping status PENDING
+      const afterAdvance = recordWorkOrderPayout({
+        workOrderId: created.id,
+        amountCents: 50_000,
+        paidAt: "2026-12-06",
+      });
+      expect(afterAdvance.payoutAmountCents).toBe(50_000);
+      expect(afterAdvance.remainingPayoutCents).toBe(50_000);
+      expect(afterAdvance.payoutStatus).toBe("PENDING");
+
+      const updatedVendor = listVendors().find((v) => v.id === vendorId);
+      expect(updatedVendor?.currentBalance).toBe(500);
+      expect(updatedVendor?.status).toBe("PENDING");
+
+      // 4b. Paying the remaining 50% automatically marks the vendor status as PAID
+      const afterFull = recordWorkOrderPayout({
+        workOrderId: created.id,
+        amountCents: 50_000,
+        paidAt: "2026-12-07",
+      });
+      expect(afterFull.payoutStatus).toBe("PAID");
+      expect(afterFull.remainingPayoutCents).toBe(0);
+      const settledVendor = listVendors().find((v) => v.id === vendorId);
+      expect(settledVendor?.currentBalance).toBe(0);
+      expect(settledVendor?.status).toBe("PAID");
+
+      // 5. One-time vendor snapshot also carries paymentDetails onto WorkOrderItem
+      const oneTime = createWorkOrder({
+        vendorSnapshot: {
+          name: "One-Time Sound Designer",
+          paymentDetails: "PayPal: audio@freelance.io",
+        },
+        scope: "UI sound effects pack",
+        feeCents: 40_000,
+        currency: "LKR",
+      });
+      expect(oneTime.vendorPaymentDetails).toBe("PayPal: audio@freelance.io");
     });
   });
 });

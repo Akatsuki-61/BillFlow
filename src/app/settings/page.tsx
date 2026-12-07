@@ -1339,8 +1339,8 @@ function SettingsContent() {
                           Default Invoice Design Template
                         </h2>
                         <p className="text-xs text-content-neutral-500 mt-0.5">
-                          Pick the page layout used for invoice previews and
-                          exported PDFs.
+                          Pick the page layout used for invoice previews,
+                          exported PDFs, proposals, and vendor vouchers.
                         </p>
                       </div>
                       <Button
