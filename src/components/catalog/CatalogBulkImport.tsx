@@ -95,15 +95,16 @@ export function CatalogBulkImportControl({
     resetModal();
   };
 
-  const newItemsCount = parsedItems.filter((item) => !item.isDuplicateSku).length;
+  const newItems = parsedItems.filter((item) => !item.isDuplicateSku);
+  const newItemsCount = newItems.length;
   const duplicateSkuCount = parsedItems.length - newItemsCount;
 
   const handleConfirmImport = async () => {
-    if (parsedItems.length === 0 || isImporting) return;
+    if (newItems.length === 0 || isImporting) return;
     setIsImporting(true);
     try {
       const importedCount = await bulkImportCatalogItems(
-        parsedItems.map((entry) => entry.input),
+        newItems.map((entry) => entry.input),
       );
       setModalOpen(false);
       resetModal();
@@ -400,7 +401,7 @@ export function CatalogBulkImportControl({
             <Button
               variant="primary"
               type="button"
-              disabled={parsedItems.length === 0 || isImporting}
+              disabled={newItemsCount === 0 || isImporting}
               onClick={() => void handleConfirmImport()}
             >
               {isImporting ? (
@@ -412,7 +413,7 @@ export function CatalogBulkImportControl({
                 <>
                   <Download className="w-4 h-4" />
                   <span>
-                    Import {newItemsCount || ""} Item
+                    Import {newItemsCount > 0 ? `${newItemsCount} ` : ""}Item
                     {newItemsCount === 1 ? "" : "s"}
                   </span>
                 </>
