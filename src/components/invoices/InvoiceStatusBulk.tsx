@@ -40,11 +40,11 @@ export function InvoiceWorkflowSelect({
 }
 
 export function InvoiceStatusBulk({
-  ids,
+  ids, hiddenCount,
   onClose,
   onSaved,
 }: {
-  ids: string[];
+  ids: string[]; hiddenCount: number;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
@@ -52,7 +52,7 @@ export function InvoiceStatusBulk({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog onClose={onClose} width={470}>
+    <Dialog onClose={()=>{if (!busy) onClose();}} width={470}>
       <form
         className="app-dialog-form"
         onSubmit={async (event) => {
@@ -80,7 +80,7 @@ export function InvoiceStatusBulk({
         <div className="app-dialog-body">
           <div className="app-dialog-section space-y-3 p-5">
             <p className="text-xs text-content-neutral-700">
-              {ids.length} selected invoices
+              {ids.length} selected invoices, including {hiddenCount} on other pages.
             </p>
             <label className="block space-y-1 text-xs">
               <span>Payment status</span>

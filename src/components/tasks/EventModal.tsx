@@ -1,10 +1,20 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, Calendar, Clock, MapPin, Link2, CheckSquare, Trash2, Video, RefreshCw } from "@/components/icons";
+import {
+  Calendar,
+  Clock,
+  MapPin,
+  Link2,
+  CheckSquare,
+  Trash2,
+  Video,
+  RefreshCw,
+} from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
 import { TimePickerInput } from "@/components/ui/TimePickerInput";
-import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";
+import { Dialog } from "@/components/ui/Dialog";
+import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useData } from "@/lib/data/DataProvider";
 import {
   normalizeAndAutoFixDate,
@@ -35,13 +45,55 @@ const CATEGORY_OPTIONS: { id: EventCategory; label: string; icon: string }[] = [
   { id: "general", label: "General Event", icon: "📅" },
 ];
 
-const COLOR_OPTIONS: { id: EventColor; label: string; bgClass: string; borderClass: string; hex: string }[] = [
-  { id: "blue", label: "Blue", bgClass: "bg-blue-500", borderClass: "border-blue-400", hex: "#3b82f6" },
-  { id: "emerald", label: "Emerald", bgClass: "bg-emerald-500", borderClass: "border-emerald-400", hex: "#10b981" },
-  { id: "purple", label: "Purple", bgClass: "bg-purple-500", borderClass: "border-purple-400", hex: "#a855f7" },
-  { id: "amber", label: "Amber", bgClass: "bg-amber-500", borderClass: "border-amber-400", hex: "#f59e0b" },
-  { id: "rose", label: "Rose", bgClass: "bg-rose-500", borderClass: "border-rose-400", hex: "#f43f5e" },
-  { id: "cyan", label: "Cyan", bgClass: "bg-cyan-500", borderClass: "border-cyan-400", hex: "#06b6d4" },
+const COLOR_OPTIONS: {
+  id: EventColor;
+  label: string;
+  bgClass: string;
+  borderClass: string;
+  hex: string;
+}[] = [
+  {
+    id: "blue",
+    label: "Blue",
+    bgClass: "bg-blue-500",
+    borderClass: "border-blue-400",
+    hex: "#3b82f6",
+  },
+  {
+    id: "emerald",
+    label: "Emerald",
+    bgClass: "bg-emerald-500",
+    borderClass: "border-emerald-400",
+    hex: "#10b981",
+  },
+  {
+    id: "purple",
+    label: "Purple",
+    bgClass: "bg-purple-500",
+    borderClass: "border-purple-400",
+    hex: "#a855f7",
+  },
+  {
+    id: "amber",
+    label: "Amber",
+    bgClass: "bg-amber-500",
+    borderClass: "border-amber-400",
+    hex: "#f59e0b",
+  },
+  {
+    id: "rose",
+    label: "Rose",
+    bgClass: "bg-rose-500",
+    borderClass: "border-rose-400",
+    hex: "#f43f5e",
+  },
+  {
+    id: "cyan",
+    label: "Cyan",
+    bgClass: "bg-cyan-500",
+    borderClass: "border-cyan-400",
+    hex: "#06b6d4",
+  },
 ];
 
 function EventForm({
@@ -54,18 +106,28 @@ function EventForm({
   const { clients, tasks, createEvent, updateEvent, deleteEvent } = useData();
 
   const [title, setTitle] = useState(eventToEdit?.title || "");
-  const [description, setDescription] = useState(eventToEdit?.description || "");
+  const [description, setDescription] = useState(
+    eventToEdit?.description || "",
+  );
   const [startDate, setStartDate] = useState(() =>
-    normalizeAndAutoFixDate(eventToEdit?.startDate || initialDate)
+    normalizeAndAutoFixDate(eventToEdit?.startDate || initialDate),
   );
   const [endDate, setEndDate] = useState(eventToEdit?.endDate || "");
-  const [startTime, setStartTime] = useState(eventToEdit ? eventToEdit.startTime || "" : "10:00");
-  const [endTime, setEndTime] = useState(eventToEdit ? eventToEdit.endTime || "" : "11:00");
+  const [startTime, setStartTime] = useState(
+    eventToEdit ? eventToEdit.startTime || "" : "10:00",
+  );
+  const [endTime, setEndTime] = useState(
+    eventToEdit ? eventToEdit.endTime || "" : "11:00",
+  );
   const [isAllDay, setIsAllDay] = useState(eventToEdit?.isAllDay || false);
-  const [category, setCategory] = useState<EventCategory>(eventToEdit?.category || "meeting");
+  const [category, setCategory] = useState<EventCategory>(
+    eventToEdit?.category || "meeting",
+  );
   const [color, setColor] = useState<EventColor>(eventToEdit?.color || "blue");
   const [clientId, setClientId] = useState(eventToEdit?.clientId || "");
-  const [taskId, setTaskId] = useState(eventToEdit?.taskId || initialTaskId || "");
+  const [taskId, setTaskId] = useState(
+    eventToEdit?.taskId || initialTaskId || "",
+  );
   const [location, setLocation] = useState(eventToEdit?.location || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,11 +145,17 @@ function EventForm({
     try {
       // Internal silent auto-fixing of dates, time ranges, and Task <-> Client links
       const fixedStart = normalizeAndAutoFixDate(startDate);
-      let fixedEnd = endDate ? normalizeAndAutoFixDate(endDate, fixedStart) : null;
+      let fixedEnd = endDate
+        ? normalizeAndAutoFixDate(endDate, fixedStart)
+        : null;
       if (fixedEnd && fixedEnd < fixedStart) {
         fixedEnd = fixedStart;
       }
-      const fixedTimes = normalizeAndAutoFixTimeRange(startTime, endTime, isAllDay);
+      const fixedTimes = normalizeAndAutoFixTimeRange(
+        startTime,
+        endTime,
+        isAllDay,
+      );
 
       const selectedTask = tasks.find((t) => t.id === taskId);
       const resolvedClientId = clientId || selectedTask?.clientId || "";
@@ -127,7 +195,8 @@ function EventForm({
 
   const handleDelete = async () => {
     if (!eventToEdit) return;
-    if (!confirm(`Are you sure you want to delete "${eventToEdit.title}"?`)) return;
+    if (!confirm(`Are you sure you want to delete "${eventToEdit.title}"?`))
+      return;
 
     setSaving(true);
     try {
@@ -142,52 +211,55 @@ function EventForm({
   };
 
   return (
-    <MotionSurface
-      kind="dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="event-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+    <Dialog
+      width={620}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
     >
-      <MotionSurface
-        kind="panel"
-        className="w-full max-w-lg bg-surface border border-line-neutral-200/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line-neutral-200/70 bg-surface-neutral-50/60">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
-              {eventToEdit ? (
-                <i className="fa-solid fa-pen-to-square text-base" aria-hidden="true" />
-              ) : (
-                <Calendar className="w-5 h-5" />
-              )}
-            </div>
-            <div>
-              <h2 id="event-modal-title" className="text-base font-semibold text-content-neutral-900">
-                {eventToEdit ? "Edit Calendar Event" : "Schedule New Event"}
-              </h2>
-              <p className="text-xs text-content-neutral-500">
-                Track meetings, consulting sessions, deadlines, and milestone reviews.
-              </p>
-            </div>
+      <div className="app-dialog-header">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
+            {eventToEdit ? (
+              <i
+                className="fa-solid fa-pen-to-square text-base"
+                aria-hidden="true"
+              />
+            ) : (
+              <Calendar className="w-5 h-5" />
+            )}
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog">
-            <X className="w-4 h-4 text-content-neutral-500" />
-          </Button>
+          <div>
+            <h2
+              id="event-modal-title"
+              className="text-base font-semibold text-content-neutral-900"
+            >
+              {eventToEdit ? "Edit Calendar Event" : "Schedule New Event"}
+            </h2>
+            <p className="text-xs text-content-neutral-500">
+              Track meetings, consulting sessions, deadlines, and milestone
+              reviews.
+            </p>
+          </div>
         </div>
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+      </div>
+      <form onSubmit={handleSubmit} className="app-dialog-form">
+        <div className="app-dialog-body space-y-4">
           {error && (
-            <div role="alert" className="p-3 text-xs rounded-xl bg-surface-red-50 text-content-red-700 border border-line-red-200">
+            <div
+              role="alert"
+              className="p-3 text-xs rounded-xl bg-surface-red-50 text-content-red-700 border border-line-red-200"
+            >
               {error}
             </div>
           )}
 
           {/* Event Title */}
           <div>
-            <label htmlFor="event-title" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
+            <label
+              htmlFor="event-title"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+            >
               Event Title *
             </label>
             <input
@@ -204,7 +276,10 @@ function EventForm({
           {/* Category & Color */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label htmlFor="event-category" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
+              <label
+                htmlFor="event-category"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+              >
                 Category
               </label>
               <select
@@ -222,15 +297,16 @@ function EventForm({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
+              <span className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
                 Badge Color
-              </label>
+              </span>
               <div className="flex items-center gap-2.5 pt-1">
                 {COLOR_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     title={opt.label}
+                    aria-pressed={color === opt.id}
                     aria-label={`Badge color: ${opt.label}`}
                     onClick={() => setColor(opt.id)}
                     style={{ backgroundColor: opt.hex }}
@@ -249,7 +325,8 @@ function EventForm({
           <div className="p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface-neutral-50/40 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-content-neutral-800 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-accent" /> Date &amp; Schedule
+                <Clock className="w-3.5 h-3.5 text-accent" /> Date &amp;
+                Schedule
               </span>
               <label className="flex items-center gap-2 text-xs text-content-neutral-700 cursor-pointer select-none">
                 <input
@@ -264,7 +341,10 @@ function EventForm({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="event-start-date" className="block text-xs text-content-neutral-500 mb-1">
+                <label
+                  htmlFor="event-start-date"
+                  className="block text-xs text-content-neutral-500 mb-1"
+                >
                   Start Date *
                 </label>
                 <input
@@ -278,7 +358,10 @@ function EventForm({
               </div>
 
               <div>
-                <label htmlFor="event-end-date" className="block text-xs text-content-neutral-500 mb-1">
+                <label
+                  htmlFor="event-end-date"
+                  className="block text-xs text-content-neutral-500 mb-1"
+                >
                   End Date (Optional)
                 </label>
                 <input
@@ -294,7 +377,10 @@ function EventForm({
             {!isAllDay && (
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <label htmlFor="event-start-time" className="block text-xs text-content-neutral-500 mb-1">
+                  <label
+                    htmlFor="event-start-time"
+                    className="block text-xs text-content-neutral-500 mb-1"
+                  >
                     Start Time
                   </label>
                   <TimePickerInput
@@ -306,7 +392,10 @@ function EventForm({
                   />
                 </div>
                 <div>
-                  <label htmlFor="event-end-time" className="block text-xs text-content-neutral-500 mb-1">
+                  <label
+                    htmlFor="event-end-time"
+                    className="block text-xs text-content-neutral-500 mb-1"
+                  >
                     End Time
                   </label>
                   <TimePickerInput
@@ -324,8 +413,12 @@ function EventForm({
           {/* Links: Connect with Client & Kanban Task */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label htmlFor="event-task" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5">
-                <CheckSquare className="w-3.5 h-3.5 text-accent" /> Link Kanban Task
+              <label
+                htmlFor="event-task"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+              >
+                <CheckSquare className="w-3.5 h-3.5 text-accent" /> Link Kanban
+                Task
               </label>
               <select
                 id="event-task"
@@ -352,7 +445,10 @@ function EventForm({
             </div>
 
             <div>
-              <label htmlFor="event-client" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5">
+              <label
+                htmlFor="event-client"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+              >
                 <Link2 className="w-3.5 h-3.5 text-accent" /> Link Client
               </label>
               <select
@@ -373,8 +469,12 @@ function EventForm({
 
           {/* Location / Meeting URL */}
           <div>
-            <label htmlFor="event-location" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-accent" /> Location or Video Link
+            <label
+              htmlFor="event-location"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+            >
+              <MapPin className="w-3.5 h-3.5 text-accent" /> Location or Video
+              Link
             </label>
             <div className="relative">
               <input
@@ -391,7 +491,10 @@ function EventForm({
 
           {/* Description & Notes */}
           <div>
-            <label htmlFor="event-desc" className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
+            <label
+              htmlFor="event-desc"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+            >
               Description &amp; Agenda Notes
             </label>
             <textarea
@@ -403,50 +506,56 @@ function EventForm({
               className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent resize-none"
             />
           </div>
+        </div>
+        <div className="app-dialog-footer">
+          {eventToEdit ? (
+            <Button
+              type="button"
+              variant="danger"
+              size="small"
+              onClick={handleDelete}
+              disabled={saving}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </Button>
+          ) : (
+            <div />
+          )}
 
-          {/* Footer Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-line-neutral-200/70">
-            {eventToEdit ? (
-              <Button
-                type="button"
-                variant="danger"
-                size="small"
-                onClick={handleDelete}
-                disabled={saving}
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Delete
-              </Button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" disabled={saving}>
-                {saving ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Syncing...</span>
-                  </>
-                ) : eventToEdit ? (
-                  <span className="flex items-center gap-1.5">
-                    <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
-                    <span>Update Event</span>
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1.5">
-                    <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
-                    <span>Create Event</span>
-                  </span>
-                )}
-              </Button>
-            </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={saving}>
+              {saving ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Syncing...</span>
+                </>
+              ) : eventToEdit ? (
+                <span className="flex items-center gap-1.5">
+                  <i
+                    className="fa-solid fa-pen-to-square text-xs"
+                    aria-hidden="true"
+                  />
+                  <span>Update Event</span>
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5">
+                  <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
+                  <span>Create Event</span>
+                </span>
+              )}
+            </Button>
           </div>
-        </form>
-      </MotionSurface>
-    </MotionSurface>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -455,7 +564,10 @@ export default function EventModal(props: EventModalProps) {
     <MotionPresence>
       {props.isOpen && (
         <EventForm
-          key={props.eventToEdit?.id || `${props.initialDate}-${props.initialTaskId}`}
+          key={
+            props.eventToEdit?.id ||
+            `${props.initialDate}-${props.initialTaskId}`
+          }
           {...props}
         />
       )}

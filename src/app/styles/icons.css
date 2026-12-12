@@ -1,0 +1,305 @@
+/* FontAwesome Solid Trash Icon (<i class="fa-solid fa-trash"></i>) offline-safe vector mask + hover/click animation */
+@keyframes fa-trash-shake {
+  0% {
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-2px) scale(1.16) rotate(-14deg);
+  }
+  45% {
+    transform: translateY(-2px) scale(1.16) rotate(12deg);
+  }
+  70% {
+    transform: translateY(-1px) scale(1.12) rotate(-8deg);
+  }
+  85% {
+    transform: translateY(-1px) scale(1.08) rotate(5deg);
+  }
+  100% {
+    transform: translateY(0) scale(1.08) rotate(0deg);
+  }
+}
+
+i.fa-solid.fa-trash {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  vertical-align: -0.125em;
+  font-style: normal;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.69 3.75 L14.81 3.75 M6.25 3.75 L6.25 3.25 A1.36 1.36 0 0 1 7.75 1.75 L8.75 1.75 A1.36 1.36 0 0 1 10.25 3.25 L10.25 3.75'/%3E%3Cmask id='m0' maskUnits='userSpaceOnUse' x='0' y='0' width='16' height='16' stroke='none'%3E%3Crect width='16' height='16' fill='%23fff'/%3E%3Cpath d='M6.5 6.95 L6.75 11.54 M10 6.95 L9.75 11.54' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/mask%3E%3Cg mask='url(%23m0)'%3E%3Cpath d='M3.28 3.75 L4.06 11.24 C4.37 14.25 4.92 14.75 8.09 14.75 L8.40 14.75 C11.57 14.75 12.12 14.25 12.43 11.24 L13.21 3.75 Z' fill='%23000'/%3E%3C/g%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.69 3.75 L14.81 3.75 M6.25 3.75 L6.25 3.25 A1.36 1.36 0 0 1 7.75 1.75 L8.75 1.75 A1.36 1.36 0 0 1 10.25 3.25 L10.25 3.75'/%3E%3Cmask id='m0' maskUnits='userSpaceOnUse' x='0' y='0' width='16' height='16' stroke='none'%3E%3Crect width='16' height='16' fill='%23fff'/%3E%3Cpath d='M6.5 6.95 L6.75 11.54 M10 6.95 L9.75 11.54' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/mask%3E%3Cg mask='url(%23m0)'%3E%3Cpath d='M3.28 3.75 L4.06 11.24 C4.37 14.25 4.92 14.75 8.09 14.75 L8.40 14.75 C11.57 14.75 12.12 14.25 12.43 11.24 L13.21 3.75 Z' fill='%23000'/%3E%3C/g%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  flex-shrink: 0;
+  transform-origin: 50% 85%;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease;
+}
+
+button:hover:not(:disabled) i.fa-solid.fa-trash,
+button:focus-visible:not(:disabled) i.fa-solid.fa-trash,
+i.fa-solid.fa-trash:hover {
+  animation: fa-trash-shake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+button:active:not(:disabled) i.fa-solid.fa-trash {
+  animation: none;
+  transform: scale(0.86) rotate(-8deg);
+}
+
+/* FontAwesome Solid Plus & Circle Plus Icon (<i class="fa-solid fa-plus"></i> & <i class="fa-solid fa-circle-plus"></i>) vector mask + animations */
+@keyframes fa-plus-pop {
+  0% {
+    transform: scale(0.55) rotate(-60deg);
+    opacity: 0.2;
+  }
+  60% {
+    transform: scale(1.24) rotate(14deg);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(0.94) rotate(-5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes fa-plus-spin {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.22) rotate(90deg);
+  }
+  80% {
+    transform: scale(1.08) rotate(90deg);
+  }
+  100% {
+    transform: scale(1.04) rotate(90deg);
+  }
+}
+
+i.fa-solid.fa-plus {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  vertical-align: -0.125em;
+  font-style: normal;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.25 3.25 L8.25 13.24 M3.25 8.25 L13.24 8.25'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.25 3.25 L8.25 13.24 M3.25 8.25 L13.24 8.25'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  flex-shrink: 0;
+  transform-origin: center center;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease;
+}
+
+i.fa-solid.fa-circle-plus {
+  display: inline-block;
+  width: 0.95rem;
+  height: 0.95rem;
+  vertical-align: -0.125em;
+  font-style: normal;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cmask id='m0' maskUnits='userSpaceOnUse' x='0' y='0' width='16' height='16' stroke='none'%3E%3Crect width='16' height='16' fill='%23fff'/%3E%3Cpath d='M8.25 5.38 L8.25 11.11 M5.38 8.25 L11.11 8.25' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/mask%3E%3Cg mask='url(%23m0)'%3E%3Cpath d='M1.85 8.25 A6.4 6.4 0 1 0 14.65 8.25 A6.4 6.4 0 1 0 1.85 8.25 Z' fill='%23000'/%3E%3C/g%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cmask id='m0' maskUnits='userSpaceOnUse' x='0' y='0' width='16' height='16' stroke='none'%3E%3Crect width='16' height='16' fill='%23fff'/%3E%3Cpath d='M8.25 5.38 L8.25 11.11 M5.38 8.25 L11.11 8.25' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/mask%3E%3Cg mask='url(%23m0)'%3E%3Cpath d='M1.85 8.25 A6.4 6.4 0 1 0 14.65 8.25 A6.4 6.4 0 1 0 1.85 8.25 Z' fill='%23000'/%3E%3C/g%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  flex-shrink: 0;
+  transform-origin: center center;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease;
+}
+
+button:hover:not(:disabled) i.fa-solid.fa-plus,
+button:focus-visible:not(:disabled) i.fa-solid.fa-plus,
+i.fa-solid.fa-plus:hover {
+  animation: fa-plus-spin 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:hover:not(:disabled) i.fa-solid.fa-circle-plus,
+button:focus-visible:not(:disabled) i.fa-solid.fa-circle-plus,
+i.fa-solid.fa-circle-plus:hover {
+  animation: fa-plus-pop 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:active:not(:disabled) i.fa-solid.fa-plus,
+button:active:not(:disabled) i.fa-solid.fa-circle-plus {
+  animation: none;
+  transform: scale(0.85);
+}
+
+/* FontAwesome Solid Edit & Rotate Icons (<i class="fa-solid fa-pen-to-square"></i> & <i class="fa-solid fa-arrows-rotate"></i>) vector mask + animations */
+@keyframes fa-update-tilt {
+  0% {
+    transform: scale(0.65) rotate(-28deg);
+    opacity: 0.2;
+  }
+  55% {
+    transform: scale(1.22) rotate(14deg);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(0.95) rotate(-6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes fa-update-spin {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  45% {
+    transform: rotate(180deg) scale(1.18);
+  }
+  75% {
+    transform: rotate(360deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+i.fa-solid.fa-pen-to-square,
+i.fa-solid.fa-pen {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  vertical-align: -0.125em;
+  font-style: normal;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.30 1.75 L4.52 1.75 A2.73 2.73 0 0 0 1.75 4.52 L1.75 11.47 A2.73 2.73 0 0 0 4.52 14.25 L11.47 14.25 A2.73 2.73 0 0 0 14.25 11.47 L14.25 8.69'/%3E%3Cpath d='M6.38 8.57 L6.61 6.85 A0.73 0.73 0 0 1 6.82 6.42 L10.96 2.28 A1.73 1.73 0 0 1 13.45 2.28 L13.71 2.54 A1.73 1.73 0 0 1 13.71 5.03 L9.57 9.17 A0.73 0.73 0 0 1 9.15 9.38 L7.42 9.61 A0.91 0.91 0 0 1 6.38 8.57 Z' fill='%23000'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.30 1.75 L4.52 1.75 A2.73 2.73 0 0 0 1.75 4.52 L1.75 11.47 A2.73 2.73 0 0 0 4.52 14.25 L11.47 14.25 A2.73 2.73 0 0 0 14.25 11.47 L14.25 8.69'/%3E%3Cpath d='M6.38 8.57 L6.61 6.85 A0.73 0.73 0 0 1 6.82 6.42 L10.96 2.28 A1.73 1.73 0 0 1 13.45 2.28 L13.71 2.54 A1.73 1.73 0 0 1 13.71 5.03 L9.57 9.17 A0.73 0.73 0 0 1 9.15 9.38 L7.42 9.61 A0.91 0.91 0 0 1 6.38 8.57 Z' fill='%23000'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  flex-shrink: 0;
+  transform-origin: center center;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease;
+}
+
+i.fa-solid.fa-arrows-rotate,
+i.fa-solid.fa-rotate {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  vertical-align: -0.125em;
+  font-style: normal;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.75 8 A6.38 6.38 0 0 1 8 1.60 A6.93 6.93 0 0 1 12.68 3.65 L13.77 4.76 M14.25 1.60 L14.25 3.60 C14.25 4.51 13.53 5.25 12.64 5.25 L10.67 5.25 M14.25 8 A6.38 6.38 0 0 1 8 14.39 A6.93 6.93 0 0 1 3.31 12.34 L2.22 11.23 M5.32 10.75 L3.35 10.75 C2.47 10.75 1.75 11.48 1.75 12.39 L1.75 14.39'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.75 8 A6.38 6.38 0 0 1 8 1.60 A6.93 6.93 0 0 1 12.68 3.65 L13.77 4.76 M14.25 1.60 L14.25 3.60 C14.25 4.51 13.53 5.25 12.64 5.25 L10.67 5.25 M14.25 8 A6.38 6.38 0 0 1 8 14.39 A6.93 6.93 0 0 1 3.31 12.34 L2.22 11.23 M5.32 10.75 L3.35 10.75 C2.47 10.75 1.75 11.48 1.75 12.39 L1.75 14.39'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  flex-shrink: 0;
+  transform-origin: center center;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease;
+}
+
+button:hover:not(:disabled) i.fa-solid.fa-pen-to-square,
+button:hover:not(:disabled) i.fa-solid.fa-pen,
+button:focus-visible:not(:disabled) i.fa-solid.fa-pen-to-square,
+i.fa-solid.fa-pen-to-square:hover {
+  animation: fa-update-tilt 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:hover:not(:disabled) i.fa-solid.fa-arrows-rotate,
+button:hover:not(:disabled) i.fa-solid.fa-rotate,
+button:focus-visible:not(:disabled) i.fa-solid.fa-arrows-rotate,
+i.fa-solid.fa-arrows-rotate:hover {
+  animation: fa-update-spin 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:active:not(:disabled) i.fa-solid.fa-pen-to-square,
+button:active:not(:disabled) i.fa-solid.fa-pen,
+button:active:not(:disabled) i.fa-solid.fa-arrows-rotate,
+button:active:not(:disabled) i.fa-solid.fa-rotate {
+  animation: none;
+  transform: scale(0.85);
+}
+
+/* Bottom-Right Toast Popup Message Animation + Animated <i class="fa-solid fa-trash"></i> Badge */
+@keyframes bf-toast-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bf-toast-progress {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.bf-toast-popup {
+  overflow: hidden;
+}
+
+.bf-toast-trash-badge i.fa-solid.fa-trash {
+  width: 0.9rem;
+  height: 0.9rem;
+  animation: fa-trash-shake 0.65s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.08s
+    both;
+}
+
+.bf-toast-add-badge i.fa-solid.fa-plus,
+.bf-toast-add-badge i.fa-solid.fa-circle-plus {
+  width: 0.95rem;
+  height: 0.95rem;
+  animation: fa-plus-pop 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.bf-toast-update-badge i.fa-solid.fa-pen-to-square,
+.bf-toast-update-badge i.fa-solid.fa-pen,
+.bf-toast-update-badge i.fa-solid.fa-arrows-rotate,
+.bf-toast-update-badge i.fa-solid.fa-rotate {
+  width: 0.92rem;
+  height: 0.92rem;
+  animation: fa-update-tilt 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.bf-toast-progress-bar {
+  transform-origin: left center;
+  animation: bf-toast-progress 3.5s linear forwards;
+}

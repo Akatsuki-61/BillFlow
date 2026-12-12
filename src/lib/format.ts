@@ -94,6 +94,17 @@ export const getSystemCurrency = (
 export const parseAmountToCents = (val: string | number): number => {
   if (typeof val === "number") return Math.round(val * 100);
   const clean = val.replace(/[^0-9.-]+/g, "");
+  // Round ordinary decimal input in base ten. Binary floating point makes
+  // 1.005 * 100 slightly less than 100.5, which otherwise loses a cent.
+  const decimal = /^(\d*)\.(\d+)$/.exec(clean);
+  if (decimal) {
+    const fraction = decimal[2].padEnd(3, "0");
+    return (
+      Number(decimal[1]) * 100 +
+      Number(fraction.slice(0, 2)) +
+      (fraction[2] >= "5" ? 1 : 0)
+    );
+  }
   const num = parseFloat(clean);
   if (isNaN(num) || num < 0) return 0;
   return Math.round(num * 100);

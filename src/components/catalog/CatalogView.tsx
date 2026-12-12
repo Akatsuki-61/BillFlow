@@ -1,6 +1,6 @@
 "use client";
 import { localDateKey } from "@/lib/visual-metrics";
-import { workspaceDraft } from "@/lib/workspace-drafts";
+import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
   ReportingGuard,
@@ -35,7 +35,7 @@ import {
   useCatalog,
   useClients,
   useInvoices,
-  useData,
+  useActiveCurrency, useDesktop, useSettings,
 } from "@/lib/data/DataProvider";
 import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
 import type { CatalogItem, CatalogIconType, Currency } from "@/types/billing";
@@ -86,7 +86,9 @@ export default function CatalogView() {
   } = useCatalog();
   const { clients } = useClients();
   const { createInvoice } = useInvoices();
-  const { activeCurrency, settings, isElectron, refresh } = useData();
+  const { activeCurrency } = useActiveCurrency();
+  const { settings } = useSettings();
+  const { isElectron, refresh } = useDesktop();
   const reporting = useReportingData();
 
   const [saving, setSaving] = useState(false);
@@ -125,7 +127,7 @@ export default function CatalogView() {
   );
   const [newUnit, setNewUnit] = useState("/ Hourly");
   const [newDescription, setNewDescription] = useState("");
-  const [hasCatalogDraft, setHasCatalogDraft] = useState(false);
+  const draftStore = useWorkspaceDraft("catalog");
 
   const isCatalogFormDirty = () => {
     return Boolean(newTitle.trim() || newPrice.trim() || newDescription.trim());
@@ -142,50 +144,31 @@ export default function CatalogView() {
       newUnit,
       newDescription,
     };
-    try {
-      await workspaceDraft("billflow_draft_catalog", JSON.stringify(draft));
-      setHasCatalogDraft(true);
-    } catch {}
-  };
-
-  const clearCatalogDraft = async () => {
-    try {
-      await workspaceDraft("billflow_draft_catalog", null);
-    } catch {}
-    setHasCatalogDraft(false);
+    return draftStore.save(draft);
   };
 
   const handleRestoreCatalogDraft = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_catalog");
-      if (!saved) return;
-      const draft = JSON.parse(saved);
-      if (draft.newTitle !== undefined) setNewTitle(draft.newTitle);
-      if (draft.newCategory !== undefined) setNewCategory(draft.newCategory);
-      if (draft.newSku !== undefined) setNewSku(draft.newSku);
-      if (draft.newPrice !== undefined) setNewPrice(draft.newPrice);
-      if (draft.newCurrency !== undefined) setNewCurrency(draft.newCurrency);
-      if (draft.newUnit !== undefined) setNewUnit(draft.newUnit);
-      if (draft.newDescription !== undefined)
-        setNewDescription(draft.newDescription);
-      showToast("Draft restored");
-    } catch {}
+    const draft = await draftStore.read();
+    if (!draft) return;
+    setNewTitle(draft.newTitle);
+    setNewCategory(draft.newCategory);
+    setNewSku(draft.newSku);
+    setNewPrice(draft.newPrice);
+    setNewCurrency(draft.newCurrency);
+    setNewUnit(draft.newUnit);
+    setNewDescription(draft.newDescription);
+    showToast("Draft restored");
   };
 
-  const closeNewItemModal = (saveDraft = true) => {
+  const closeNewItemModal = async (saveDraft = true) => {
     if (saveDraft) {
-      saveCatalogDraft();
+      if (await saveCatalogDraft() === false) return;
     }
     setShowNewItemModal(false);
   };
 
   const openNewItemModal = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_catalog");
-      setHasCatalogDraft(Boolean(saved));
-    } catch {
-      setHasCatalogDraft(false);
-    }
+    await draftStore.read();
     setShowNewItemModal(true);
   };
 
@@ -260,7 +243,7 @@ export default function CatalogView() {
       setSaving(false);
     }
 
-    clearCatalogDraft();
+    await draftStore.clear();
     closeNewItemModal(false);
 
     // Reset Form
@@ -793,11 +776,11 @@ export default function CatalogView() {
             <form onSubmit={handleSaveEdit} className="app-dialog-form">
               <div className="app-dialog-body">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-item-title" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                     Item Title{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
-                  <input
+                  <input id="catalog-view-item-title"
                     type="text"
                     required
                     value={editTitle}
@@ -808,10 +791,10 @@ export default function CatalogView() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-category" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Category
                     </label>
-                    <select
+                    <select id="catalog-view-category"
                       value={editCategory}
                       onChange={(e) =>
                         setEditCategory(
@@ -832,14 +815,14 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-sku-code" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       SKU Code{" "}
                       <span className="text-content-rose-500 font-bold">*</span>{" "}
                       <span className="normal-case font-normal text-content-neutral-400">
                         (Stock Keeping Unit)
                       </span>
                     </label>
-                    <input
+                    <input id="catalog-view-sku-code"
                       type="text"
                       required
                       value={editSku}
@@ -851,11 +834,11 @@ export default function CatalogView() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-price" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Price{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
-                    <input
+                    <input id="catalog-view-price"
                       type="number"
                       step="0.01"
                       required
@@ -866,10 +849,10 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-currency" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Currency
                     </label>
-                    <select
+                    <select id="catalog-view-currency"
                       value={editCurrency}
                       onChange={(e) => setEditCurrency(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
@@ -883,10 +866,10 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-pricing-unit" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Pricing Unit
                     </label>
-                    <select
+                    <select id="catalog-view-pricing-unit"
                       value={editUnit}
                       onChange={(e) => setEditUnit(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
@@ -901,13 +884,13 @@ export default function CatalogView() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-item-description" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                     Item Description{" "}
                     <span className="text-[10px] font-normal text-content-neutral-400 lowercase">
                       (optional)
                     </span>
                   </label>
-                  <textarea
+                  <textarea id="catalog-view-item-description"
                     rows={3}
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
@@ -1004,7 +987,7 @@ export default function CatalogView() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {hasCatalogDraft && (
+                {draftStore.available && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -1022,11 +1005,11 @@ export default function CatalogView() {
             <form onSubmit={handleCreateItem} className="app-dialog-form">
               <div className="app-dialog-body">
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-item-title-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                     Item Title{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
-                  <input
+                  <input id="catalog-view-item-title-2"
                     type="text"
                     required
                     value={newTitle}
@@ -1038,10 +1021,10 @@ export default function CatalogView() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-category-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Category
                     </label>
-                    <select
+                    <select id="catalog-view-category-2"
                       value={newCategory}
                       onChange={(e) =>
                         setNewCategory(
@@ -1062,14 +1045,14 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-sku-code-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       SKU Code{" "}
                       <span className="text-content-rose-500 font-bold">*</span>{" "}
                       <span className="normal-case font-normal text-content-neutral-400">
                         (Stock Keeping Unit)
                       </span>
                     </label>
-                    <input
+                    <input id="catalog-view-sku-code-2"
                       type="text"
                       required
                       value={newSku}
@@ -1082,11 +1065,11 @@ export default function CatalogView() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-price-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Price{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
-                    <input
+                    <input id="catalog-view-price-2"
                       type="number"
                       step="0.01"
                       required
@@ -1098,10 +1081,10 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-currency-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Currency
                     </label>
-                    <select
+                    <select id="catalog-view-currency-2"
                       value={newCurrency}
                       onChange={(e) =>
                         setNewCurrency(e.target.value as Currency)
@@ -1117,10 +1100,10 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-pricing-unit-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Pricing Unit
                     </label>
-                    <select
+                    <select id="catalog-view-pricing-unit-2"
                       value={newUnit}
                       onChange={(e) => setNewUnit(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
@@ -1135,13 +1118,13 @@ export default function CatalogView() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-item-description-2" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                     Item Description{" "}
                     <span className="text-[10px] font-normal text-content-neutral-400 lowercase">
                       (optional)
                     </span>
                   </label>
-                  <textarea
+                  <textarea id="catalog-view-item-description-2"
                     rows={3}
                     value={newDescription}
                     onChange={(e) => setNewDescription(e.target.value)}
@@ -1216,7 +1199,7 @@ export default function CatalogView() {
                 {/* Client Selection */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <label htmlFor="catalog-invoice-client" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
                       Billed Client{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
@@ -1233,7 +1216,7 @@ export default function CatalogView() {
                       invoices.
                     </div>
                   ) : (
-                    <select
+                    <select id="catalog-invoice-client"
                       required
                       value={invoiceClientId}
                       onChange={(e) => setInvoiceClientId(e.target.value)}
@@ -1252,10 +1235,10 @@ export default function CatalogView() {
                 {/* Price and Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-invoice-amount" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Invoice Amount
                     </label>
-                    <input
+                    <input id="catalog-view-invoice-amount"
                       type="number"
                       step="0.01"
                       required
@@ -1267,10 +1250,10 @@ export default function CatalogView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-currency-3" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                       Currency
                     </label>
-                    <select
+                    <select id="catalog-view-currency-3"
                       value={invoiceCurrency}
                       onChange={(e) => setInvoiceCurrency(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
@@ -1286,10 +1269,10 @@ export default function CatalogView() {
 
                 {/* Due Date */}
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-due-date" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
                     Due Date
                   </label>
-                  <input
+                  <input id="catalog-view-due-date"
                     type="date"
                     value={invoiceDueDate}
                     onChange={(e) => setInvoiceDueDate(e.target.value)}

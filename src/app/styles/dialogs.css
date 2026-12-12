@@ -1,0 +1,250 @@
+/* One dialog language across creation, editing, review and confirmation. */
+.app-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--theme-canvas) 55%, #14141b 20%);
+  backdrop-filter: blur(9px);
+  -webkit-app-region: no-drag !important;
+}
+.app-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: min(900px, calc(100dvh - 48px));
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-card-rim);
+  border-radius: 26px;
+  background: var(--ui-surface);
+  color: var(--foreground);
+  box-shadow:
+    0 32px 110px -28px #11111c55,
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  font-size: 13px;
+  line-height: 1.65;
+  -webkit-app-region: no-drag !important;
+}
+:root[data-theme="dark"] .app-dialog {
+  box-shadow:
+    0 32px 110px -20px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.app-dialog .app-dialog-close {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 999;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ui-inset);
+  color: var(--ui-secondary);
+  border: 1px solid var(--ui-border);
+  cursor: pointer;
+  pointer-events: auto !important;
+  -webkit-app-region: no-drag !important;
+}
+.app-dialog .app-dialog-close:hover {
+  background: var(--ui-hover);
+  color: var(--foreground);
+}
+.app-dialog .app-dialog-close svg {
+  pointer-events: none;
+}
+.app-dialog .app-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 18px;
+  margin: 0;
+  padding: 28px 78px 22px 28px;
+  border: 0;
+  background: transparent;
+}
+.app-dialog .app-dialog-header :is(h2, h3),
+.app-dialog .app-dialog-confirmation > :is(h2, h3) {
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+.app-dialog .app-dialog-header p {
+  margin-top: 8px;
+  color: var(--ui-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+.app-dialog-header > .flex {
+  min-width: 0;
+}
+.app-dialog-header :is(.w-8, .w-10).flex {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--theme-accent-faint);
+  border: 0;
+  color: var(--theme-accent);
+  flex-shrink: 0;
+}
+.app-dialog .app-dialog-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.app-dialog .app-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 28px 28px;
+  scrollbar-gutter: stable;
+}
+.app-dialog .app-dialog-section {
+  padding: 0;
+  margin-inline: 0;
+  max-height: none;
+  overflow: visible;
+}
+.app-dialog .app-dialog-banner {
+  padding: 0 28px 18px;
+}
+.app-dialog .app-dialog-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 18px 28px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-subtle);
+}
+.app-dialog-body
+  > :where(div, fieldset, section)
+  + :where(div, fieldset, section) {
+  margin-top: 20px;
+}
+.app-dialog .app-dialog-body :is(label, .outsourcing-form-label) {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--ui-secondary);
+}
+.app-dialog
+  :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not(
+    [type="file"]
+  ):not([type="hidden"]) {
+  min-height: 42px;
+  border-radius: 12px;
+  border-color: var(--ui-border);
+  background-color: var(--ui-subtle);
+  color: var(--foreground);
+  caret-color: var(--theme-accent);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 0 0 0px transparent;
+  transition:
+    border-color 180ms var(--motion-ease),
+    box-shadow 220ms var(--motion-ease),
+    background-color 180ms var(--motion-ease);
+}
+.app-dialog :is(input, textarea)::placeholder {
+  color: var(--theme-text-placeholder);
+  transition:
+    opacity 180ms var(--motion-ease),
+    transform 200ms var(--motion-ease);
+}
+.app-dialog :is(input, textarea):focus::placeholder {
+  opacity: 0.58;
+  transform: translateX(2px);
+}
+.app-dialog :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--theme-accent);
+  background-color: var(--ui-surface);
+  box-shadow: 0 0 0 3.5px var(--theme-accent-faint);
+}
+.app-dialog input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--theme-accent);
+}
+.app-dialog textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+.app-dialog .app-dialog-confirmation {
+  padding-top: 32px;
+  text-align: left;
+}
+.app-dialog-confirmation > :is(h2, h3) {
+  padding-right: 40px;
+  margin-top: 18px;
+}
+.app-dialog-confirmation > p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ui-muted);
+  margin-top: 12px;
+}
+.app-dialog-confirmation > div:first-child {
+  margin-left: 0;
+}
+.app-dialog .app-dialog-body h4 {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+@media (max-width: 680px) {
+  .app-dialog-backdrop {
+    padding: 12px;
+  }
+  .app-dialog {
+    max-height: calc(100dvh - 24px);
+    border-radius: 24px;
+  }
+  .app-dialog .app-dialog-header {
+    padding: 24px 68px 20px 22px;
+  }
+  .app-dialog .app-dialog-body {
+    padding-inline: 22px;
+  }
+  .app-dialog .app-dialog-footer {
+    padding-inline: 22px;
+  }
+  .app-dialog .app-dialog-close {
+    top: 20px;
+    right: 20px;
+  }
+}
+.app-dialog .app-dialog-header--stack {
+  display: block;
+}
+.app-dialog
+  :is(input, select, textarea):is(
+    .input-error,
+    [aria-invalid="true"],
+    [class*="border-line-rose"]
+  ) {
+  border-color: var(--theme-danger);
+}
+
+.app-dialog :is(.app-dialog-body, .app-dialog-banner) .uppercase {
+  text-transform: none;
+  letter-spacing: 0;
+}

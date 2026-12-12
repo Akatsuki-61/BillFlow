@@ -132,7 +132,7 @@ test("verifies OBS-001, OBS-002, TC-11 proposal PDF privacy & conversion, and TC
   await page.getByRole("button", { name: "Add Client" }).first().click();
   await page.locator("#add-client-name").fill("Palm Grove Café");
   await page.locator("#add-client-currency").selectOption("LKR");
-  await page.getByPlaceholder("e.g. Sarah Jenkins").fill("Maya Silva");
+  await page.getByPlaceholder("e.g. Dilshan Perera").fill("Maya Silva");
   await page.locator("#add-client-email").fill("billing@palmgrove.example.com");
   await page
     .getByPlaceholder("https://drive.google.com/drive/folders/...")
@@ -141,7 +141,7 @@ test("verifies OBS-001, OBS-002, TC-11 proposal PDF privacy & conversion, and TC
 
   await expect(page.getByText("Palm Grove Café", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Options" }).click();
-  await page.getByRole("button", { name: "Edit Profile" }).click();
+  await page.getByRole("menuitem", { name: "Edit Profile" }).click();
   const editCurrencySelect = page.locator("#edit-client-currency");
   await expect(editCurrencySelect).toBeVisible();
   await expect(editCurrencySelect).toHaveValue("LKR");
@@ -154,7 +154,7 @@ test("verifies OBS-001, OBS-002, TC-11 proposal PDF privacy & conversion, and TC
   await expect(page.getByText("USD", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "Options" }).click();
-  await page.getByRole("button", { name: "Edit Profile" }).click();
+  await page.getByRole("menuitem", { name: "Edit Profile" }).click();
   await expect(page.locator("#edit-client-currency")).toHaveValue("USD");
   await page.locator("#edit-client-currency").selectOption("LKR");
   await page.getByRole("button", { name: "Update Client Profile" }).click();

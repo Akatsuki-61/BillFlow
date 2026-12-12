@@ -1,4 +1,5 @@
 "use client";
+import { hasActiveModal } from "@/lib/overlay-focus";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
 import { localDateKey } from "@/lib/visual-metrics";
@@ -63,7 +64,7 @@ import {
 import { AiSettingsPanel } from "@/components/settings/AiSettingsPanel";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useToast } from "@/context/ToastContext";
-import { useSettings, useData } from "@/lib/data/DataProvider";
+import { useSettings, useDesktop } from "@/lib/data/DataProvider";
 import {
   APPLICATION_RESET_CONFIRMATION,
   type AppSettings,
@@ -196,7 +197,7 @@ function SettingsContent() {
   ].includes(requestedTab || "")
     ? (requestedTab as SettingsTab)
     : "profile";
-  const { workflow, isElectron, error: dataError } = useData();
+  const { workflow, isElectron } = useDesktop();
   const {
     status: updateStatus,
     openUpdateDialog,
@@ -220,6 +221,7 @@ function SettingsContent() {
   const { activeProfile, updateProfile, refreshProfiles } = useProfiles();
   const {
     settings,
+    error: dataError,
     isLoading,
     updateSettings,
     getDbPath,
@@ -391,6 +393,7 @@ function SettingsContent() {
   // Keyboard shortcut Cmd+S / Ctrl+S
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || hasActiveModal()) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
         saveFromShortcut();
@@ -717,8 +720,8 @@ function SettingsContent() {
     return {
       id: "sample-preview",
       clientId: "sample-client",
-      clientName: "Northstar Digital Labs",
-      clientEmail: "billing@northstar.example",
+      clientName: "Ceylon Heritage Teas (Pvt) Ltd",
+      clientEmail: "accounts@ceylonheritage.lk",
       code: previewInvoiceCode,
       currency,
       amountCents,
@@ -1113,7 +1116,7 @@ function SettingsContent() {
                               businessName: e.target.value,
                             })
                           }
-                          placeholder="e.g. Alex Rivera or Apex Studio"
+                          placeholder="e.g. Kasun Perera or Galle Digital Studio"
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors"
                         />
                       </div>
@@ -1157,7 +1160,7 @@ function SettingsContent() {
                               email: e.target.value,
                             })
                           }
-                          placeholder="alex@example.com"
+                          placeholder="kasun@galledigital.lk"
                           className={`ui-field w-full px-3.5 py-2 text-sm bg-surface-neutral-50/50 border rounded-xl focus:bg-surface outline-none transition-colors ${
                             formErrors.email
                               ? "border-line-rose-400 focus:ring-line-rose-400"
@@ -1196,7 +1199,7 @@ function SettingsContent() {
                               website: e.target.value,
                             })
                           }
-                          placeholder="https://yourportfolio.com"
+                          placeholder="https://galledigital.lk"
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors"
                         />
                       </div>
@@ -1233,7 +1236,7 @@ function SettingsContent() {
                               address: e.target.value,
                             })
                           }
-                          placeholder="123 Innovation Way&#10;San Francisco, CA 94105"
+                          placeholder="No. 18, Havelock Road&#10;Colombo 05, Sri Lanka"
                           className="ui-field ui-textarea w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors resize-none leading-relaxed"
                         />
                       </div>
@@ -1290,7 +1293,7 @@ function SettingsContent() {
                           })
                         }
                         placeholder={
-                          "Bank: Chase / Wise\nAccount Name: Alex Carter\nAccount No: 1234 5678 9012\nPayPal or Wise Tag: alex@example.com"
+                          "Bank: Commercial Bank of Ceylon\nAccount Name: Kasun Perera\nAccount No: 8004 1295 6701 (Colombo 05)\nWise / PayPal: kasun@galledigital.lk"
                         }
                         className="ui-field ui-textarea w-full px-3.5 border border-line-neutral-200 focus:border-accent focus:ring-1 focus:ring-accent outline-none transition-colors resize-none font-mono leading-relaxed"
                       />

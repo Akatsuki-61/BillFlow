@@ -1,15 +1,11 @@
 "use client";
-import { usePathname } from "next/navigation";
-import { activeProfileScope } from "@/lib/profile-scope";
-import type { WorkspaceDataset, WorkspaceSnapshot } from "@/types/workspace";
-import { hydrateTaskTimeSlots } from "@/lib/local-calendar";
+import { requireDesktop, useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
+import type { WorkspaceDataset } from "@/types/workspace";
 
 import React, {
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
-  useState,
   useRef,
   useCallback,
   useMemo,
@@ -208,7 +204,9 @@ interface DataContextType {
     importedInvoices: number;
   }>;
   resetData: () => Promise<void>;
-  createRecurringRule: (input: NewRecurringRuleInput) => Promise<RecurringRuleItem>;
+  createRecurringRule: (
+    input: NewRecurringRuleInput,
+  ) => Promise<RecurringRuleItem>;
   updateRecurringRule: (
     id: string,
     patch: RecurringRulePatchInput,
@@ -218,7 +216,10 @@ interface DataContextType {
     isActive: boolean,
   ) => Promise<RecurringRuleItem>;
   deleteRecurringRule: (id: string) => Promise<void>;
-  runRecurringRuleNow: (id: string, expectedDate?: string) => Promise<{
+  runRecurringRuleNow: (
+    id: string,
+    expectedDate?: string,
+  ) => Promise<{
     rule: RecurringRuleItem;
     invoice: InvoiceWithClient;
     pdfPath?: string | null;
@@ -381,6 +382,11 @@ interface QuotesContextValue {
 }
 
 const DataContext = createContext<DataContextType | null>(null);
+type DesktopContextValue = Pick<
+  DataContextType,
+  "isElectron" | "workflow" | "refresh"
+>;
+const DesktopContext = createContext<DesktopContextValue | null>(null);
 const RefreshContext = createContext<RefreshFn | null>(null);
 const CurrencyContext = createContext<{ activeCurrency: Currency } | null>(
   null,
@@ -395,17 +401,6 @@ const ExpensesContext = createContext<ExpensesContextValue | null>(null);
 const TasksContext = createContext<TasksContextValue | null>(null);
 const RecurringContext = createContext<RecurringContextValue | null>(null);
 const QuotesContext = createContext<QuotesContextValue | null>(null);
-
-function checkIsElectron(): boolean {
-  return typeof window !== "undefined" && Boolean(window.billflow?.isElectron);
-}
-
-function requireDesktop() {
-  if (!checkIsElectron() || !window.billflow) {
-    throw new Error("Open the BillFlow desktop app to save workflow records.");
-  }
-  return window.billflow;
-}
 
 export function isTaskEligibleForInvoicing(task: TaskItem): boolean {
   return (
@@ -463,275 +458,27 @@ export function filterUnbilledCompletedTasks(
 }
 
 // The core index feeds global search, notifications, and totals on every route.
-const sharedWorkspaceDatasets: WorkspaceDataset[] = [
-  "clients", "invoices", "settings", "vendors", "catalogItems", "tasks",
-  "trackingOffers", "expenses", "workOrders",
-];
-
-function routeWorkspaceDatasets(pathname: string): WorkspaceDataset[] {
-  const route = pathname.split("/").filter(Boolean)[0]?.replace(/\.html$/, "");
-  if (route === "invoices") return ["recurringRules", "quotes"];
-  if (route === "tasks" || route === "calendar") return ["events"];
-  if (route === "settings") return ["backupStatus"];
-  if (!route || route === "index" || route === "analytics") return ["dashboard"];
-  return [];
-}
-
-function currentWorkspaceDatasets() {
-  return [...sharedWorkspaceDatasets, ...routeWorkspaceDatasets(window.location.pathname)];
-}
-
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const snapshotRequest = useRef(0);
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [trackingOffers, setTrackingOffers] = useState<TrackingOffer[]>([]);
-  const [clients, setClients] = useState<ClientWithStats[]>([]);
-  const [invoices, setInvoices] = useState<InvoiceWithClient[]>([]);
-  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
-  const [vendors, setVendors] = useState<VendorItem[]>([]);
-  const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
-  const [workOrders, setWorkOrders] = useState<WorkOrderItem[]>([]);
-  const [events, setEvents] = useState<CalendarEventItem[]>([]);
-  const [recurringRules, setRecurringRules] = useState<RecurringRuleItem[]>([]);
-  const [quotes, setQuotes] = useState<QuoteWithClient[]>([]);
-  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
-  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
-  const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isElectron, setIsElectron] = useState<boolean>(false);
-
-  const loadSnapshot = useCallback(
-    async (
-      datasets?: WorkspaceDataset[],
-    ): Promise<Partial<WorkspaceSnapshot> & { isElectron: boolean }> => {
-      if (checkIsElectron() && window.billflow) {
-        if (window.billflow.workspace) {
-          return {
-            ...(await window.billflow.workspace.snapshot(datasets, true)),
-            isElectron: true,
-          };
-        }
-        const [
-          clients,
-          invoices,
-          dashboard,
-          settings,
-          vendors,
-          catalogItems,
-          tasks,
-          trackingOffers,
-          expensesList,
-          workOrdersList,
-          eventsList,
-        ] = await Promise.all([
-          window.billflow.clients.list(),
-          window.billflow.invoices.list(),
-          window.billflow.dashboard.summary(),
-          window.billflow.settings.get(),
-          window.billflow.vendors.list(),
-          window.billflow.catalog.list(),
-          window.billflow.tasks.list(),
-          window.billflow.tracking.pending(),
-          window.billflow.expenses.list(),
-          window.billflow.workOrders
-            .list()
-            .catch(() => [] as WorkOrderItem[]),
-          window.billflow.events
-            .list()
-            .catch(() => [] as CalendarEventItem[]),
-        ]);
-        hydrateTaskTimeSlots(
-          Object.fromEntries(
-            tasks.map((task) => [
-              task.id,
-              {
-                startTime: task.startTime ?? null,
-                endTime: task.endTime ?? null,
-              },
-            ]),
-          ),
-        );
-        return {
-          clients,
-          invoices,
-          dashboard,
-          settings,
-          vendors,
-          catalogItems,
-          tasks,
-          trackingOffers,
-          expenses: expensesList || [],
-          workOrders: workOrdersList || [],
-          events: eventsList || [],
-          isElectron: true,
-        };
-      }
-        return {
-          clients: [],
-          invoices: [],
-          vendors: [],
-          expenses: [],
-          catalogItems: [],
-          tasks: [],
-          workOrders: [],
-          events: [],
-          recurringRules: [],
-          quotes: [],
-          trackingOffers: [],
-          isElectron: false,
-        };
-      },
-      [],
-    );
-
-  const refreshQueue = useRef<Promise<void>>(Promise.resolve());
-  const pendingRefresh = useRef<{
-    promise: Promise<void>;
-    resolve: () => void;
-    datasets: Set<WorkspaceDataset>;
-    scope: string;
-  } | null>(null);
-  const clearSnapshot = useCallback(() => {
-    snapshotRequest.current++;
-    setTasks([]);
-    setTrackingOffers([]);
-    setClients([]);
-    setInvoices([]);
-    setVendors([]);
-    setExpenses([]);
-    setWorkOrders([]);
-    setEvents([]);
-    setRecurringRules([]);
-    setQuotes([]);
-    setCatalogItems([]);
-    setSettings(null);
-    setBackupStatus(null);
-    setDashboard(null);
-  }, []);
-  const refresh = useCallback(
-    (datasets?: WorkspaceDataset[]) => {
-      datasets ??= currentWorkspaceDatasets();
-      const scope = activeProfileScope();
-      if (pendingRefresh.current && pendingRefresh.current.scope === scope) {
-        datasets.forEach((d) => pendingRefresh.current!.datasets.add(d));
-        return pendingRefresh.current.promise;
-      }
-      let resolve!: () => void;
-      const promise = new Promise<void>((r) => {
-        resolve = r;
-      });
-      const pending = {
-        promise,
-        resolve,
-        datasets: new Set(datasets),
-        scope,
-      };
-      pendingRefresh.current = pending;
-      setTimeout(() => {
-        if (pendingRefresh.current === pending) pendingRefresh.current = null;
-        refreshQueue.current = refreshQueue.current
-          .catch(() => {})
-          .then(() => {
-            if (scope !== activeProfileScope()) {
-              resolve();
-              return;
-            }
-            const request = ++snapshotRequest.current;
-            return loadSnapshot(
-              [...pending.datasets],
-            )
-              .then((snapshot) => {
-                if (
-                  request !== snapshotRequest.current ||
-                  scope !== activeProfileScope() ||
-                  (snapshot.profileId && snapshot.profileId !== scope)
-                )
-                  return;
-                setIsElectron(snapshot.isElectron);
-                if (snapshot.tasks) {
-                  setTasks(snapshot.tasks);
-                  hydrateTaskTimeSlots(
-                    Object.fromEntries(
-                      snapshot.tasks.map((task) => [
-                        task.id,
-                        {
-                          startTime: task.startTime ?? null,
-                          endTime: task.endTime ?? null,
-                        },
-                      ]),
-                    ),
-                  );
-                }
-                if (snapshot.trackingOffers)
-                  setTrackingOffers(snapshot.trackingOffers);
-                if (snapshot.clients) setClients(snapshot.clients);
-                if (snapshot.invoices) setInvoices(snapshot.invoices);
-                if (snapshot.vendors) setVendors(snapshot.vendors);
-                if (snapshot.expenses) setExpenses(snapshot.expenses);
-                if (snapshot.workOrders) setWorkOrders(snapshot.workOrders);
-                if (snapshot.events) setEvents(snapshot.events);
-                if (snapshot.recurringRules)
-                  setRecurringRules(snapshot.recurringRules);
-                if (snapshot.quotes) setQuotes(snapshot.quotes);
-                if (snapshot.catalogItems)
-                  setCatalogItems(snapshot.catalogItems);
-                if (snapshot.backupStatus)
-                  setBackupStatus(snapshot.backupStatus);
-                if (!snapshot.isElectron) {
-                  setSettings(null);
-                  setDashboard(null);
-                }
-                if (snapshot.settings) setSettings(snapshot.settings);
-                if (snapshot.dashboard) setDashboard(snapshot.dashboard);
-                setError(null);
-              })
-              .catch((err: unknown) => {
-                if (
-                  request === snapshotRequest.current &&
-                  scope === activeProfileScope()
-                )
-                  setError(
-                    err instanceof Error ? err.message : "Failed to load data",
-                  );
-              })
-              .finally(() => {
-                if (request === snapshotRequest.current) setIsLoading(false);
-                resolve();
-              });
-          });
-      }, 0);
-      return promise;
-    },
-    [loadSnapshot],
-  );
-  useEffect(() => {
-    void refresh();
-    const clear = () => clearSnapshot();
-    const switched = () => {
-      clearSnapshot();
-      void refresh();
-    };
-    window.addEventListener("billflow:workspace-locked", clear);
-    window.addEventListener("billflow:profile-switched", switched);
-    const unsubscribe = window.billflow?.onDataChanged((change) => {
-      if (change && change.profileId !== activeProfileScope()) return;
-      const available = currentWorkspaceDatasets();
-      const affected = change?.datasets.filter((dataset) => available.includes(dataset));
-      if (!affected || affected.length) void refresh(affected);
-    });
-    return () => {
-      unsubscribe?.();
-      window.removeEventListener("billflow:workspace-locked", clear);
-      window.removeEventListener("billflow:profile-switched", switched);
-    };
-  }, [refresh, clearSnapshot]);
-
-  useEffect(() => {
-    const needed = routeWorkspaceDatasets(pathname ?? "");
-    if (needed.length) void refresh(needed);
-  }, [pathname, refresh]);
+  const {
+    tasks,
+    trackingOffers,
+    clients,
+    invoices,
+    catalogItems,
+    vendors,
+    expenses,
+    workOrders,
+    events,
+    recurringRules,
+    quotes,
+    dashboard,
+    backupStatus,
+    settings,
+    isLoading,
+    error,
+    isElectron,
+    refresh,
+  } = useWorkspaceSnapshot();
 
   const createClient = async (
     input: NewClientInput,
@@ -787,9 +534,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   ): Promise<{ success: boolean; canceled?: boolean; filePath?: string }> => {
     const fn = requireDesktop().invoices.savePdfAs;
     if (!fn) {
-      throw new Error(
-        "Open the BillFlow desktop app to save invoice PDFs.",
-      );
+      throw new Error("Open the BillFlow desktop app to save invoice PDFs.");
     }
     return await fn(invoiceId, template, draft);
   };
@@ -887,8 +632,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const recordWorkOrderPayout = async (
     input: RecordWorkOrderPayoutInput,
-  ): Promise<WorkOrderItem> =>
-    requireDesktop().workOrders.recordPayout(input);
+  ): Promise<WorkOrderItem> => requireDesktop().workOrders.recordPayout(input);
 
   const removeWorkOrderPayout = async (
     workOrderId: string,
@@ -931,9 +675,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const createExpense = async (
-    input: NewExpenseInput,
-  ): Promise<ExpenseItem> => requireDesktop().expenses.create(input);
+  const createExpense = async (input: NewExpenseInput): Promise<ExpenseItem> =>
+    requireDesktop().expenses.create(input);
 
   const updateExpense = async (
     id: string,
@@ -995,9 +738,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const getNextQuoteCode = async (): Promise<string> =>
     requireDesktop().quotes!.nextCode();
 
-  const createQuote = async (
-    input: NewQuoteInput,
-  ): Promise<QuoteWithClient> => requireDesktop().quotes!.create(input);
+  const createQuote = async (input: NewQuoteInput): Promise<QuoteWithClient> =>
+    requireDesktop().quotes!.create(input);
 
   const updateQuote = async (
     id: string,
@@ -1007,8 +749,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const setQuoteStatus = async (
     id: string,
     status: Exclude<QuoteStatus, "CONVERTED">,
-  ): Promise<QuoteWithClient> =>
-    requireDesktop().quotes!.setStatus(id, status);
+  ): Promise<QuoteWithClient> => requireDesktop().quotes!.setStatus(id, status);
 
   const deleteQuote = async (id: string): Promise<void> => {
     await requireDesktop().quotes!.remove(id);
@@ -1026,10 +767,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   ): Promise<{ success: boolean; canceled?: boolean; filePath?: string }> =>
     requireDesktop().quotes!.savePdfAs(id, template);
 
-  const openQuotePdf = async (
-    id: string,
-    reveal = false,
-  ): Promise<void> => {
+  const openQuotePdf = async (id: string, reveal = false): Promise<void> => {
     await requireDesktop().quotes!.openPdf(id, reveal);
   };
 
@@ -1061,6 +799,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       },
     },
     attachments: {
+      invoiceReceipts: (id) => requireDesktop().attachments.invoiceReceipts(id),
       list: async (owner) => requireDesktop().attachments.list(owner),
       select: async (owner, requestId, filePath?) => {
         const result = await requireDesktop().attachments.select(
@@ -1199,9 +938,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           undoRemove: (...args) =>
             actionsRef.current.workflow.tasks.undoRemove(...args),
           list: () => actionsRef.current.workflow.tasks.list(),
-          create: (...args) => actionsRef.current.workflow.tasks.create(...args),
-          update: (...args) => actionsRef.current.workflow.tasks.update(...args),
-          remove: (...args) => actionsRef.current.workflow.tasks.remove(...args),
+          create: (...args) =>
+            actionsRef.current.workflow.tasks.create(...args),
+          update: (...args) =>
+            actionsRef.current.workflow.tasks.update(...args),
+          remove: (...args) =>
+            actionsRef.current.workflow.tasks.remove(...args),
           history: (...args) =>
             actionsRef.current.workflow.tasks.history(...args),
         },
@@ -1211,6 +953,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             actionsRef.current.workflow.tracking.decide(...args),
         },
         attachments: {
+          invoiceReceipts: (id) =>
+            actionsRef.current.workflow.attachments.invoiceReceipts(id),
           list: (...args) =>
             actionsRef.current.workflow.attachments.list(...args),
           select: (...args) =>
@@ -1224,8 +968,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             actionsRef.current.workflow.attachments.stageFile?.(...args) ??
             Promise.resolve(null),
           stageDroppedFile: (...args) =>
-            actionsRef.current.workflow.attachments.stageDroppedFile?.(...args) ??
-            Promise.resolve(null),
+            actionsRef.current.workflow.attachments.stageDroppedFile?.(
+              ...args,
+            ) ?? Promise.resolve(null),
           open: (...args) =>
             actionsRef.current.workflow.attachments.open(...args),
         },
@@ -1319,6 +1064,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         actionsRef.current.convertQuoteToInvoice(...args),
     }),
     [],
+  );
+
+  const desktopContextValue = useMemo(
+    () => ({ isElectron, workflow: stableActions.workflow, refresh }),
+    [isElectron, stableActions, refresh],
   );
 
   const currencyContextValue = useMemo(
@@ -1563,7 +1313,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                         >
                           <QuotesContext.Provider value={quotesContextValue}>
                             <DataContext.Provider value={contextValue}>
-                              {children}
+                              <DesktopContext.Provider
+                                value={desktopContextValue}
+                              >
+                                {children}
+                              </DesktopContext.Provider>
                             </DataContext.Provider>
                           </QuotesContext.Provider>
                         </RecurringContext.Provider>
@@ -1578,6 +1332,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       </CurrencyContext.Provider>
     </RefreshContext.Provider>
   );
+}
+
+export function useDesktop() {
+  const context = useContext(DesktopContext);
+  if (!context)
+    throw new Error("useDesktop must be used within a DataProvider");
+  return context;
 }
 
 export function useData() {

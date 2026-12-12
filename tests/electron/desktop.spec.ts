@@ -691,10 +691,10 @@ test("workspace operations connect search, alerts, ledgers, forecast, PDFs and b
   await expect(
     page.getByRole("checkbox", { name: "Select invoice OPS-EUR" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  await page.getByRole("link", { name: "Open Trash", exact: true }).click();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await expect(page.getByText("Trash is empty.")).toBeVisible();
-  await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(page.getByText("Trash is empty", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Invoices", exact: true }).click();
   await expect(
     page.getByRole("checkbox", { name: "Select invoice OPS-EUR" }),
   ).toBeVisible();
@@ -952,7 +952,7 @@ test("customizes profiles and connects invoice stages, standalone payables and t
   ).toBeVisible();
   for (const name of ["WhatsApp Desktop", "WhatsApp Web", "SMS draft"]) {
     await page.getByRole("button", { name: "Share", exact: true }).click();
-    await page.getByRole("button", { name }).click();
+    await page.getByRole("menuitem", { name }).click();
     await expect
       .poll(() =>
         app.evaluate(

@@ -210,6 +210,7 @@ export function PayableForm({
                     className="ui-field w-full"
                     required
                     maxLength={120}
+                    placeholder="e.g. Nimal Senanayake"
                     value={vendor.name}
                     onChange={(event) =>
                       editVendor({ name: event.target.value })
@@ -222,6 +223,7 @@ export function PayableForm({
                     className="ui-field w-full"
                     type="email"
                     maxLength={120}
+                    placeholder="nimal@senanayakedev.lk"
                     value={vendor.email ?? ""}
                     onChange={(event) =>
                       editVendor({ email: event.target.value })
@@ -239,6 +241,7 @@ export function PayableForm({
                     className="ui-field w-full"
                     rows={2}
                     maxLength={1000}
+                    placeholder="e.g. No. 25, Peradeniya Road, Kandy"
                     value={vendor.billingAddress ?? ""}
                     onChange={(event) =>
                       editVendor({ billingAddress: event.target.value })

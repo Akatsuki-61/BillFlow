@@ -1,6 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Clock } from "@/components/icons";
 
@@ -50,7 +58,11 @@ function parseTime24(value: string): ParsedTime | null {
   return { hour12, minute, period };
 }
 
-function formatTime24(hour12: number, minute: number, period: "AM" | "PM"): string {
+function formatTime24(
+  hour12: number,
+  minute: number,
+  period: "AM" | "PM",
+): string {
   const hour24 =
     period === "AM"
       ? hour12 === 12
@@ -62,14 +74,21 @@ function formatTime24(hour12: number, minute: number, period: "AM" | "PM"): stri
   return `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-function formatDisplay12(parsed: ParsedTime | null, placeholder = "--:-- --"): string {
+function formatDisplay12(
+  parsed: ParsedTime | null,
+  placeholder = "--:-- --",
+): string {
   if (!parsed) return placeholder;
   return `${String(parsed.hour12).padStart(2, "0")}:${String(parsed.minute).padStart(2, "0")} ${parsed.period}`;
 }
 
-function centerItemInContainer(container: HTMLElement | null, item: HTMLElement | null) {
+function centerItemInContainer(
+  container: HTMLElement | null,
+  item: HTMLElement | null,
+) {
   if (!container || !item) return;
-  const targetTop = item.offsetTop - container.clientHeight / 2 + item.clientHeight / 2;
+  const targetTop =
+    item.offsetTop - container.clientHeight / 2 + item.clientHeight / 2;
   container.scrollTop = Math.max(0, targetTop);
 }
 
@@ -91,7 +110,11 @@ export function TimePickerInput({
   const minuteListRef = useRef<HTMLDivElement | null>(null);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  }>({
     top: 0,
     left: 0,
     width: 224,
@@ -121,7 +144,8 @@ export function TimePickerInput({
     const margin = 8;
 
     const spaceBelow = window.innerHeight - rect.bottom - margin;
-    const openAbove = spaceBelow < popoverHeight && rect.top > popoverHeight + margin;
+    const openAbove =
+      spaceBelow < popoverHeight && rect.top > popoverHeight + margin;
 
     const top = openAbove
       ? Math.max(margin, rect.top - popoverHeight - 6)
@@ -147,6 +171,7 @@ export function TimePickerInput({
       const minBtn = minuteListRef.current?.querySelector<HTMLElement>(
         `[data-minute="${activeMinute}"]`,
       );
+      hourBtn?.focus({ preventScroll: true });
       centerItemInContainer(hourListRef.current, hourBtn ?? null);
       centerItemInContainer(minuteListRef.current, minBtn ?? null);
     });
@@ -172,9 +197,46 @@ export function TimePickerInput({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         event.stopPropagation();
         setIsOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      const panel = popoverRef.current;
+      if (
+        !panel ||
+        !(event.target instanceof HTMLElement) ||
+        !panel.contains(event.target)
+      )
+        return;
+      if (event.key === "Tab") {
+        // Tab between the three time columns and footer actions, never behind the picker.
+        const stops = Array.from(
+          panel.querySelectorAll<HTMLElement>("button:not([tabindex='-1'])"),
+        );
+        const current = stops.indexOf(event.target);
+        const next = current + (event.shiftKey ? -1 : 1);
+        event.preventDefault();
+        event.stopPropagation();
+        if (next < 0 || next >= stops.length) {
+          setIsOpen(false);
+          triggerRef.current?.focus();
+        } else stops[next].focus();
+      } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        const column = event.target.parentElement;
+        if (!event.target.hasAttribute("aria-pressed") || !column) return;
+        const options = Array.from(
+          column.querySelectorAll<HTMLButtonElement>("button"),
+        );
+        const current = options.findIndex((option) => option === event.target);
+        const next =
+          (current + (event.key === "ArrowUp" ? -1 : 1) + options.length) %
+          options.length;
+        event.preventDefault();
+        event.stopPropagation();
+        options[next].focus();
+        options[next].click();
       }
     };
 
@@ -257,9 +319,16 @@ export function TimePickerInput({
                     return (
                       <button
                         key={h}
+                        aria-label={`Hour ${h}`}
+                        aria-pressed={isSelected}
+                        tabIndex={activeHour === h ? 0 : -1}
                         type="button"
                         data-hour={h}
-                        onClick={() => emitChange(formatTime24(h, activeMinute, activePeriod))}
+                        onClick={() =>
+                          emitChange(
+                            formatTime24(h, activeMinute, activePeriod),
+                          )
+                        }
                         className={`w-full h-8 rounded-lg text-xs tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
                           isSelected
                             ? "bg-accent-solid text-white font-semibold"
@@ -287,9 +356,14 @@ export function TimePickerInput({
                     return (
                       <button
                         key={m}
+                        aria-label={`Minute ${m}`}
+                        aria-pressed={isSelected}
+                        tabIndex={activeMinute === m ? 0 : -1}
                         type="button"
                         data-minute={m}
-                        onClick={() => emitChange(formatTime24(activeHour, m, activePeriod))}
+                        onClick={() =>
+                          emitChange(formatTime24(activeHour, m, activePeriod))
+                        }
                         className={`w-full h-8 rounded-lg text-xs tabular-nums flex items-center justify-center transition-colors cursor-pointer ${
                           isSelected
                             ? "bg-accent-solid text-white font-semibold"
@@ -310,12 +384,20 @@ export function TimePickerInput({
                 </div>
                 <div className="flex flex-col gap-1 p-1.5 bg-surface">
                   {(["AM", "PM"] as const).map((period) => {
-                    const isSelected = activePeriod === period && parsed !== null;
+                    const isSelected =
+                      activePeriod === period && parsed !== null;
                     return (
                       <button
                         key={period}
+                        aria-label={`Period ${period}`}
+                        aria-pressed={isSelected}
+                        tabIndex={activePeriod === period ? 0 : -1}
                         type="button"
-                        onClick={() => emitChange(formatTime24(activeHour, activeMinute, period))}
+                        onClick={() =>
+                          emitChange(
+                            formatTime24(activeHour, activeMinute, period),
+                          )
+                        }
                         className={`w-full h-9 rounded-lg text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
                           isSelected
                             ? "bg-accent-solid text-white"
@@ -337,6 +419,7 @@ export function TimePickerInput({
                   onClick={() => {
                     emitChange("");
                     setIsOpen(false);
+                    triggerRef.current?.focus();
                   }}
                   className="text-[11px] font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer"
                 >
@@ -344,16 +427,25 @@ export function TimePickerInput({
                 </button>
               ) : (
                 <span className="text-[11px] font-medium text-content-neutral-500 tabular-nums">
-                  {formatDisplay12(parsed ?? { hour12: activeHour, minute: activeMinute, period: activePeriod })}
+                  {formatDisplay12(
+                    parsed ?? {
+                      hour12: activeHour,
+                      minute: activeMinute,
+                      period: activePeriod,
+                    },
+                  )}
                 </span>
               )}
               <button
                 type="button"
                 onClick={() => {
                   if (!parsed) {
-                    emitChange(formatTime24(activeHour, activeMinute, activePeriod));
+                    emitChange(
+                      formatTime24(activeHour, activeMinute, activePeriod),
+                    );
                   }
                   setIsOpen(false);
+                  triggerRef.current?.focus();
                 }}
                 className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-accent-solid text-white hover:opacity-90 cursor-pointer"
               >

@@ -5,7 +5,7 @@ import {
   EChartsLineChart,
   type ChartConfig,
 } from "@/components/evilcharts/charts/echarts-line-chart";
-import { useData } from "@/lib/data/DataProvider";
+import { useTasks } from "@/lib/data/DataProvider";
 import { buildServiceTrendsData } from "@/lib/widgets/chartData";
 
 const chartConfig = {
@@ -26,7 +26,7 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 export function ServiceTrendsLineChart() {
-  const { tasks } = useData();
+  const { tasks } = useTasks();
 
   const { chartData, hasData } = useMemo(
     () => buildServiceTrendsData(tasks),

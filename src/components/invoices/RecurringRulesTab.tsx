@@ -19,7 +19,7 @@ import { Button, EmptyState } from "@/components/ui/Workspace";
 import {
   useCatalog,
   useClients,
-  useData,
+  useDesktop,
   useRecurringRules,
   useSettings,
 } from "@/lib/data/DataProvider";
@@ -58,7 +58,7 @@ const CADENCE_LABELS: Record<RecurringCadence, string> = {
 export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
   const { showToast } = useToast();
   const { convert } = useReportingData();
-  const { isElectron } = useData();
+  const { isElectron } = useDesktop();
   const {
     recurringRules,
     createRecurringRule,

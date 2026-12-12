@@ -34,6 +34,10 @@ interface InvoiceBulkImportControlProps {
   createInvoice: (input: NewInvoiceInput) => Promise<InvoiceWithClient>;
   onImported: (importedCount: number) => Promise<void> | void;
   onError: (message: string) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+  returnFocusTo?: HTMLElement | null;
 }
 
 export function InvoiceBulkImportControl({
@@ -43,10 +47,22 @@ export function InvoiceBulkImportControl({
   createInvoice,
   onImported,
   onError,
+  open,
+  onOpenChange,
+  hideTrigger = false,
+  returnFocusTo,
 }: InvoiceBulkImportControlProps) {
   const [infoOpen, setInfoOpen] = useState(false);
   const [copiedSample, setCopiedSample] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [internalModalOpen, setInternalModalOpen] = useState(false);
+  const isControlled = open !== undefined;
+  const modalOpen = isControlled ? open : internalModalOpen;
+  const setModalOpen = (nextOpen: boolean) => {
+    if (!isControlled) {
+      setInternalModalOpen(nextOpen);
+    }
+    onOpenChange?.(nextOpen);
+  };
 
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsedInvoices, setParsedInvoices] = useState<ParsedBulkInvoice[]>([]);
@@ -173,120 +189,122 @@ export function InvoiceBulkImportControl({
 
   return (
     <>
-      {/* Split Pill Control: [Import CSV | (i)] */}
-      <div
-        className="relative inline-flex items-stretch"
-        onMouseLeave={() => setInfoOpen(false)}
-      >
-        <div className="zentra-control-pill !p-0 !gap-0 overflow-hidden hover:!border-accent/50">
-          <button
-            type="button"
-            onClick={() => {
-              setInfoOpen(false);
-              setModalOpen(true);
-            }}
-            className="h-full inline-flex items-center gap-2 px-3.5 text-[13px] font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
-            title="Import multiple invoices from a CSV spreadsheet"
-          >
-            <Download className="w-3.5 h-3.5 text-accent-deep-solid dark:text-accent" />
-            <span>Bulk Import CSV</span>
-          </button>
-          <span
-            aria-hidden="true"
-            className="w-px h-5 bg-[var(--ui-border)]"
-          />
-          <button
-            type="button"
-            onMouseEnter={() => setInfoOpen(true)}
-            onFocus={() => setInfoOpen(true)}
-            onBlur={(e) => {
-              if (!e.currentTarget.parentElement?.parentElement?.contains(e.relatedTarget)) {
+      {!hideTrigger && (
+        /* Split Pill Control: [Import CSV | (i)] */
+        <div
+          className="relative inline-flex items-stretch"
+          onMouseLeave={() => setInfoOpen(false)}
+        >
+          <div className="zentra-control-pill !p-0 !gap-0 overflow-hidden hover:!border-accent/50">
+            <button
+              type="button"
+              onClick={() => {
                 setInfoOpen(false);
-              }
-            }}
-            onClick={() => setInfoOpen((prev) => !prev)}
-            aria-label="CSV format guide and sample template"
-            aria-expanded={infoOpen}
-            className="h-full inline-flex items-center justify-center px-2.5 text-content-neutral-500 hover:text-accent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
-          >
-            <Info className="w-3.5 h-3.5" />
-          </button>
-        </div>
+                setModalOpen(true);
+              }}
+              className="h-full inline-flex items-center gap-2 px-3.5 text-[13px] font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+              title="Import multiple invoices from a CSV spreadsheet"
+            >
+              <Download className="w-3.5 h-3.5 text-accent-deep-solid dark:text-accent" />
+              <span>Bulk Import CSV</span>
+            </button>
+            <span
+              aria-hidden="true"
+              className="w-px h-5 bg-[var(--ui-border)]"
+            />
+            <button
+              type="button"
+              onMouseEnter={() => setInfoOpen(true)}
+              onFocus={() => setInfoOpen(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.parentElement?.parentElement?.contains(e.relatedTarget)) {
+                  setInfoOpen(false);
+                }
+              }}
+              onClick={() => setInfoOpen((prev) => !prev)}
+              aria-label="CSV format guide and sample template"
+              aria-expanded={infoOpen}
+              className="h-full inline-flex items-center justify-center px-2.5 text-content-neutral-500 hover:text-accent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-        {/* Hover / Focus CSV Sample Template Popover */}
-        {infoOpen && (
-          <div className="absolute right-0 top-full pt-2 z-50 w-[470px] max-w-[92vw]">
-            <div className="rounded-2xl border border-[var(--ui-border-strong)] bg-surface p-4 shadow-xl text-left space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-accent/12 text-accent flex items-center justify-center shrink-0 mt-0.5">
-                    <FileSpreadsheet className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-semibold text-content-neutral-950">
-                      Bulk Invoice CSV Import Guide
-                    </h4>
-                    <p className="text-[11px] text-content-neutral-500 mt-0.5 leading-relaxed">
-                      Upload a CSV spreadsheet to create multiple invoices in one step. Rows sharing an optional <code className="font-mono text-accent">invoice_code</code> combine into multi-item invoices.
-                    </p>
+          {/* Hover / Focus CSV Sample Template Popover */}
+          {infoOpen && (
+            <div className="absolute right-0 top-full pt-2 z-50 w-[470px] max-w-[92vw]">
+              <div className="rounded-2xl border border-[var(--ui-border-strong)] bg-surface p-4 shadow-xl text-left space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-accent/12 text-accent flex items-center justify-center shrink-0 mt-0.5">
+                      <FileSpreadsheet className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-semibold text-content-neutral-950">
+                        Bulk Invoice CSV Import Guide
+                      </h4>
+                      <p className="text-[11px] text-content-neutral-500 mt-0.5 leading-relaxed">
+                        Upload a CSV spreadsheet to create multiple invoices in one step. Rows sharing an optional <code className="font-mono text-accent">invoice_code</code> combine into multi-item invoices.
+                      </p>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap gap-1.5 text-[10px]">
-                <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-semibold">
-                  Required: client_name, client_email, item_description, unit_price
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
-                  Optional: quantity, currency, issue_date, due_date, status, advance_percent, notes, invoice_code
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-content-neutral-700">
-                    CSV Sample Template
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-semibold">
+                    Required: client_name, client_email, item_description, unit_price
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleCopySample}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line-neutral-200 text-[10.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-50 cursor-pointer"
-                    >
-                      {copiedSample ? (
-                        <>
-                          <Check className="w-3 h-3 text-content-emerald-600" />
-                          <span className="text-content-emerald-700">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadSample}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-accent/12 text-accent hover:bg-accent/20 text-[10.5px] font-semibold cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Sample .csv</span>
-                    </button>
-                  </div>
+                  <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                    Optional: quantity, currency, issue_date, due_date, status, advance_percent, notes, invoice_code
+                  </span>
                 </div>
-                <pre className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-[10.5px] font-mono text-content-neutral-800 overflow-x-auto leading-relaxed whitespace-pre">
-                  {INVOICE_CSV_SAMPLE}
-                </pre>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-content-neutral-700">
+                      CSV Sample Template
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleCopySample}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line-neutral-200 text-[10.5px] font-medium text-content-neutral-700 hover:bg-surface-neutral-50 cursor-pointer"
+                      >
+                        {copiedSample ? (
+                          <>
+                            <Check className="w-3 h-3 text-content-emerald-600" />
+                            <span className="text-content-emerald-700">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadSample}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-accent/12 text-accent hover:bg-accent/20 text-[10.5px] font-semibold cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Sample .csv</span>
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-[10.5px] font-mono text-content-neutral-800 overflow-x-auto leading-relaxed whitespace-pre">
+                    {INVOICE_CSV_SAMPLE}
+                  </pre>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Bulk Import Modal */}
       {modalOpen && (
-        <Dialog onClose={closeModal} width={760}>
+        <Dialog returnFocusTo={returnFocusTo} onClose={closeModal} width={760}>
           <div className="app-dialog-header">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
@@ -304,19 +322,49 @@ export function InvoiceBulkImportControl({
           </div>
 
           <div className="app-dialog-body space-y-4 max-h-[72vh] overflow-y-auto p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50 px-3.5 py-2.5">
-              <p className="text-xs text-content-neutral-600">
-                Need a starter spreadsheet with valid headers?
-              </p>
-              <Button
-                variant="secondary"
-                size="small"
-                type="button"
-                onClick={handleDownloadSample}
-              >
-                <Download className="w-3.5 h-3.5 text-accent" />
-                <span>Download Sample CSV</span>
-              </Button>
+            <div className="space-y-2 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-content-neutral-600">
+                  Need a starter spreadsheet with valid headers?
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    type="button"
+                    onClick={handleCopySample}
+                  >
+                    {copiedSample ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-content-emerald-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Sample</span>
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    type="button"
+                    onClick={handleDownloadSample}
+                  >
+                    <Download className="w-3.5 h-3.5 text-accent" />
+                    <span>Download Sample CSV</span>
+                  </Button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-semibold">
+                  Required: client_name, client_email, item_description, unit_price
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                  Optional: quantity, currency, issue_date, due_date, status, advance_percent, notes, invoice_code
+                </span>
+              </div>
             </div>
 
             <div

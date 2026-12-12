@@ -1,4 +1,15 @@
 "use client";
+import {
+  DAYS_OF_WEEK,
+  MONTH_NAMES,
+  PRIORITY_COLORS,
+  STATUS_BADGES,
+  EVENT_CATEGORY_ICONS,
+  COLOR_PILL_CLASSES,
+  formatMonthYear,
+  formatDateString,
+  formatDisplayDate,
+} from "./calendar-presentation";
 
 import React, {
   useState,
@@ -42,7 +53,10 @@ import {
 import { Button } from "@/components/ui/Workspace";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import type { AppleCalendarSource, AppleCalendarPreferences } from "@/types/calendar";
+import type {
+  AppleCalendarSource,
+  AppleCalendarPreferences,
+} from "@/types/calendar";
 import { TimePickerInput } from "@/components/ui/TimePickerInput";
 import type {
   TaskItem,
@@ -53,7 +67,6 @@ import type {
 import type {
   CalendarEventItem,
   EventCategory,
-  EventColor,
   NewCalendarEventInput,
 } from "@/types/calendar";
 import type { TaskPatchInput } from "@/types/workflow";
@@ -94,148 +107,6 @@ interface TaskCalendarViewProps {
   onNotify?: (message: string) => void;
 }
 
-const DAYS_OF_WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-const PRIORITY_COLORS: Record<
-  TaskPriority,
-  { dot: string; text: string; bg: string }
-> = {
-  urgent: {
-    dot: "bg-surface-red-500",
-    text: "text-content-red-700",
-    bg: "bg-surface-red-50",
-  },
-  high: {
-    dot: "bg-surface-amber-500",
-    text: "text-content-amber-700",
-    bg: "bg-surface-amber-50",
-  },
-  medium: {
-    dot: "bg-surface-blue-500",
-    text: "text-content-blue-700",
-    bg: "bg-surface-blue-50",
-  },
-  low: {
-    dot: "bg-surface-neutral-400",
-    text: "text-content-neutral-600",
-    bg: "bg-surface-neutral-100",
-  },
-};
-
-const STATUS_BADGES: Record<TaskStatus, { label: string; badgeClass: string }> =
-  {
-    todo: {
-      label: "To Do",
-      badgeClass:
-        "bg-surface-neutral-100 text-content-neutral-700 border-line-neutral-300",
-    },
-    "in-progress": {
-      label: "In Progress",
-      badgeClass:
-        "bg-surface-blue-50 text-content-blue-700 border-line-blue-200",
-    },
-    review: {
-      label: "Review",
-      badgeClass:
-        "bg-surface-amber-50 text-content-amber-700 border-line-amber-200",
-    },
-    done: {
-      label: "Done",
-      badgeClass:
-        "bg-surface-emerald-50 text-content-emerald-700 border-line-emerald-200",
-    },
-  };
-
-const EVENT_CATEGORY_ICONS: Record<EventCategory, string> = {
-  meeting: "👥",
-  milestone: "🚩",
-  review: "🔍",
-  deadline: "⏰",
-  reminder: "🔔",
-  general: "📅",
-};
-
-const COLOR_PILL_CLASSES: Record<
-  EventColor,
-  { border: string; bg: string; text: string }
-> = {
-  blue: {
-    border: "border-line-blue-400",
-    bg: "bg-surface-blue-50/80",
-    text: "text-content-blue-900",
-  },
-  emerald: {
-    border: "border-line-emerald-400",
-    bg: "bg-surface-emerald-50/80",
-    text: "text-content-emerald-900",
-  },
-  amber: {
-    border: "border-line-amber-400",
-    bg: "bg-surface-amber-50/80",
-    text: "text-content-amber-900",
-  },
-  purple: {
-    border: "border-line-purple-400",
-    bg: "bg-surface-purple-50/80",
-    text: "text-content-purple-900",
-  },
-  rose: {
-    border: "border-line-rose-400",
-    bg: "bg-surface-rose-50/80",
-    text: "text-content-rose-900",
-  },
-  cyan: {
-    border: "border-line-cyan-400",
-    bg: "bg-surface-cyan-50/80",
-    text: "text-content-cyan-900",
-  },
-};
-
-function formatMonthYear(year: number, month: number): string {
-  const d = new Date(year, month, 1);
-  return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-}
-
-function formatDateString(year: number, month: number, day: number): string {
-  const y = String(year);
-  const m = String(month + 1).padStart(2, "0");
-  const d = String(day).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function formatDisplayDate(dateStr: string): string {
-  if (!dateStr) return "Unscheduled";
-  const parts = dateStr.split("-");
-  if (parts.length === 3) {
-    const d = new Date(
-      Number(parts[0]),
-      Number(parts[1]) - 1,
-      Number(parts[2]),
-    );
-    return d.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
-  }
-  return dateStr;
-}
-
 export default function TaskCalendarView({
   tasks: rawTasks,
   events: rawEvents,
@@ -253,16 +124,25 @@ export default function TaskCalendarView({
 }: TaskCalendarViewProps) {
   const { desktopSetup, refreshProfiles, activeProfile } = useProfiles();
   const isMac = useIsMac();
-  const needsCalendarConnection = isMac && desktopSetup?.calendarConnected === false;
-  const isAppleCalendarConnected = isMac && desktopSetup?.calendarConnected === true;
-  const [calendarChoices, setCalendarChoices] = useState<AppleCalendarPreferences | null>(null);
-  const [appleCalendars, setAppleCalendars] = useState<AppleCalendarSource[]>([]);
-  const [calendarOptionsError, setCalendarOptionsError] = useState<string | null>(null);
+  const needsCalendarConnection =
+    isMac && desktopSetup?.calendarConnected === false;
+  const isAppleCalendarConnected =
+    isMac && desktopSetup?.calendarConnected === true;
+  const [calendarChoices, setCalendarChoices] =
+    useState<AppleCalendarPreferences | null>(null);
+  const [appleCalendars, setAppleCalendars] = useState<AppleCalendarSource[]>(
+    [],
+  );
+  const [calendarOptionsError, setCalendarOptionsError] = useState<
+    string | null
+  >(null);
   const calendarWorkspaceId = useRef<string | undefined>(activeProfile.id);
   useEffect(() => {
     calendarWorkspaceId.current = activeProfile.id;
     // The calendar view normally remounts on workspace switches.
-    return () => { calendarWorkspaceId.current = undefined; };
+    return () => {
+      calendarWorkspaceId.current = undefined;
+    };
   }, [activeProfile?.id]);
   const today = new Date();
   const todayYear = today.getFullYear();
@@ -307,7 +187,9 @@ export default function TaskCalendarView({
   const triggerBriefCalendarSync = useCallback((toastText?: string) => {
     setIsSyncingCalendar(true);
     if (window.billflow?.events.syncNative) {
-      void window.billflow.events.syncNative(getAllTaskTimeSlots(), false).catch(() => {});
+      void window.billflow.events
+        .syncNative(getAllTaskTimeSlots(), false)
+        .catch(() => {});
     }
     if (syncTimerRef.current) {
       clearTimeout(syncTimerRef.current);
@@ -351,9 +233,8 @@ export default function TaskCalendarView({
 
   useEffect(() => {
     if (openMenu === "none") return;
-    const trigger = openMenu === "filter"
-      ? filterButtonRef.current
-      : syncButtonRef.current;
+    const trigger =
+      openMenu === "filter" ? filterButtonRef.current : syncButtonRef.current;
     const container = trigger?.parentElement;
 
     const handleOutside = (event: PointerEvent | FocusEvent) => {
@@ -762,15 +643,22 @@ export default function TaskCalendarView({
         await refreshProfiles();
       }
       const calendars = await api.events.appleCalendars();
-      if (calendarWorkspaceId.current === workspaceId) setAppleCalendars(calendars);
+      if (calendarWorkspaceId.current === workspaceId)
+        setAppleCalendars(calendars);
     } catch (error) {
-      setCalendarOptionsError(error instanceof Error ? error.message : "Couldn't list Apple calendars.");
+      setCalendarOptionsError(
+        error instanceof Error
+          ? error.message
+          : "Couldn't list Apple calendars.",
+      );
     } finally {
       setIsSyncingCalendar(false);
     }
   };
 
-  const applyCalendarChoices = async (preferences: AppleCalendarPreferences) => {
+  const applyCalendarChoices = async (
+    preferences: AppleCalendarPreferences,
+  ) => {
     const api = window.billflow;
     if (!api) return;
     setIsSyncingCalendar(true);
@@ -783,7 +671,9 @@ export default function TaskCalendarView({
       setCalendarChoices(null);
       onNotifyRef.current?.("Calendar preferences saved for this workspace.");
     } catch (error) {
-      setCalendarOptionsError(error instanceof Error ? error.message : "Could not update Calendar.");
+      setCalendarOptionsError(
+        error instanceof Error ? error.message : "Could not update Calendar.",
+      );
     } finally {
       setIsSyncingCalendar(false);
     }
@@ -793,7 +683,9 @@ export default function TaskCalendarView({
   const handleOpenLocalCalendarApp = async () => {
     if (typeof window !== "undefined" && window.billflow?.events?.openNative) {
       try {
-        const result = await window.billflow.events.openNative(getAllTaskTimeSlots());
+        const result = await window.billflow.events.openNative(
+          getAllTaskTimeSlots(),
+        );
         if (result.success) {
           onNotifyRef.current?.("Opened your calendar app.");
           return;
@@ -926,51 +818,108 @@ export default function TaskCalendarView({
     <div className="space-y-4 relative">
       <MotionPresence>
         {calendarChoices && (
-          <Dialog onClose={() => { if (!isSyncingCalendar) setCalendarChoices(null); }} width={540}>
+          <Dialog
+            onClose={() => {
+              if (!isSyncingCalendar) setCalendarChoices(null);
+            }}
+            width={540}
+          >
             <div className="app-dialog-header app-dialog-header--stack">
               <h2>Apple Calendar for this workspace</h2>
               <p>Choose which calendars BillFlow can copy here.</p>
             </div>
             <div className="app-dialog-body space-y-4">
-              <p className="text-sm">BillFlow copies event titles, dates, and times from selected calendars.
-                Copies live in this workspace and are included in its backups.
-                Disconnect Workspace removes the imported copies from BillFlow.</p>
-              {isSyncingCalendar && <p role="status">Working with Apple Calendar…</p>}
-              {calendarOptionsError && <p role="alert" className="text-content-red-700">{calendarOptionsError}</p>}
+              <p className="text-sm">
+                BillFlow copies event titles, dates, and times from selected
+                calendars. Copies live in this workspace and are included in its
+                backups. Disconnect Workspace removes the imported copies from
+                BillFlow.
+              </p>
+              {isSyncingCalendar && (
+                <p role="status">Working with Apple Calendar…</p>
+              )}
+              {calendarOptionsError && (
+                <p role="alert" className="text-content-red-700">
+                  {calendarOptionsError}
+                </p>
+              )}
               <fieldset disabled={isSyncingCalendar} className="space-y-2">
                 <legend className="mb-2 font-medium">Calendars to copy</legend>
                 {appleCalendars.map((calendar) => (
                   <label key={calendar.id} className="flex gap-2 items-center">
-                    <input type="checkbox" checked={calendarChoices.calendarIds.includes(calendar.id)}
-                      onChange={(e) => setCalendarChoices({
-                        ...calendarChoices,
-                        calendarIds: e.target.checked
-                          ? [...calendarChoices.calendarIds, calendar.id]
-                          : calendarChoices.calendarIds.filter((id) => id !== calendar.id),
-                      })} />
+                    <input
+                      type="checkbox"
+                      checked={calendarChoices.calendarIds.includes(
+                        calendar.id,
+                      )}
+                      onChange={(e) =>
+                        setCalendarChoices({
+                          ...calendarChoices,
+                          calendarIds: e.target.checked
+                            ? [...calendarChoices.calendarIds, calendar.id]
+                            : calendarChoices.calendarIds.filter(
+                                (id) => id !== calendar.id,
+                              ),
+                        })
+                      }
+                    />
                     {calendar.name}
                   </label>
                 ))}
-                {!appleCalendars.length && !isSyncingCalendar && !calendarOptionsError && <p>No other calendars found.</p>}
+                {!appleCalendars.length &&
+                  !isSyncingCalendar &&
+                  !calendarOptionsError && <p>No other calendars found.</p>}
               </fieldset>
               <label className="flex gap-2 items-center">
-                <input type="checkbox" checked={calendarChoices.includeDetails} disabled={isSyncingCalendar}
-                  onChange={(e) => setCalendarChoices({ ...calendarChoices, includeDetails: e.target.checked })} />
+                <input
+                  type="checkbox"
+                  checked={calendarChoices.includeDetails}
+                  disabled={isSyncingCalendar}
+                  onChange={(e) =>
+                    setCalendarChoices({
+                      ...calendarChoices,
+                      includeDetails: e.target.checked,
+                    })
+                  }
+                />
                 Also copy event notes and locations
               </label>
               <label className="flex gap-2 items-center">
-                <input type="checkbox" checked={calendarChoices.publishBillFlowEvents} disabled={isSyncingCalendar}
-                  onChange={(e) => setCalendarChoices({ ...calendarChoices, publishBillFlowEvents: e.target.checked })} />
-                Send BillFlow tasks and events to the BillFlow calendar in Apple Calendar
+                <input
+                  type="checkbox"
+                  checked={calendarChoices.publishBillFlowEvents}
+                  disabled={isSyncingCalendar}
+                  onChange={(e) =>
+                    setCalendarChoices({
+                      ...calendarChoices,
+                      publishBillFlowEvents: e.target.checked,
+                    })
+                  }
+                />
+                Send BillFlow tasks and events to the BillFlow calendar in Apple
+                Calendar
               </label>
             </div>
             <div className="app-dialog-footer">
-              <Button type="button" disabled={isSyncingCalendar}
-                onClick={() => void applyCalendarChoices({ calendarIds: [], includeDetails: false, publishBillFlowEvents: false })}>
+              <Button
+                type="button"
+                disabled={isSyncingCalendar}
+                onClick={() =>
+                  void applyCalendarChoices({
+                    calendarIds: [],
+                    includeDetails: false,
+                    publishBillFlowEvents: false,
+                  })
+                }
+              >
                 Disconnect Workspace
               </Button>
-              <Button type="button" variant="primary" disabled={isSyncingCalendar}
-                onClick={() => void applyCalendarChoices(calendarChoices)}>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={isSyncingCalendar}
+                onClick={() => void applyCalendarChoices(calendarChoices)}
+              >
                 Save and Sync
               </Button>
             </div>
@@ -987,9 +936,7 @@ export default function TaskCalendarView({
       />
 
       {/* Unified Calendar Command Bar */}
-      <div
-        className="ui-card relative z-20 p-2.5 px-3.5 border border-line-neutral-200/80 dark:border-line-neutral-800 flex flex-wrap items-center justify-between gap-2.5"
-      >
+      <div className="ui-card relative z-20 p-2.5 px-3.5 border border-line-neutral-200/80 dark:border-line-neutral-800 flex flex-wrap items-center justify-between gap-2.5">
         {/* Left Cluster: Integrated Date Navigator + Smart Today */}
         <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex items-center gap-0.5 rounded-xl bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 p-0.5 border border-line-neutral-200/80 dark:border-line-neutral-800">
@@ -1342,7 +1289,11 @@ export default function TaskCalendarView({
               ) : (
                 <>
                   <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isAppleCalendarConnected ? "Calendar linked" : "Calendar sync"}</span>
+                  <span>
+                    {isAppleCalendarConnected
+                      ? "Calendar linked"
+                      : "Calendar sync"}
+                  </span>
                   <ChevronDown
                     className={`w-3 h-3 transition-transform duration-200 ${
                       openMenu === "sync" ? "rotate-180" : ""
@@ -1391,7 +1342,9 @@ export default function TaskCalendarView({
                       {isAppleCalendarConnected && (
                         <>
                           <ArrowLeftRight className="w-3 h-3 text-emerald-500 shrink-0" />
-                          <span className="text-emerald-600 dark:text-emerald-400">Apple Calendar linked</span>
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            Apple Calendar linked
+                          </span>
                         </>
                       )}
                     </div>
@@ -1664,10 +1617,11 @@ export default function TaskCalendarView({
                       </span>
 
                       {/* Direct Add trigger on hover (opens unified creation modal where user selects Task or Event and Date & Time) */}
-                      <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5">
                         <button
                           type="button"
                           title="Add task or event for this date"
+                          aria-label={`Add task or event on ${cell.dateStr}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             onAddTaskForDate(cell.dateStr);

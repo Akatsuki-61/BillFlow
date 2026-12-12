@@ -12,12 +12,14 @@ let previousOverflow = "";
 export function Dialog({
   children,
   onClose,
+  returnFocusTo,
   width = 620,
   compact = false,
   backdropClassName = "",
 }: {
   children: ReactNode;
   onClose: () => void;
+  returnFocusTo?: HTMLElement | null;
   width?: number;
   compact?: boolean;
   backdropClassName?: string;
@@ -40,6 +42,7 @@ export function Dialog({
     >
       <MotionSurface
         kind="panel"
+        returnFocusTo={returnFocusTo}
         onDismiss={onClose}
         className={`app-dialog app-no-drag${compact ? " app-dialog--compact" : ""}`}
         style={{ width }}

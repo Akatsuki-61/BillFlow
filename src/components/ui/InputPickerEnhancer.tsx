@@ -32,38 +32,8 @@ export function InputPickerEnhancer() {
       }
     };
 
-    let sequence = 0;
-    const associateLabelOnInteract = (event: Event) => {
-      const target = event.target;
-      const label =
-        target instanceof Element ? target.closest("label:not([for])") : null;
-      if (!(label instanceof HTMLLabelElement)) return;
-      if (label.querySelector("input, select, textarea")) return;
-      const scope = label.parentElement;
-      const controls = scope?.querySelectorAll<HTMLInputElement>(
-        "input:not([type=hidden]), select, textarea",
-      );
-      if (controls?.length !== 1) return;
-      const field = controls[0];
-      if (!field.id) {
-        let id: string;
-        do {
-          id = `billflow-field-${++sequence}`;
-        } while (document.getElementById(id));
-        field.id = id;
-      }
-      label.htmlFor = field.id;
-    };
-    document.addEventListener("pointerdown", associateLabelOnInteract, true);
-    document.addEventListener("click", associateLabelOnInteract, true);
     document.addEventListener("click", handleClick);
     return () => {
-      document.removeEventListener(
-        "pointerdown",
-        associateLabelOnInteract,
-        true,
-      );
-      document.removeEventListener("click", associateLabelOnInteract, true);
       document.removeEventListener("click", handleClick);
     };
   }, []);

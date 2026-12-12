@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useData } from "@/lib/data/DataProvider";
+import { useDesktop, useTasks } from "@/lib/data/DataProvider";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button } from "@/components/ui/Workspace";
@@ -16,7 +16,7 @@ import { formatCents } from "@/lib/format";
 import type { TrackingOffer } from "@/types/workflow";
 
 export default function AdvanceTrackingPrompt() {
-  const { trackingOffers } = useData();
+  const { trackingOffers } = useTasks();
   const [deferred, setDeferred] = useState<Set<string>>(() => new Set());
   const [requested, setRequested] = useState<string | null>(null);
   useEffect(() => {
@@ -37,7 +37,7 @@ export default function AdvanceTrackingPrompt() {
 }
 
 function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: () => void }) {
-  const { workflow } = useData();
+  const { workflow } = useDesktop();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -157,7 +157,7 @@ export function MotionSurface({
       panel;
     initial.focus({ preventScroll: true });
     const handleKey = (event: KeyboardEvent) => {
-      if (dialogStack.at(-1) !== panel) return;
+      if (event.defaultPrevented || dialogStack.at(-1) !== panel) return;
       if (event.key === "Escape" && dismissRef.current) {
         event.preventDefault();
         dismissRef.current();

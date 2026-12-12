@@ -5,7 +5,7 @@ import {
   EChartsAreaChart,
   type ChartConfig,
 } from "@/components/evilcharts/charts/echarts-area-chart";
-import { useData } from "@/lib/data/DataProvider";
+import { useTasks } from "@/lib/data/DataProvider";
 import { buildGrowthBenchmarkData } from "@/lib/widgets/chartData";
 
 const config = {
@@ -16,7 +16,7 @@ const config = {
 } satisfies ChartConfig;
 
 export function GrowthBenchmarkChart() {
-  const { tasks } = useData();
+  const { tasks } = useTasks();
   const data = useMemo(() => buildGrowthBenchmarkData(tasks), [tasks]);
   const hasAny = data.some((d) => d.completed > 0);
 

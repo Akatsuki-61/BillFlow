@@ -1,4 +1,5 @@
 "use client";
+import { hasActiveModal } from "@/lib/overlay-focus";
 
 import React, { useEffect, useState } from "react";
 import { Keyboard } from "@/components/icons";
@@ -55,6 +56,7 @@ export function KeyboardShortcutsModal() {
       setIsOpen(true);
     };
     const keyHandler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (!isOpen && hasActiveModal())) return;
       if (blocked) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "/") {
         e.preventDefault();
@@ -67,7 +69,7 @@ export function KeyboardShortcutsModal() {
       window.removeEventListener("billflow:open-shortcuts", openHandler);
       window.removeEventListener("keydown", keyHandler);
     };
-  }, [blocked]);
+  }, [blocked,isOpen]);
 
   return (
     <MotionPresence>

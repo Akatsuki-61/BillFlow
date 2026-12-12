@@ -63,8 +63,8 @@ export function getDashboardSummary(
       ...invoice,
       currency: invoice.currency as InvoiceWithClient["currency"],
       status: invoice.status as InvoiceWithClient["status"],
-      clientName: snapshot.name || client?.name || "Invoice client",
-      clientEmail: snapshot.email || client?.email,
+      clientName: snapshot.name || ("clientName" in invoice ? invoice.clientName as string : null) || client?.name || "Invoice client",
+      clientEmail: snapshot.email || ("clientEmail" in invoice ? invoice.clientEmail as string : null) || client?.email,
     };
   });
 

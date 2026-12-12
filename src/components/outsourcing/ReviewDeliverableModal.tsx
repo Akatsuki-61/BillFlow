@@ -95,7 +95,7 @@ export function ReviewDeliverableModal({
           </div>
 
           <div className="outsourcing-form-group">
-            <label className="outsourcing-label">Contractor Work Status</label>
+            <span className="outsourcing-label">Contractor Work Status</span>
             <div className="grid grid-cols-4 gap-1.5">
               {[
                 { id: "todo", label: "Assigned" },
@@ -135,7 +135,7 @@ export function ReviewDeliverableModal({
 
           <div className="outsourcing-form-group">
             <div className="flex justify-between items-center">
-              <label className="outsourcing-label">
+              <label htmlFor="review-delivery-url" className="outsourcing-label">
                 Deliverable URL / Repository / Staging
               </label>
               {reviewDeliveryUrl && formatExternalUrl(reviewDeliveryUrl) && (
@@ -151,7 +151,7 @@ export function ReviewDeliverableModal({
                 </a>
               )}
             </div>
-            <input
+            <input id="review-delivery-url"
               type="url"
               value={reviewDeliveryUrl}
               onChange={(e) => setReviewDeliveryUrl(e.target.value)}
@@ -165,10 +165,10 @@ export function ReviewDeliverableModal({
           </div>
 
           <div className="outsourcing-form-group">
-            <label className="outsourcing-label">
+            <label htmlFor="review-deliverable-modal-handover-notes-verification-summ" className="outsourcing-label">
               Handover Notes / Verification Summary
             </label>
-            <textarea
+            <textarea id="review-deliverable-modal-handover-notes-verification-summ"
               rows={3}
               value={reviewNotes}
               onChange={(e) => setReviewNotes(e.target.value)}

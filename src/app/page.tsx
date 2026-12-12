@@ -1,4 +1,5 @@
 "use client";
+import { hasActiveModal } from "@/lib/overlay-focus";
 
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -75,6 +76,7 @@ export default function DashboardPage() {
   // Global keyboard shortcut: Cmd+Z / Ctrl+Z for Dashboard Undo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || hasActiveModal()) return;
       if (
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "z" &&

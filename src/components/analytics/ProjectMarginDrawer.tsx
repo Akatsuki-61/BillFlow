@@ -16,7 +16,7 @@ import {
   X,
 } from "@/components/icons";
 import { useReportingData } from "@/context/ReportingContext";
-import { useData } from "@/lib/data/DataProvider";
+import { useExpenses, useInvoices, useTasks, useWorkOrders } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";
 import {
   computeClientMargin,
@@ -60,7 +60,10 @@ export function ProjectMarginDrawer({
   );
   const isWindows = platform === "win32";
   const reporting = useReportingData();
-  const { invoices, workOrders, expenses, tasks } = useData();
+  const { invoices } = useInvoices();
+  const { workOrders } = useWorkOrders();
+  const { expenses } = useExpenses();
+  const { tasks } = useTasks();
   const [basis, setBasis] = useState<"accrual" | "cash">("accrual");
 
 

@@ -1,0 +1,461 @@
+/* ==========================================================================
+   Zentra Design System Tokens & Workspace Primitives (Light First + Dark Parity)
+   ========================================================================== */
+:root {
+  --sidebar-width: 0px;
+  --ui-radius-control: 12px;
+  --ui-radius-status-pill: 8px;
+  --ui-radius-card: 26px;
+  --ui-shadow: var(--ui-card-shadow);
+  --ui-shadow-md:
+    0px 0px 0px 1px rgba(0, 0, 0, 0.05),
+    0px 4px 12px -2px rgba(0, 0, 0, 0.07),
+    0px 16px 32px -8px rgba(0, 0, 0, 0.08);
+  --ui-shadow-pill: var(--ui-pill-shadow);
+  /* Unified 3D Keycap Tokens — shared identically by toggle active pills & all non-primary buttons */
+  --ui-keycap-bg: linear-gradient(180deg, #ffffff 0%, #f5f5f8 100%);
+  --ui-keycap-bg-hover: linear-gradient(180deg, #ffffff 0%, #f8f8fc 100%);
+  --ui-keycap-border: rgba(255, 255, 255, 0.95);
+  --ui-keycap-border-hover: color-mix(in srgb, var(--theme-accent-solid) 30%, rgba(255, 255, 255, 0.92));
+  --ui-keycap-shadow:
+    0 2px 6px -1px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.07),
+    0 0 0 1px rgba(0, 0, 0, 0.045),
+    inset 0 1px 0 #ffffff;
+  --ui-keycap-shadow-hover:
+    0 4px 10px -2px rgba(0, 0, 0, 0.16),
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--theme-accent-solid) 24%, rgba(0, 0, 0, 0.06)),
+    inset 0 1px 0 #ffffff;
+  --ui-keycap-shadow-active:
+    inset 0 1px 3px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="dark"] {
+  --ui-shadow: var(--ui-card-shadow);
+  --ui-shadow-md:
+    0px 0px 0px 1px rgba(255, 255, 255, 0.08),
+    0px 12px 32px -6px rgba(0, 0, 0, 0.6);
+  --ui-shadow-pill: var(--ui-pill-shadow);
+  --ui-keycap-bg: linear-gradient(180deg, #2d3140 0%, #212430 100%);
+  --ui-keycap-bg-hover: linear-gradient(180deg, #34394b 0%, #262a38 100%);
+  --ui-keycap-border: rgba(255, 255, 255, 0.14);
+  --ui-keycap-border-hover: color-mix(in srgb, var(--theme-accent-solid) 42%, rgba(255, 255, 255, 0.2));
+  --ui-keycap-shadow:
+    0 2px 6px -1px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --ui-keycap-shadow-hover:
+    0 4px 10px -2px rgba(0, 0, 0, 0.48),
+    0 1px 3px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --ui-keycap-shadow-active:
+    inset 0 2px 4px rgba(0, 0, 0, 0.45),
+    0 0 0 rgba(0, 0, 0, 0);
+}
+
+.workspace-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 12px 34px 40px;
+}
+.workspace-page > :not([data-motion-surface]) {
+  margin-block: 0;
+}
+.workspace-page > [data-motion-surface="group"] {
+  margin-top: 0;
+}
+.workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  min-height: 54px;
+  padding-block: 4px;
+  margin-bottom: 0;
+}
+.workspace-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workspace-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.workspace-heading h1 {
+  font-family:
+    var(--font-inter),
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--ui-text);
+  margin: 0;
+}
+.workspace-heading p {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ui-muted);
+  max-width: 66ch;
+}
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-actions > div {
+  flex-wrap: wrap;
+}
+.workspace-form {
+  width: 100%;
+  max-width: none;
+}
+
+/* Zentra Circular Hairline Action & "..." Card Button (Unified 3D Keycap) */
+.zentra-circle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  background: var(--ui-keycap-bg);
+  border: 1px solid var(--ui-keycap-border);
+  color: var(--ui-text);
+  box-shadow: var(--ui-keycap-shadow);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.zentra-circle-btn:hover:not(:disabled) {
+  background: var(--ui-keycap-bg-hover);
+  border-color: var(--ui-keycap-border-hover);
+  color: var(--ui-text);
+  box-shadow: var(--ui-keycap-shadow-hover);
+}
+.zentra-circle-btn:active:not(:disabled) {
+  box-shadow: var(--ui-keycap-shadow-active);
+}
+.zentra-circle-btn--sm {
+  width: 34px;
+  height: 34px;
+}
+.zentra-circle-btn--elevated {
+  width: 34px;
+  height: 34px;
+}
+.zentra-circle-btn--elevated:hover {
+  color: var(--theme-accent);
+}
+
+/* Zentra Floating 3D Metric / Delta / Peak Pill Badge */
+.zentra-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: var(--ui-keycap-bg);
+  border: 1px solid var(--ui-keycap-border);
+  box-shadow: var(--ui-keycap-shadow);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--ui-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Unified 3D Squircle Status Pills */
+.ui-status-pill {
+  --pill-bg: var(--ui-keycap-bg);
+  --pill-border: var(--ui-keycap-border);
+  --pill-text: var(--ui-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--ui-radius-status-pill);
+  background: var(--pill-bg);
+  border: 1px solid var(--pill-border);
+  color: var(--pill-text);
+  box-shadow:
+    0 2px 4px -1px rgba(0, 0, 0, 0.11),
+    0 1px 1.5px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:root[data-theme="dark"] .ui-status-pill {
+  --pill-text: #d4d8e4;
+  box-shadow:
+    0 2px 5px -1px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ui-status-pill--interactive {
+  cursor: pointer;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    filter var(--motion-fast) var(--motion-ease);
+}
+.ui-status-pill--interactive:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+  filter: brightness(1.03);
+}
+.ui-status-pill--interactive:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.ui-status-pill--neutral {
+  --pill-bg: var(--ui-keycap-bg);
+  --pill-border: var(--ui-keycap-border);
+  --pill-text: var(--ui-secondary);
+}
+:root[data-theme="dark"] .ui-status-pill--neutral {
+  --pill-text: #d4d8e4;
+}
+
+.ui-status-pill--emerald {
+  --pill-bg: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%);
+  --pill-border: #a7f3d0;
+  --pill-text: #047857;
+}
+:root[data-theme="dark"] .ui-status-pill--emerald {
+  --pill-bg: linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, rgba(5, 150, 105, 0.16) 100%);
+  --pill-border: rgba(52, 211, 153, 0.34);
+  --pill-text: #6ee7b7;
+}
+
+.ui-status-pill--blue {
+  --pill-bg: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  --pill-border: #bfdbfe;
+  --pill-text: #1d4ed8;
+}
+:root[data-theme="dark"] .ui-status-pill--blue {
+  --pill-bg: linear-gradient(180deg, rgba(59, 130, 246, 0.24) 0%, rgba(37, 99, 235, 0.16) 100%);
+  --pill-border: rgba(96, 165, 250, 0.34);
+  --pill-text: #93c5fd;
+}
+
+.ui-status-pill--amber {
+  --pill-bg: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  --pill-border: #fde68a;
+  --pill-text: #b45309;
+}
+:root[data-theme="dark"] .ui-status-pill--amber {
+  --pill-bg: linear-gradient(180deg, rgba(245, 158, 11, 0.24) 0%, rgba(217, 119, 6, 0.16) 100%);
+  --pill-border: rgba(251, 191, 36, 0.34);
+  --pill-text: #fcd34d;
+}
+
+.ui-status-pill--orange {
+  --pill-bg: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
+  --pill-border: #fed7aa;
+  --pill-text: #c2410c;
+}
+:root[data-theme="dark"] .ui-status-pill--orange {
+  --pill-bg: linear-gradient(180deg, rgba(249, 115, 22, 0.24) 0%, rgba(234, 88, 12, 0.16) 100%);
+  --pill-border: rgba(251, 146, 60, 0.36);
+  --pill-text: #fdba74;
+}
+
+.ui-status-pill--rose {
+  --pill-bg: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+  --pill-border: #fecdd3;
+  --pill-text: #be123c;
+}
+:root[data-theme="dark"] .ui-status-pill--rose {
+  --pill-bg: linear-gradient(180deg, rgba(244, 63, 94, 0.24) 0%, rgba(225, 29, 72, 0.16) 100%);
+  --pill-border: rgba(251, 113, 133, 0.36);
+  --pill-text: #fda4af;
+}
+
+.ui-status-pill--red {
+  --pill-bg: linear-gradient(180deg, #fef2f2 0%, #fee2e2 100%);
+  --pill-border: #fecaca;
+  --pill-text: #b91c1c;
+}
+:root[data-theme="dark"] .ui-status-pill--red {
+  --pill-bg: linear-gradient(180deg, rgba(239, 68, 68, 0.26) 0%, rgba(185, 28, 28, 0.18) 100%);
+  --pill-border: rgba(248, 113, 113, 0.38);
+  --pill-text: #fca5a5;
+}
+
+.ui-status-pill--purple {
+  --pill-bg: linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%);
+  --pill-border: #ddd6fe;
+  --pill-text: #6d28d9;
+}
+:root[data-theme="dark"] .ui-status-pill--purple {
+  --pill-bg: linear-gradient(180deg, rgba(139, 92, 246, 0.24) 0%, rgba(109, 40, 217, 0.16) 100%);
+  --pill-border: rgba(167, 139, 250, 0.36);
+  --pill-text: #c4b5fd;
+}
+
+.ui-status-pill--accent {
+  --pill-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme-accent-solid) 11%, #ffffff) 0%,
+    color-mix(in srgb, var(--theme-accent-solid) 18%, #ffffff) 100%
+  );
+  --pill-border: color-mix(in srgb, var(--theme-accent-solid) 28%, transparent);
+  --pill-text: var(--theme-accent-deep-solid);
+}
+:root[data-theme="dark"] .ui-status-pill--accent {
+  --pill-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme-accent-solid) 26%, #181a24) 0%,
+    color-mix(in srgb, var(--theme-accent-solid) 16%, #14161f) 100%
+  );
+  --pill-border: color-mix(in srgb, var(--theme-accent-solid) 42%, rgba(255, 255, 255, 0.12));
+  --pill-text: color-mix(in srgb, var(--theme-accent-solid) 55%, #ffffff);
+}
+
+/* Zentra 3D Tactile Neutral Control Pill (Matches Active Toggle Highlight 1:1) */
+.zentra-control-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 12px;
+  background: var(--ui-keycap-bg);
+  border: 1px solid var(--ui-keycap-border);
+  box-shadow: var(--ui-keycap-shadow);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ui-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.zentra-control-pill:hover:not(:disabled) {
+  translate: 0 -1px;
+  background: var(--ui-keycap-bg-hover);
+  border-color: var(--ui-keycap-border-hover);
+  box-shadow: var(--ui-keycap-shadow-hover);
+}
+.zentra-control-pill:active:not(:disabled) {
+  translate: 0 1px;
+  scale: 0.98;
+  box-shadow: var(--ui-keycap-shadow-active);
+}
+
+/* 3D Elevated Dropdown Control Pill (Period Selectors, Category Filters — Matches Active Toggle Highlight 1:1) */
+.zentra-control-pill--white {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--ui-keycap-bg);
+  border: 1px solid var(--ui-keycap-border);
+  box-shadow: var(--ui-keycap-shadow);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ui-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.zentra-control-pill--white:hover:not(:disabled) {
+  translate: 0 -1px;
+  background: var(--ui-keycap-bg-hover);
+  border-color: var(--ui-keycap-border-hover);
+  box-shadow: var(--ui-keycap-shadow-hover);
+}
+.zentra-control-pill--white:active:not(:disabled) {
+  translate: 0 1px;
+  scale: 0.98;
+  box-shadow: var(--ui-keycap-shadow-active);
+}
+
+/* Zentra 45-deg Up-Right Diagonal Hatched Bar Fills (High-Chroma Light & Dark) */
+.zentra-stripe-blue {
+  background-color: var(--data-blue);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}
+.zentra-stripe-blue-soft {
+  background-color: color-mix(in srgb, var(--data-blue), #ffffff 22%);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.38) 0px,
+    rgba(255, 255, 255, 0.38) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}
+.zentra-stripe-green {
+  background-color: var(--data-green);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}
+.zentra-stripe-pink {
+  background-color: var(--data-pink);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}
+.zentra-stripe-amber {
+  background-color: var(--data-amber);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}
+:root[data-theme="dark"] :is(
+  .zentra-stripe-blue,
+  .zentra-stripe-blue-soft,
+  .zentra-stripe-green,
+  .zentra-stripe-pink,
+  .zentra-stripe-amber
+) {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.24) 0px,
+    rgba(255, 255, 255, 0.24) 2.5px,
+    transparent 2.5px,
+    transparent 6px
+  );
+}

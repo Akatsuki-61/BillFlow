@@ -1,6 +1,6 @@
 "use client";
 
-import { useData } from "@/lib/data/DataProvider";
+import { useSettings } from "@/lib/data/DataProvider";
 import { useReportingData, ReportingGuard } from "@/context/ReportingContext";
 import { cashflowForecast } from "@/lib/cashflow-forecast";
 import { formatCents } from "@/lib/format";
@@ -8,7 +8,7 @@ import "./analytics.css";
 
 export function CashflowForecast() {
   const { invoices, workOrders } = useReportingData();
-  const { isLoading } = useData();
+  const { isLoading } = useSettings();
   const periods = cashflowForecast(invoices, workOrders);
 
   return (

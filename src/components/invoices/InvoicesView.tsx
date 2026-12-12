@@ -1,7 +1,21 @@
 "use client";
+import { useInvoiceRegister, type FilterTab } from "./useInvoiceRegister";
+import {
+  paymentDue,
+  invoiceTotals,
+  percentForCents,
+} from "@/lib/invoice-editor";
+import { PDF_BATCH_LIMIT } from "@/lib/invoice-limits";
+import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
+import {
+  InvoiceActionsMenu,
+  InvoiceStatusMenu,
+  type InvoiceMenu,
+} from "./InvoiceMenus";
+import { PaymentFields } from "./PaymentFields";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
-import { workspaceDraft } from "@/lib/workspace-drafts";
+import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
   ReportingGuard,
@@ -11,6 +25,7 @@ import {
 import { PhoneField } from "@/components/ui/PhoneField";
 import {
   InvoiceWorkflowSelect,
+  InvoiceStatusBulk,
   workflowStages,
 } from "./InvoiceStatusBulk";
 
@@ -32,19 +47,18 @@ import {
   EmptyState,
 } from "@/components/ui/Workspace";
 
+import {
+  SelectDropdown,
+  type SelectOption,
+} from "@/components/ui/SelectDropdown";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import {
   useToast,
   type ToastOptions,
   type ToastVariant,
 } from "@/context/ToastContext";
-import { AnimatePresence, m } from "motion/react";
-import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-  listRowTransition,
-} from "@/lib/motion";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { listRowTransition } from "@/lib/motion";
 import React, { useState, useEffect, useRef, useId, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -59,13 +73,11 @@ import {
   FileText,
   ExternalLink,
   CreditCard,
-  FolderOpen,
-  Paperclip,
-  UserPlus,
   Search,
   ChevronDown,
   RotateCcw,
   Upload,
+  Download,
   Eye,
   AlertTriangle,
   FileSpreadsheet,
@@ -77,22 +89,6 @@ import { useAiCapture } from "@/context/AiCaptureContext";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiPaymentSlipScanResult } from "@/types/ai";
 import dynamic from "next/dynamic";
-
-function isDeletedClientSnapshot(snapshot?: string | null): boolean {
-  if (!snapshot) return false;
-  try {
-    const parsed = JSON.parse(snapshot) as { deletedClient?: unknown };
-    return parsed?.deletedClient === true;
-  } catch {
-    return false;
-  }
-}
-
-const OverdueSummaryDialog = dynamic(
-  () =>
-    import("./OverdueSummaryDialog").then((m) => m.OverdueSummaryDialog),
-  { ssr: false, loading: () => null },
-);
 import {
   generateInvoicesCsv,
   generateInvoicesExcelWorkbook,
@@ -107,7 +103,8 @@ import {
   useClients,
   useCatalog,
   useSettings,
-  useData,
+  useTasks,
+  useDesktop,
 } from "@/lib/data/DataProvider";
 import {
   formatCents,
@@ -125,12 +122,27 @@ import {
 import type { AttachmentItem } from "@/types/workflow";
 import type { TaskItem } from "@/types/tasks";
 
-import "./invoices.css";
+function isDeletedClientSnapshot(snapshot?: string | null): boolean {
+  if (!snapshot) return false;
+  try {
+    const parsed = JSON.parse(snapshot) as { deletedClient?: unknown };
+    return parsed?.deletedClient === true;
+  } catch {
+    return false;
+  }
+}
 
-const InvoiceDocumentSheet = dynamic(
-  () => import("./InvoiceDocumentSheet"),
+const OverdueSummaryDialog = dynamic(
+  () => import("./OverdueSummaryDialog").then((m) => m.OverdueSummaryDialog),
   { ssr: false, loading: () => null },
 );
+
+import "./invoices.css";
+
+const InvoiceDocumentSheet = dynamic(() => import("./InvoiceDocumentSheet"), {
+  ssr: false,
+  loading: () => null,
+});
 const QuotesTab = dynamic(
   () => import("./QuotesTab").then((m) => m.QuotesTab),
   { ssr: false, loading: () => null },
@@ -150,41 +162,14 @@ const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   OVERDUE: "Overdue",
 };
 
-const INVOICE_STATUS_META: Record<
-  InvoiceStatus,
-  { dot: string; activeText: string }
-> = {
-  DRAFT: {
-    dot: "bg-neutral-400",
-    activeText: "text-content-neutral-800 dark:text-content-neutral-200",
-  },
-  UNPAID: {
-    dot: "bg-blue-500",
-    activeText: "text-blue-600 dark:text-blue-400",
-  },
-  ADVANCE_PAID: {
-    dot: "bg-amber-500",
-    activeText: "text-amber-600 dark:text-amber-400",
-  },
-  PAID: {
-    dot: "bg-emerald-500",
-    activeText: "text-emerald-600 dark:text-emerald-400",
-  },
-  OVERDUE: {
-    dot: "bg-rose-500",
-    activeText: "text-rose-600 dark:text-rose-400",
-  },
-};
-
-function computeAdvanceFromPercent(
+function paymentAmountForShare(
   amountCents: number,
-  remainingCents: number,
   percentStr: string,
 ): number {
   const parsed = Number.parseFloat(percentStr);
   if (!Number.isFinite(parsed) || parsed <= 0) return 0;
   const clamped = Math.min(100, Math.max(0, parsed));
-  return Math.min(remainingCents, Math.round((amountCents * clamped) / 100));
+  return Math.round((amountCents * clamped) / 100);
 }
 
 function computePercentFromAmount(
@@ -198,8 +183,13 @@ function computePercentFromAmount(
   return String(Number(pct.toFixed(2)));
 }
 
-type FilterTab =
-  "All Invoices" | "Advance Paid" | "Drafts" | "Overdue" | "Paid";
+const INVOICE_STATUS_FILTER_OPTIONS: SelectOption<FilterTab>[] = [
+  { value: "All Invoices", label: "All Invoices" },
+  { value: "Advance Paid", label: "Advance Paid" },
+  { value: "Drafts", label: "Drafts" },
+  { value: "Overdue", label: "Overdue" },
+  { value: "Paid", label: "Paid" },
+];
 
 interface LineItemDraft {
   id: string;
@@ -210,40 +200,23 @@ interface LineItemDraft {
   unitPrice: string;
 }
 
-interface FloatingActionMenuState {
-  invoice: InvoiceWithClient;
-  top?: number;
-  bottom?: number;
-  right: number;
-}
-
-interface FloatingStatusMenuState {
-  invoice: InvoiceWithClient;
-  top?: number;
-  bottom?: number;
-  left: number;
-}
-
-interface FloatingBulkStatusMenuState {
-  top?: number;
-  bottom?: number;
-  left: number;
-}
-
 export default function InvoicesView() {
   const reporting = useReportingData();
   const invoiceToolsId = useId();
-  const invoiceTools = useRef<HTMLDivElement>(null);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState<HTMLButtonElement | null>(
+    null,
+  );
+  const [importTrigger, setImportTrigger] = useState<HTMLButtonElement | null>(
+    null,
+  );
+  const reducedMotion = useReducedMotion();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const {
-    openDrawer: openSmartCapture,
-    pendingInvoiceDraft,
-    consumePendingInvoiceDraft,
-  } = useAiCapture();
+  const { pendingInvoiceDraft, consumePendingInvoiceDraft } = useAiCapture();
 
   const {
     invoices: allInvoices,
+    activeCurrency,
     createInvoice,
     updateInvoice,
     promoteClient,
@@ -259,14 +232,9 @@ export default function InvoicesView() {
   const { clients } = useClients();
   const { catalogItems } = useCatalog();
   const { settings } = useSettings();
-  const {
-    tasks,
-    workflow,
-    trackingOffers,
-    activeCurrency,
-    getUnbilledCompletedTasks,
-    isElectron,
-  } = useData();
+  const { tasks, workflow, trackingOffers, getUnbilledCompletedTasks } =
+    useTasks();
+  const { isElectron } = useDesktop();
 
   const [clientMode, setClientMode] = useState<"existing" | "new">("existing");
   const [clientName, setClientName] = useState("");
@@ -280,17 +248,9 @@ export default function InvoicesView() {
 
   const [activeTab, setActiveTab] = useState<FilterTab>("All Invoices");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bulkStatusMenu, setBulkStatusMenu] =
-    useState<FloatingBulkStatusMenuState | null>(null);
-  const [updatingBulkStatus, setUpdatingBulkStatus] = useState(false);
-  const [actionMenu, setActionMenu] = useState<FloatingActionMenuState | null>(
-    null,
-  );
-  const invoiceMenuTrigger = useRef<HTMLButtonElement | null>(null);
-  const [statusMenu, setStatusMenu] = useState<FloatingStatusMenuState | null>(
-    null,
-  );
+  const [bulkStatusIds, setBulkStatusIds] = useState<string[]>([]);
+  const [actionMenu, setActionMenu] = useState<InvoiceMenu | null>(null);
+  const [statusMenu, setStatusMenu] = useState<InvoiceMenu | null>(null);
   const [expiredInvoiceHighlight, setExpiredInvoiceHighlight] = useState<
     string | null
   >(null);
@@ -306,9 +266,9 @@ export default function InvoicesView() {
       : requestedViewParam === "recurring"
         ? "recurring"
         : "invoices";
-  const [viewMode, setViewMode] = useState<
-    "invoices" | "quotes" | "recurring"
-  >(resolvedViewMode);
+  const [viewMode, setViewMode] = useState<"invoices" | "quotes" | "recurring">(
+    resolvedViewMode,
+  );
   const [prevRequestedViewParam, setPrevRequestedViewParam] =
     useState(requestedViewParam);
   if (prevRequestedViewParam !== requestedViewParam) {
@@ -323,12 +283,13 @@ export default function InvoicesView() {
   const [showAddInvoiceModal, setShowAddInvoiceModal] =
     useState<boolean>(false);
   const [newCode, setNewCode] = useState("");
+  const editedInvoiceFields = useRef(false);
   const [newClientId, setNewClientId] = useState("");
   const [newCurrency, setNewCurrency] = useState<Currency>(
     settings?.defaultCurrency || activeCurrency || "USD",
   );
   const [newDueDate, setNewDueDate] = useState("");
-  const [newStatus, setNewStatus] = useState<InvoiceStatus>("UNPAID");
+  const [newStatus, setNewStatus] = useState<"DRAFT" | "UNPAID">("UNPAID");
   const [newLineItems, setNewLineItems] = useState<LineItemDraft[]>([
     { id: "1", description: "", quantity: 1, unitPrice: "" },
   ]);
@@ -342,7 +303,8 @@ export default function InvoicesView() {
     useState<InvoiceWorkflowStage | null>(null);
   const [newNotes, setNewNotes] = useState("");
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
-  const [hasInvoiceDraft, setHasInvoiceDraft] = useState(false);
+  const draftStore = useWorkspaceDraft("invoice");
+  const { setAvailable: setHasInvoiceDraft } = draftStore;
   const [linkedTaskIds, setLinkedTaskIds] = useState<string[]>([]);
 
   // Import Completed Tasks Dialog state
@@ -388,10 +350,8 @@ export default function InvoicesView() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentInvoice, setPaymentInvoice] =
     useState<InvoiceWithClient | null>(null);
-  const [paymentType, setPaymentType] = useState<"advance" | "balance">(
-    "advance",
-  );
-  const [paymentAdvancePercent, setPaymentAdvancePercent] = useState("30");
+  const paymentRequest = useRef<string | null>(null);
+  const [paymentShare, setPaymentShare] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
@@ -488,9 +448,7 @@ export default function InvoicesView() {
     try {
       const todayStr = localDateKey();
       if (type === "selected") {
-        const selected = allInvoices.filter((inv) =>
-          selectedIds.includes(inv.id),
-        );
+        const selected = allInvoices.filter((inv) => selectedSet.has(inv.id));
         if (selected.length === 0) {
           showToast("No invoices selected for export", "error");
           return;
@@ -595,19 +553,28 @@ export default function InvoicesView() {
   const handledNewQueryRef = useRef<string | null>(null);
 
   // Handle ?invoice=ID&preview=1 to automatically open the InvoiceDocumentSheet preview
-  const openPreview = useCallback(async (invoice: InvoiceWithClient) => {
-    try {
-      const detail = invoice.items !== undefined ? invoice
-        : (await window.billflow?.invoices.details([invoice.id]))?.[0];
-      if (detail) setPreviewInvoice(detail);
-    } catch {
-      showToast("Could not load the invoice. Try again.", "error");
-    }
-  }, [showToast]);
+  const openPreview = useCallback(
+    async (invoice: InvoiceWithClient) => {
+      try {
+        const detail =
+          invoice.items !== undefined
+            ? invoice
+            : (await window.billflow?.invoices.details([invoice.id]))?.[0];
+        if (detail) setPreviewInvoice(detail);
+      } catch {
+        showToast("Could not load the invoice. Try again.", "error");
+      }
+    },
+    [showToast],
+  );
 
-  const previewTargetInv = invoiceHighlightParam && previewParam === "1"
-    ? allInvoices.find((inv) => inv.id === invoiceHighlightParam) : undefined;
-  const previewQueryKey = previewTargetInv ? `${invoiceHighlightParam}:${previewParam}` : null;
+  const previewTargetInv =
+    invoiceHighlightParam && previewParam === "1"
+      ? allInvoices.find((inv) => inv.id === invoiceHighlightParam)
+      : undefined;
+  const previewQueryKey = previewTargetInv
+    ? `${invoiceHighlightParam}:${previewParam}`
+    : null;
   const previewedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!previewQueryKey) {
@@ -700,7 +667,9 @@ export default function InvoicesView() {
     importedFromQueryRef.current = importQueryKey;
 
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
+    due.setDate(
+      due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
+    );
     const defaultDueStr = localDateKey(due);
 
     const activeClients = clients.filter((c) => !c.archivedAt);
@@ -791,6 +760,7 @@ export default function InvoicesView() {
       .then((code) => setNewCode(code))
       .catch(() => setNewCode(`INV-${new Date().getFullYear()}-001`));
   }, [
+    setHasInvoiceDraft,
     importQueryKey,
     importTaskIdsParam,
     tasks,
@@ -812,17 +782,19 @@ export default function InvoicesView() {
         : false;
     const hasNotes = Boolean(
       newNotes.trim() ||
-      newDiscount.trim() ||
-      newDeliveryUrl.trim() ||
-      newPaymentUrl.trim() ||
-      newWorkflowStage,
+        newDiscount.trim() ||
+        newDeliveryUrl.trim() ||
+        newPaymentUrl.trim() ||
+        newWorkflowStage,
     );
-    return hasItems || hasClient || hasNotes;
+    return editedInvoiceFields.current || hasItems || hasClient || hasNotes;
   };
 
   const saveInvoiceDraft = async () => {
     if (!isInvoiceFormDirty()) return;
     const draft = {
+      newStatus,
+      newCode,
       clientMode,
       newClientId,
       clientName,
@@ -844,64 +816,69 @@ export default function InvoicesView() {
       newWorkflowStage,
       newNotes,
     };
-    try {
-      await workspaceDraft("billflow_draft_invoice", JSON.stringify(draft));
-      setHasInvoiceDraft(true);
-    } catch {}
-  };
-
-  const clearInvoiceDraft = async () => {
-    try {
-      await workspaceDraft("billflow_draft_invoice", null);
-    } catch {}
-    setHasInvoiceDraft(false);
+    return draftStore.save(draft);
   };
 
   const handleRestoreInvoiceDraft = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_invoice");
-      if (!saved) return;
-      const draft = JSON.parse(saved);
-      if (draft.clientMode !== undefined) setClientMode(draft.clientMode);
-      if (draft.newClientId !== undefined) setNewClientId(draft.newClientId);
-      if (draft.clientName !== undefined) setClientName(draft.clientName);
-      if (draft.clientEmail !== undefined) setClientEmail(draft.clientEmail);
-      if (draft.clientPhone !== undefined) setClientPhone(draft.clientPhone);
-      if (draft.clientWhatsApp !== undefined)
-        setClientWhatsApp(draft.clientWhatsApp);
-      if (draft.clientContact !== undefined)
-        setClientContact(draft.clientContact);
-      if (draft.clientCategory !== undefined)
-        setClientCategory(draft.clientCategory);
-      if (draft.newCurrency !== undefined) setNewCurrency(draft.newCurrency);
-      if (draft.newDueDate !== undefined) setNewDueDate(draft.newDueDate);
-      if (Array.isArray(draft.newLineItems) && draft.newLineItems.length > 0) {
-        setNewLineItems(draft.newLineItems);
+    const draft = await draftStore.read();
+    if (!draft) return;
+    const savedCode = draft.newCode?.trim();
+    let conflict = false;
+    if (savedCode) {
+      try {
+        // Trashed invoices reserve their codes and are absent from the register.
+        conflict = window.billflow
+          ? !(await window.billflow.invoices.codeAvailable(savedCode))
+          : allInvoices.some((invoice) => invoice.code === savedCode);
+        setNewCode(conflict ? await getNextInvoiceCode() : savedCode);
+      } catch {
+        showToast(
+          "Could not check the invoice code. Try restoring again.",
+          "error",
+        );
+        return;
       }
-      if (draft.newDiscount !== undefined) setNewDiscount(draft.newDiscount);
-      if (draft.newTaxRate !== undefined) setNewTaxRate(draft.newTaxRate);
-      if (draft.requireAdvance !== undefined)
-        setRequireAdvance(draft.requireAdvance);
-      if (draft.advancePercent !== undefined)
-        setAdvancePercent(draft.advancePercent);
-      if (draft.saveAsPermanentClient !== undefined)
-        setSaveAsPermanentClient(draft.saveAsPermanentClient);
-      if (draft.newPaymentUrl !== undefined)
-        setNewPaymentUrl(draft.newPaymentUrl);
-      if (draft.newWorkflowStage !== undefined)
-        setNewWorkflowStage(draft.newWorkflowStage);
-      if (draft.newDeliveryUrl !== undefined)
-        setNewDeliveryUrl(draft.newDeliveryUrl);
-      if (draft.newNotes !== undefined) setNewNotes(draft.newNotes);
-      showToast("Draft restored");
-    } catch {}
+    }
+    editedInvoiceFields.current = true;
+    setNewStatus(draft.newStatus);
+    setLinkedTaskIds(
+      draft.newLineItems.flatMap((item) =>
+        item.sourceTaskId ? [item.sourceTaskId] : [],
+      ),
+    );
+    setClientMode(draft.clientMode);
+    setNewClientId(draft.newClientId);
+    setClientName(draft.clientName);
+    setClientEmail(draft.clientEmail);
+    setClientPhone(draft.clientPhone);
+    setClientWhatsApp(draft.clientWhatsApp);
+    setClientContact(draft.clientContact);
+    setClientCategory(draft.clientCategory);
+    setNewCurrency(draft.newCurrency);
+    setNewDueDate(draft.newDueDate);
+    setNewLineItems(draft.newLineItems);
+    setNewDiscount(draft.newDiscount);
+    setNewTaxRate(draft.newTaxRate);
+    setRequireAdvance(draft.requireAdvance);
+    setAdvancePercent(draft.advancePercent);
+    setSaveAsPermanentClient(draft.saveAsPermanentClient);
+    setNewPaymentUrl(draft.newPaymentUrl);
+    setNewWorkflowStage(draft.newWorkflowStage);
+    setNewDeliveryUrl(draft.newDeliveryUrl);
+    setNewNotes(draft.newNotes);
+    if (conflict) {
+      showToast(
+        "Draft restored with a new invoice code. The original code is in use.",
+        "info",
+      );
+    } else showToast("Draft restored");
   };
 
-  const closeAddInvoiceModal = (saveDraft = true) => {
-    if (saveDraft) {
-      saveInvoiceDraft();
-    }
+  const closeAddInvoiceModal = async (saveDraft = true) => {
+    if (saveDraft && (isSubmittingNew || (await saveInvoiceDraft()) === false))
+      return;
     setNewStatus("UNPAID");
+    editedInvoiceFields.current = false;
     setShowAddInvoiceModal(false);
     setShowImportTasksModal(false);
     if (
@@ -920,41 +897,39 @@ export default function InvoicesView() {
     }
   };
 
+  const [receiptLoadFailed, setReceiptLoadFailed] = useState(false);
+  const [receiptAttempt, retryReceipts] = useState(0);
   // Load attachments when inspecting payments
   useEffect(() => {
     if (!inspectingInvoice || !workflow) return;
     let active = true;
     const fetchAttachments = async () => {
       setIsLoadingAttachments(true);
-      const map: Record<string, AttachmentItem[]> = {};
-      const payments = inspectingInvoice.payments || [];
-      for (const p of payments) {
-        try {
-          const list = await workflow.attachments.list({
-            type: "payment",
-            id: p.id,
-          });
-          if (active) map[p.id] = list;
-        } catch {
-          // ignore error
-        }
-      }
-      if (active) {
-        setPaymentAttachments(map);
-        setIsLoadingAttachments(false);
+      setReceiptLoadFailed(false);
+      try {
+        const receipts = await workflow.attachments.invoiceReceipts(
+          inspectingInvoice.id,
+        );
+        if (active) setPaymentAttachments(receipts);
+      } catch {
+        if (active) setReceiptLoadFailed(true);
+      } finally {
+        if (active) setIsLoadingAttachments(false);
       }
     };
     void fetchAttachments();
     return () => {
       active = false;
     };
-  }, [inspectingInvoice, workflow]);
+  }, [inspectingInvoice, workflow, receiptAttempt]);
 
   // When opening Add Invoice modal, prefill the next code
   const handleOpenAddModal = async () => {
     requestId.current = null;
     const activeClients = clients.filter((record) => !record.archivedAt);
-    setClientMode(clientFilterParam || activeClients.length ? "existing" : "new");
+    setClientMode(
+      clientFilterParam || activeClients.length ? "existing" : "new",
+    );
     setClientName("");
     setClientEmail("");
     setClientContact("");
@@ -964,7 +939,9 @@ export default function InvoicesView() {
     setNewStatus("UNPAID");
     setNewCurrency(settings?.defaultCurrency || activeCurrency || "USD");
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
+    due.setDate(
+      due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
+    );
     setNewDueDate(localDateKey(due));
     setNewLineItems([{ id: "1", description: "", quantity: 1, unitPrice: "" }]);
     setLinkedTaskIds([]);
@@ -994,7 +971,9 @@ export default function InvoicesView() {
         if (match.driveUrl) setNewDeliveryUrl(match.driveUrl);
       }
     } else {
-      const currentClient = activeClients.find((record) => record.id === newClientId);
+      const currentClient = activeClients.find(
+        (record) => record.id === newClientId,
+      );
       const targetClient = currentClient ?? activeClients[0];
       if (targetClient) {
         setNewClientId(targetClient.id);
@@ -1005,12 +984,7 @@ export default function InvoicesView() {
       }
     }
 
-    try {
-      const saved = await workspaceDraft("billflow_draft_invoice");
-      setHasInvoiceDraft(Boolean(saved));
-    } catch {
-      setHasInvoiceDraft(false);
-    }
+    await draftStore.read();
 
     setShowAddInvoiceModal(true);
   };
@@ -1046,7 +1020,9 @@ export default function InvoicesView() {
       : undefined;
 
     const due = new Date();
-    due.setDate(due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS));
+    due.setDate(
+      due.getDate() + (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
+    );
     const fallbackDueDate = localDateKey(due);
 
     const mappedItems: LineItemDraft[] =
@@ -1080,7 +1056,11 @@ export default function InvoicesView() {
         setClientPhone("");
         setClientWhatsApp("");
         setNewCurrency(
-          draft.currency || matchedClient.currency || settings?.defaultCurrency || activeCurrency || "USD",
+          draft.currency ||
+            matchedClient.currency ||
+            settings?.defaultCurrency ||
+            activeCurrency ||
+            "USD",
         );
         setNewDeliveryUrl(draft.deliveryUrl || matchedClient.driveUrl || "");
       } else if (draft.suggestedClient) {
@@ -1094,7 +1074,10 @@ export default function InvoicesView() {
         setClientCategory("Enterprise");
         setSaveAsPermanentClient(true);
         setNewCurrency(
-          draft.currency || settings?.defaultCurrency || activeCurrency || "USD",
+          draft.currency ||
+            settings?.defaultCurrency ||
+            activeCurrency ||
+            "USD",
         );
         setNewDeliveryUrl(draft.deliveryUrl || "");
       } else {
@@ -1127,6 +1110,7 @@ export default function InvoicesView() {
       .then((code) => setNewCode(code))
       .catch(() => setNewCode(`INV-${new Date().getFullYear()}-001`));
   }, [
+    setHasInvoiceDraft,
     pendingInvoiceDraft,
     consumePendingInvoiceDraft,
     clients,
@@ -1177,73 +1161,30 @@ export default function InvoicesView() {
     setShowAddInvoiceModal(true);
   };
 
-  // Filter invoices according to selected client, search query and tabs
-  const [invoicePage, setInvoicePage] = useState(1);
-  const filteredInvoices = allInvoices.filter((inv) => {
-    if (clientFilterParam && inv.clientId !== clientFilterParam) {
-      return false;
-    }
-    if (activeTab === "Advance Paid" && inv.status !== "ADVANCE_PAID")
-      return false;
-    if (activeTab === "Drafts" && inv.status !== "DRAFT") return false;
-    if (activeTab === "Overdue" && !isPastDue(inv)) return false;
-    if (activeTab === "Paid" && inv.status !== "PAID") return false;
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      const codeMatch = inv.code.toLowerCase().includes(q);
-      const clientMatch = inv.clientName.toLowerCase().includes(q);
-      const titleMatch = inv.title?.toLowerCase().includes(q);
-      const itemsMatch = (inv.itemDescriptions ?? inv.items?.map((item) => item.description))
-        ?.some((description) => description.toLowerCase().includes(q));
-      if (!codeMatch && !clientMatch && !titleMatch && !itemsMatch) {
-        return false;
-      }
-    }
-
-    return true;
-  });
-
-  const invoicePageCount = Math.max(1, Math.ceil(filteredInvoices.length / 50));
-  const visibleInvoicePage = Math.min(invoicePage, invoicePageCount);
-  const visibleInvoiceIndex = filteredInvoices.slice(
-    (visibleInvoicePage - 1) * 50,
-    visibleInvoicePage * 50,
+  const {
+    filteredInvoices,
+    selectedIds,
+    selectedSet,
+    setSelectedIds,
+    matchingIds,
+    visibleInvoicePage,
+    invoicePageCount,
+    setInvoicePage,
+    visibleInvoices,
+    currentPage,
+    loadingInvoiceRows,
+    retryInvoicePage,
+    handleSelectAll,
+    handleToggleSelect,
+    isAllSelected,
+  } = useInvoiceRegister(
+    allInvoices,
+    viewMode,
+    searchQuery,
+    activeTab,
+    clientFilterParam,
+    isElectron,
   );
-
-  const visibleInvoiceIds = JSON.stringify(visibleInvoiceIndex.map((invoice) => invoice.id));
-  const [invoicePageDetails, setInvoicePageDetails] = useState<{
-    source: InvoiceWithClient[];
-    ids: string;
-    records: Map<string, InvoiceWithClient>;
-    error?: string;
-  } | null>(null);
-  const [invoicePageRetry, retryInvoicePage] = useState(0);
-  useEffect(() => {
-    const ids = JSON.parse(visibleInvoiceIds) as string[];
-    if (!isElectron || !ids.length || !window.billflow?.invoices.details) return;
-    let active = true;
-    void window.billflow.invoices.details(ids).then((records) => {
-      if (!active) return;
-      setInvoicePageDetails({
-        source: allInvoices,
-        ids: visibleInvoiceIds,
-        records: new Map(records.map((record) => [record.id, record])),
-      });
-    }).catch(() => {
-      if (!active) return;
-      setInvoicePageDetails({ source: allInvoices, ids: visibleInvoiceIds, records: new Map(),
-        error: "Could not load invoice details." });
-    });
-    return () => { active = false; };
-  }, [allInvoices, visibleInvoiceIds, isElectron, invoicePageRetry]);
-  const currentPage = invoicePageDetails?.source === allInvoices && invoicePageDetails.ids === visibleInvoiceIds
-    ? invoicePageDetails : null;
-  const visibleInvoices = visibleInvoiceIndex.flatMap((invoice) => {
-    const detail = currentPage?.records.get(invoice.id);
-    return detail ? [detail] : invoice.items !== undefined ? [invoice] : [];
-  });
-  const loadingInvoiceRows = Boolean(visibleInvoiceIndex.length && !visibleInvoices.length);
 
   const activeClientFilterObj = clientFilterParam
     ? clients.find((c) => c.id === clientFilterParam)
@@ -1255,179 +1196,6 @@ export default function InvoicesView() {
     settings?.defaultCurrency ||
     clients[0]?.currency ||
     "USD";
-
-  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.checked) {
-      setSelectedIds(filteredInvoices.map((inv) => inv.id));
-    } else {
-      setSelectedIds([]);
-    }
-  };
-
-  const handleToggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
-    );
-  };
-
-  const isAllSelected =
-    filteredInvoices.length > 0 &&
-    filteredInvoices.every((inv) => selectedIds.includes(inv.id));
-
-  // Dismiss floating menus on scroll, resize, or Escape
-  useEffect(() => {
-    const handleCloseMenus = () => {
-      setActionMenu(null);
-      setStatusMenu(null);
-      setBulkStatusMenu(null);
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setActionMenu(null);
-        setStatusMenu(null);
-        setBulkStatusMenu(null);
-      }
-    };
-    window.addEventListener("scroll", handleCloseMenus, true);
-    window.addEventListener("resize", handleCloseMenus);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("scroll", handleCloseMenus, true);
-      window.removeEventListener("resize", handleCloseMenus);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
-
-  const handleToggleActionMenu = (
-    e: React.MouseEvent<HTMLButtonElement>,
-    inv: InvoiceWithClient,
-  ) => {
-    e.stopPropagation();
-    invoiceMenuTrigger.current = e.currentTarget;
-    if (actionMenu?.invoice.id === inv.id) {
-      setActionMenu(null);
-      return;
-    }
-    setStatusMenu(null);
-    setBulkStatusMenu(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const estimatedHeight =
-      415 +
-      (isElectron ? 44 : 0) +
-      (inv.payments && inv.payments.length > 0 ? 32 : 0) +
-      (!inv.clientId ? 32 : 0);
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    const spaceAbove = rect.top - 8;
-    const openUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
-
-    if (openUpward) {
-      setActionMenu({
-        invoice: inv,
-        bottom: Math.max(8, window.innerHeight - rect.top + 6),
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
-    } else {
-      const maxTop = Math.max(
-        8,
-        window.innerHeight - Math.min(estimatedHeight, window.innerHeight * 0.85) - 8,
-      );
-      setActionMenu({
-        invoice: inv,
-        top: Math.max(8, Math.min(rect.bottom + 6, maxTop)),
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
-    }
-  };
-
-  const handleToggleStatusMenu = (
-    e: React.MouseEvent<HTMLButtonElement>,
-    inv: InvoiceWithClient,
-  ) => {
-    e.stopPropagation();
-    if (statusMenu?.invoice.id === inv.id) {
-      setStatusMenu(null);
-      return;
-    }
-    setActionMenu(null);
-    setBulkStatusMenu(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const estimatedHeight = 240;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpward =
-      spaceBelow < estimatedHeight && rect.top > estimatedHeight;
-
-    if (openUpward) {
-      setStatusMenu({
-        invoice: inv,
-        bottom: Math.max(8, window.innerHeight - rect.top + 6),
-        left: Math.max(8, rect.left),
-      });
-    } else {
-      setStatusMenu({
-        invoice: inv,
-        top: Math.max(8, rect.bottom + 6),
-        left: Math.max(8, rect.left),
-      });
-    }
-  };
-
-  const handleToggleBulkStatusMenu = (
-    e: React.MouseEvent<HTMLButtonElement>,
-  ) => {
-    e.stopPropagation();
-    if (bulkStatusMenu) {
-      setBulkStatusMenu(null);
-      return;
-    }
-    setActionMenu(null);
-    setStatusMenu(null);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const menuWidth = 240;
-    const estimatedHeight = 250;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpward =
-      spaceBelow < estimatedHeight && rect.top > estimatedHeight;
-    const clampedLeft = Math.max(
-      8,
-      Math.min(rect.left, window.innerWidth - menuWidth - 8),
-    );
-
-    if (openUpward) {
-      setBulkStatusMenu({
-        bottom: Math.max(8, window.innerHeight - rect.top + 6),
-        left: clampedLeft,
-      });
-    } else {
-      setBulkStatusMenu({
-        top: Math.max(8, rect.bottom + 6),
-        left: clampedLeft,
-      });
-    }
-  };
-
-  const handleBulkChangeStatus = async (nextStatus: InvoiceStatus) => {
-    if (selectedIds.length === 0 || updatingBulkStatus) return;
-    const targetIds = [...selectedIds];
-    setBulkStatusMenu(null);
-    setUpdatingBulkStatus(true);
-    try {
-      await window.billflow!.invoices.setStatuses(targetIds, nextStatus);
-      await refresh();
-      setSelectedIds([]);
-      showToast(
-        `Updated ${targetIds.length} invoice${targetIds.length === 1 ? "" : "s"} to ${INVOICE_STATUS_LABELS[nextStatus]}.`,
-        { type: "success", dedupeKey: "invoice-status-change" },
-      );
-    } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Failed to update invoice statuses.";
-      showToast(msg, { type: "error", dedupeKey: "invoice-status-change" });
-    } finally {
-      setUpdatingBulkStatus(false);
-    }
-  };
 
   // Quick Change Status
   const handleChangeStatus = async (id: string, nextStatus: InvoiceStatus) => {
@@ -1471,16 +1239,9 @@ export default function InvoicesView() {
           );
           return;
         }
-        const existingAdvance = inv.advanceCents ?? 0;
-        const targetAdvance =
-          existingAdvance > 0
-            ? existingAdvance
-            : Math.round(inv.amountCents * 0.5);
-        if (targetAdvance <= 0) {
-          showToast(
-            `Cannot mark ${inv.code} as Advance Paid because its invoice total is zero.`,
-            { type: "error", dedupeKey: "invoice-status-change" },
-          );
+        const targetAdvance = inv.advanceCents ?? 0;
+        if (!targetAdvance) {
+          showToast("Set an agreed advance in Edit Details first.", "error");
           return;
         }
         if (currentPaid >= targetAdvance && currentPaid > 0) {
@@ -1559,7 +1320,12 @@ export default function InvoicesView() {
               id: "1",
               description: inv.title || "Custom software freelancing work",
               quantity: 1,
-              unitPrice: ((inv.amountCents || 0) / 100).toFixed(2),
+              unitPrice: (
+                (inv.amountCents +
+                  (inv.discountCents ?? 0) -
+                  (inv.taxCents ?? 0)) /
+                100
+              ).toFixed(2),
             },
           ];
     setEditLineItems(items);
@@ -1573,14 +1339,14 @@ export default function InvoicesView() {
     );
     setEditTaxRate(
       inv.taxCents && baseBeforeTax > 0
-        ? ((inv.taxCents / baseBeforeTax) * 100).toFixed(1)
+        ? String(percentForCents(inv.taxCents, baseBeforeTax))
         : "",
     );
     if (inv.advanceCents && inv.advanceCents > 0) {
       setEditRequireAdvance(true);
       const pct =
         inv.amountCents > 0
-          ? Math.round((inv.advanceCents / inv.amountCents) * 100)
+          ? percentForCents(inv.advanceCents, inv.amountCents)
           : 50;
       setEditAdvancePercent(pct);
     } else {
@@ -1655,20 +1421,12 @@ export default function InvoicesView() {
   };
 
   // Math for Edit Invoice Modal
-  const editItemsSubtotal = editLineItems.reduce((sum, it) => {
-    const q = it.quantity > 0 ? it.quantity : 1;
-    const p = parseFloat(it.unitPrice) || 0;
-    return sum + q * p;
-  }, 0);
-  const editDiscountVal = parseFloat(editDiscount) || 0;
-  const editTaxableSubtotal = Math.max(0, editItemsSubtotal - editDiscountVal);
-  const editTaxVal =
-    editTaxableSubtotal * ((parseFloat(editTaxRate) || 0) / 100);
-  const editCalculatedTotal = Math.max(0, editTaxableSubtotal + editTaxVal);
-  const editAdvanceAmountDue = editRequireAdvance
-    ? editCalculatedTotal * (editAdvancePercent / 100)
-    : 0;
-  const editBalanceAmountDue = editCalculatedTotal - editAdvanceAmountDue;
+  const editTotals = invoiceTotals(
+    editLineItems,
+    editDiscount,
+    editTaxRate,
+    editRequireAdvance ? editAdvancePercent : 0,
+  );
 
   // Save Edit Changes
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -1691,14 +1449,12 @@ export default function InvoicesView() {
         unitPriceCents: parseAmountToCents(it.unitPrice || "0"),
       }));
 
-      const finalAmountCents = parseAmountToCents(
-        editCalculatedTotal.toFixed(2),
-      );
-      const discountCents = parseAmountToCents(editDiscountVal.toFixed(2));
-      const taxCents = parseAmountToCents(editTaxVal.toFixed(2));
-      const advanceCents = editRequireAdvance
-        ? parseAmountToCents(editAdvanceAmountDue.toFixed(2))
-        : 0;
+      const {
+        amountCents: finalAmountCents,
+        discountCents,
+        taxCents,
+        advanceCents,
+      } = editTotals;
 
       await updateInvoice(editingInvoice.id, {
         code: editCode.trim(),
@@ -1742,7 +1498,8 @@ export default function InvoicesView() {
       } else {
         await deleteInvoice(targets[0]);
       }
-      setSelectedIds((ids) => ids.filter((id) => !targets.includes(id)));
+      const movedIds = new Set(targets);
+      setSelectedIds((ids) => ids.filter((id) => !movedIds.has(id)));
       setTrashTargets([]);
       if (isElectron) {
         let undone = false;
@@ -2075,19 +1832,12 @@ export default function InvoicesView() {
   };
 
   // Math for Add Invoice Modal
-  const itemsSubtotal = newLineItems.reduce((sum, it) => {
-    const q = it.quantity > 0 ? it.quantity : 1;
-    const p = parseFloat(it.unitPrice) || 0;
-    return sum + q * p;
-  }, 0);
-  const discountVal = parseFloat(newDiscount) || 0;
-  const taxableSubtotal = Math.max(0, itemsSubtotal - discountVal);
-  const taxVal = taxableSubtotal * ((parseFloat(newTaxRate) || 0) / 100);
-  const calculatedTotal = Math.max(0, taxableSubtotal + taxVal);
-  const advanceAmountDue = requireAdvance
-    ? calculatedTotal * (advancePercent / 100)
-    : 0;
-  const balanceAmountDue = calculatedTotal - advanceAmountDue;
+  const newTotals = invoiceTotals(
+    newLineItems,
+    newDiscount,
+    newTaxRate,
+    requireAdvance ? advancePercent : 0,
+  );
 
   // Add Invoice Form Submit
   const handleAddInvoiceSubmit = async (e: React.FormEvent) => {
@@ -2122,12 +1872,12 @@ export default function InvoicesView() {
         ]),
       );
 
-      const finalAmountCents = parseAmountToCents(calculatedTotal.toFixed(2));
-      const discountCents = parseAmountToCents(discountVal.toFixed(2));
-      const taxCents = parseAmountToCents(taxVal.toFixed(2));
-      const advanceCents = requireAdvance
-        ? parseAmountToCents(advanceAmountDue.toFixed(2))
-        : 0;
+      const {
+        amountCents: finalAmountCents,
+        discountCents,
+        taxCents,
+        advanceCents,
+      } = newTotals;
 
       requestId.current ||= crypto.randomUUID();
       const created = await createInvoice({
@@ -2166,7 +1916,7 @@ export default function InvoicesView() {
         status: newStatus,
       });
 
-      clearInvoiceDraft();
+      await draftStore.clear();
       closeAddInvoiceModal(false);
       requestId.current = null;
       setNewLineItems([
@@ -2204,27 +1954,13 @@ export default function InvoicesView() {
     const today = localDateKey(new Date());
     setPaymentDate(today);
 
-    const paid = inv.paidCents || 0;
-    const remaining = Math.max(0, inv.amountCents - paid);
-    const defaultPercent = "30";
-    const mode: "advance" | "balance" =
-      targetType === "full" || (targetType !== "advance" && paid > 0)
-        ? "balance"
-        : "advance";
-
-    setPaymentAdvancePercent(defaultPercent);
-    setPaymentType(mode);
-
-    if (mode === "advance") {
-      const advCents = computeAdvanceFromPercent(
-        inv.amountCents,
-        remaining,
-        defaultPercent,
-      );
-      setPaymentAmount(advCents > 0 ? (advCents / 100).toFixed(2) : "");
-    } else {
-      setPaymentAmount((remaining / 100).toFixed(2));
-    }
+    const due = paymentDue(inv);
+    const initial =
+      targetType === "full" ? due.balance : due.advance || due.balance;
+    const amount = (initial / 100).toFixed(2);
+    paymentRequest.current = null;
+    setPaymentAmount(amount);
+    setPaymentShare(computePercentFromAmount(amount, inv.amountCents));
 
     setPaymentReference(
       `SLIP-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
@@ -2290,14 +2026,9 @@ export default function InvoicesView() {
       setSlipScanResult(scanned);
       if (scanned.amount) {
         setPaymentAmount(scanned.amount);
-        if (paymentType === "advance") {
-          setPaymentAdvancePercent(
-            computePercentFromAmount(
-              scanned.amount,
-              paymentInvoice.amountCents,
-            ),
-          );
-        }
+        setPaymentShare(
+          computePercentFromAmount(scanned.amount, paymentInvoice.amountCents),
+        );
       }
       if (scanned.paymentDate) setPaymentDate(scanned.paymentDate);
       if (scanned.reference) setPaymentReference(scanned.reference);
@@ -2340,7 +2071,10 @@ export default function InvoicesView() {
   const stageBrowserFile = async (file: File) => {
     const maxReceiptBytes = 20 * 1024 * 1024;
     if (file.size <= 0 || file.size > maxReceiptBytes) {
-      showToast("Receipt must be a non-empty file smaller than 20 MB.", "error");
+      showToast(
+        "Receipt must be a non-empty file smaller than 20 MB.",
+        "error",
+      );
       return;
     }
     if (workflow?.attachments?.stageFile) {
@@ -2441,15 +2175,8 @@ export default function InvoicesView() {
 
     setIsSubmittingPayment(true);
     try {
-      const projectedPaid = (paymentInvoice.paidCents || 0) + amountCents;
-      if (
-        paymentType === "advance" &&
-        projectedPaid < paymentInvoice.amountCents &&
-        (paymentInvoice.advanceCents || 0) !== projectedPaid
-      ) {
-        await updateInvoice(paymentInvoice.id, { advanceCents: projectedPaid });
-      }
-      const reqId = crypto.randomUUID();
+      // A receipt never changes invoice terms. Keep one key across retries.
+      const reqId = (paymentRequest.current ??= crypto.randomUUID());
       const res = await recordPayment({
         invoiceId: paymentInvoice.id,
         amountCents,
@@ -2584,32 +2311,33 @@ export default function InvoicesView() {
       {/* Zentra Top Header */}
       <PageHeader title="Invoices">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openSmartCapture}
-            className="zentra-control-pill hover:!border-accent/50"
-            title="Paste a screenshot or client message to auto-fill a new invoice"
-          >
-            <Sparkles className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-            <span>Smart Capture</span>
-          </button>
-          <InvoiceBulkImportControl
-            clients={clients}
-            defaultCurrency={(settings?.defaultCurrency || activeCurrency || "USD") as Currency}
-            defaultDueDays={settings?.defaultDueDays ?? 7}
-            createInvoice={createInvoice}
-            onImported={async (count) => {
-              await refresh();
-              showToast(`Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`);
-            }}
-            onError={(msg) => showToast(msg, "error")}
-          />
           <Button variant="primary" type="button" onClick={handleOpenAddModal}>
             <Plus className="w-4 h-4" strokeWidth={2.2} />
             <span>New Invoice</span>
           </Button>
         </div>
       </PageHeader>
+      <InvoiceBulkImportControl
+        hideTrigger
+        open={Boolean(importTrigger)}
+        returnFocusTo={importTrigger}
+        onOpenChange={(open) => {
+          if (!open) setImportTrigger(null);
+        }}
+        clients={clients}
+        defaultCurrency={
+          (settings?.defaultCurrency || activeCurrency || "USD") as Currency
+        }
+        defaultDueDays={settings?.defaultDueDays ?? 7}
+        createInvoice={createInvoice}
+        onImported={async (count) => {
+          await refresh();
+          showToast(
+            `Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`,
+          );
+        }}
+        onError={(msg) => showToast(msg, "error")}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3 w-full">
         <div className="flex flex-wrap items-center gap-2">
@@ -2643,59 +2371,123 @@ export default function InvoicesView() {
 
         {viewMode === "invoices" && (
           <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
-            <SegmentedControl
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search invoices and clients"
+                placeholder="Search invoices, clients..."
+                className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
+                style={{ paddingLeft: "38px" }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <SelectDropdown<FilterTab>
               value={activeTab}
               onChange={setActiveTab}
-              label="Invoice status"
-              options={(
-                [
-                  "All Invoices",
-                  "Advance Paid",
-                  "Drafts",
-                  "Overdue",
-                  "Paid",
-                ] as FilterTab[]
-              ).map((value) => ({ value, label: value }))}
+              options={INVOICE_STATUS_FILTER_OPTIONS}
+              ariaLabel="Invoice status"
+              renderValue={(opt) =>
+                opt?.value === "All Invoices"
+                  ? "Status: All"
+                  : `Status: ${opt?.label}`
+              }
+              buttonClassName="zentra-control-pill--white min-w-[144px]"
+              menuClassName="w-48"
             />
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Search invoices and clients"
-                  placeholder="Search invoices, clients..."
-                  className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-                  style={{ paddingLeft: "38px" }}
+            <div className="relative inline-block">
+              <button
+                onKeyDown={openMenuOnArrow}
+                type="button"
+                onClick={(e) =>
+                  setToolsMenuOpen(toolsMenuOpen ? null : e.currentTarget)
+                }
+                aria-haspopup="menu"
+                aria-expanded={!!toolsMenuOpen}
+                aria-controls={toolsMenuOpen ? invoiceToolsId : undefined}
+                className="zentra-control-pill--white"
+              >
+                <span>Tools</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`w-3.5 h-3.5 shrink-0 opacity-70 transition-transform duration-200 ${
+                    toolsMenuOpen ? "rotate-180" : ""
+                  }`}
                 />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
-                    aria-label="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <button type="button" popoverTarget={invoiceToolsId} className="zentra-control-pill">
-                Invoice Tools
               </button>
-              <div id={invoiceToolsId} ref={invoiceTools} popover="auto"
-                className="m-auto w-64 rounded-xl border border-line-neutral-200 bg-surface p-2 text-content-neutral-900 shadow-lg [position-area:bottom_span-left]">
-                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-                  invoiceTools.current?.hidePopover();
-                  setIsExportDialogOpen(true);
-                }}>Export invoices</button>
-                <button className="ui-button ui-button--ghost w-full justify-start" type="button" onClick={() => {
-                  invoiceTools.current?.hidePopover();
-                  setShowOverdueSummary(true);
-                }}>Overdue summary and CSV</button>
-              </div>
+
+              <AnimatePresence initial={false}>
+                {toolsMenuOpen && (
+                  <FloatingMenu
+                    id={invoiceToolsId}
+                    anchor={toolsMenuOpen}
+                    label="Invoice tools"
+                    align="right"
+                    onClose={() => setToolsMenuOpen(null)}
+                  >
+                    <div className="flex flex-col gap-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsMenuOpen(null);
+                          setImportTrigger(toolsMenuOpen);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                      >
+                        <Download
+                          className={`w-3.5 h-3.5 shrink-0 ${ACCENT_ICON_CLASS}`}
+                          aria-hidden="true"
+                        />
+                        <span>Bulk Import CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsMenuOpen(null);
+                          setIsExportDialogOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                      >
+                        <Upload
+                          className="w-3.5 h-3.5 shrink-0 opacity-75"
+                          aria-hidden="true"
+                        />
+                        <span>Export invoices</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setToolsMenuOpen(null);
+                          setShowOverdueSummary(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                      >
+                        <FileSpreadsheet
+                          className="w-3.5 h-3.5 shrink-0 opacity-75"
+                          aria-hidden="true"
+                        />
+                        <span>Overdue summary and CSV</span>
+                      </button>
+                    </div>
+                  </FloatingMenu>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         )}
@@ -2710,573 +2502,691 @@ export default function InvoicesView() {
         <RecurringRulesTab onInvoiceGenerated={() => setViewMode("invoices")} />
       ) : (
         <>
-
-      {/* Invoice register */}
-      <details open className="ui-card px-4 py-2">
-        <summary className="cursor-pointer text-sm font-medium">Billing summary and export status</summary>
-        <div className="mt-3 space-y-3">
-          <WorkspaceActivityPanel exportsOnly />
-      <ReportingGuard>
-        {(() => {
-          const issued = reporting.invoices.filter(
-            (inv) => inv.status !== "DRAFT",
-          );
-          const billed = issued.reduce((sum, inv) => sum + inv.amountCents, 0);
-          const collected = issued.reduce(
-            (sum, inv) => sum + (inv.paidCents ?? 0),
-            0,
-          );
-          const balance = (inv: (typeof issued)[number]) =>
-            Math.max(0, inv.amountCents - (inv.paidCents ?? 0));
-          const open = issued.filter((inv) => balance(inv) > 0);
-          const overdue = open.filter((inv) => isPastDue(inv));
-          const outstanding = open.reduce((sum, inv) => sum + balance(inv), 0);
-          const pastDue = overdue.reduce((sum, inv) => sum + balance(inv), 0);
-          const money = (value: number) => formatCents(value, primaryCurrency);
-          return (
-            <div className="kpi-strip grid grid-cols-1 lg:grid-cols-12 gap-3">
-              <section className="lg:col-span-5 ui-card kpi-strip-card">
-                <h2>Billed & Collected</h2>
-                <div>
-                  <div className="summary-value">{money(billed)}</div>
-                  <p className="summary-caption">
-                    {issued.length} issued invoice
-                    {issued.length === 1 ? "" : "s"} · {primaryCurrency}
-                  </p>
-                </div>
-                <DataBreakdown
-                  label="Share of total billed"
-                  total={billed}
-                  rows={[
-                    {
-                      label: "Collected",
-                      value: collected,
-                      display: money(collected),
-                      tone: "green",
-                    },
-                    {
-                      label: "Remaining balance",
-                      value: outstanding,
-                      display: money(outstanding),
-                      tone: "blue",
-                    },
-                  ]}
-                />
-              </section>
-              <section className="lg:col-span-4 ui-card kpi-strip-card">
-                <div className="flex items-center justify-between gap-2">
-                  <h2>Total Outstanding</h2>
-                  <span className="zentra-pill-badge">{open.length} open</span>
-                </div>
-                <div>
-                  <div className="summary-value">{money(outstanding)}</div>
-                  <p className="summary-caption">
-                    {open.length
-                      ? "Balances still to collect"
-                      : "All issued invoices are settled"}
-                  </p>
-                </div>
-                <DataBreakdown
-                  label="Outstanding balance by due status"
-                  total={outstanding}
-                  rows={[
-                    {
-                      label: "Within payment terms",
-                      value: outstanding - pastDue,
-                      display: money(outstanding - pastDue),
-                      tone: "blue",
-                    },
-                    {
-                      label: "Past due",
-                      value: pastDue,
-                      display: money(pastDue),
-                      tone: "pink",
-                    },
-                  ]}
-                />
-              </section>
-              <section className="lg:col-span-3 ui-card kpi-strip-card">
-                <div className="flex items-center justify-between gap-2">
-                  <h2>Overdue</h2>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleExportInvoicesCsv("overdue", "csv")}
-                      className="zentra-circle-btn zentra-circle-btn--sm text-content-neutral-600 hover:text-content-neutral-900"
-                      aria-label="Export overdue invoices to CSV"
-                      title="Export Overdue Invoices to CSV (.csv)"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleExportInvoicesCsv("overdue", "excel")
-                      }
-                      className="zentra-circle-btn zentra-circle-btn--sm hover:!border-accent/50 !text-accent-deep-solid dark:!text-accent"
-                      aria-label="Export overdue invoices to Excel"
-                      title="Convert & Export Overdue Invoices to Excel (.xls)"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowOverdueSummary(true)}
-                      className="zentra-circle-btn zentra-circle-btn--sm text-rose-600 hover:text-rose-700 dark:text-rose-400"
-                      aria-label="View Overdue Summary and Aging"
-                      title="View Overdue Summary and Aging Breakdown"
-                    >
-                      <AlertCircle className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <div className="summary-value">{money(pastDue)}</div>
-                  <p className="summary-caption mt-0.5">
-                    {overdue.length} past-due invoice
-                    {overdue.length === 1 ? "" : "s"}
-                  </p>
-                </div>
-                <MonthlyBars
-                  label={`Unpaid by due month · ${primaryCurrency}`}
-                  formatValue={money}
-                  points={recentMonths().map((month) => ({
-                    ...month,
-                    value: overdue
-                      .filter((inv) => inv.dueDate?.startsWith(month.key))
-                      .reduce((sum, inv) => sum + balance(inv), 0),
-                  }))}
-                />
-              </section>
-            </div>
-          );
-        })()}
-      </ReportingGuard>
-        </div>
-      </details>
-
-      <div className="ui-card record-list-card">
-        <div className="record-list-heading">
-          <div className="flex items-center gap-2.5">
-            <h3 className="text-[16px] font-medium tracking-[-0.02em] text-content-neutral-950">
-              Invoices
-            </h3>
-            <span className="record-count">
-              {filteredInvoices.length}{" "}
-              {filteredInvoices.length === 1 ? "record" : "records"}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedIds.length > 0 && (
-              <div className="flex items-center gap-2">
-                <span className="text-[12px] font-medium text-accent">
-                  {selectedIds.length} selected
-                </span>
-                {isElectron && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={exportingBatch}
-                      onClick={() => void exportSelectedPdfs()}
-                    >
-                      {exportingBatch ? "Exporting PDFs…" : "Export PDFs"}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      type="button"
-                      disabled={updatingBulkStatus}
-                      aria-haspopup="menu"
-                      aria-expanded={Boolean(bulkStatusMenu)}
-                      onClick={handleToggleBulkStatusMenu}
-                    >
-                      <span>{updatingBulkStatus ? "Updating…" : "Change status"}</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 opacity-70 transition-transform duration-150 ${
-                          bulkStatusMenu ? "rotate-180" : ""
-                        }`}
-                      />
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      onClick={() => setTrashTargets(selectedIds)}
-                    >
-                      Move to Trash
-                    </Button>
-                  </>
-                )}
-                <Button
-                  variant="secondary"
-                  size="small"
-                  type="button"
-                  onClick={() => handleExportInvoicesCsv("selected", "csv")}
-                  title="Export selected invoices to CSV (.csv)"
-                >
-                  <Upload className="w-3.5 h-3.5 text-accent" />
-                  <span>Export CSV</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  type="button"
-                  onClick={() => handleExportInvoicesCsv("selected", "excel")}
-                  title="Convert & export selected invoices to Excel (.xls)"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-accent" />
-                  <span>Export Excel</span>
-                </Button>
-              </div>
-            )}
-            {activeTab === "Overdue" && (
-              <Button
-                variant="secondary"
-                size="small"
-                type="button"
-                onClick={() => setShowOverdueSummary(true)}
-                className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
-                title="Open Overdue Summary & Aging Analysis"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Overdue Summary</span>
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <div className="record-table-scroll">
-          {invoicePageCount > 1 && (
-            <nav
-              aria-label="Invoice pages"
-              className="flex items-center justify-between gap-3 p-3 text-sm"
-            >
-              <button
-                type="button"
-                className="ui-button ui-button--secondary"
-                disabled={visibleInvoicePage === 1}
-                onClick={() => setInvoicePage(visibleInvoicePage - 1)}
-              >
-                Previous
-              </button>
-              <span>
-                Page {visibleInvoicePage} of {invoicePageCount} ·{" "}
-                {filteredInvoices.length} invoices
-              </span>
-              <button
-                type="button"
-                className="ui-button ui-button--secondary"
-                disabled={visibleInvoicePage === invoicePageCount}
-                onClick={() => setInvoicePage(visibleInvoicePage + 1)}
-              >
-                Next
-              </button>
-            </nav>
-          )}
-          <table className="record-table invoice-register">
-            <caption className="sr-only">
-              Invoices, collections and payment status
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col" className="record-selection">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected}
-                    onChange={handleSelectAll}
-                    aria-label="Select all invoices"
-                  />
-                </th>
-                <th scope="col">Client / Invoice</th>
-                <th scope="col">Work</th>
-                <th scope="col">Collection</th>
-                <th scope="col">Due date</th>
-                <th scope="col">Status</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredInvoices.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-0 text-center">
-                    <EmptyState
-                      title={
-                        allInvoices.length === 0
-                          ? "No invoices yet"
-                          : "No invoices found"
-                      }
-                      description={
-                        allInvoices.length === 0
-                          ? "Create your first invoice to generate itemized PDFs and track payments."
-                          : "No invoices matched the selected filter."
-                      }
-                      icon={<Receipt />}
-                    >
-                      {allInvoices.length === 0 && (
-                        <div className="flex items-center gap-2.5 mt-4">
-                          <Button
-                            variant="primary"
-                            onClick={handleOpenAddModal}
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span>New Invoice</span>
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              setPreviewInvoice(getSampleInvoice())
-                            }
-                          >
-                            <Eye className={`w-4 h-4 ${ACCENT_ICON_CLASS}`} />
-                            <span>Preview Template Design</span>
-                          </Button>
-                        </div>
-                      )}
-                    </EmptyState>
-                  </td>
-                </tr>
-              ) : loadingInvoiceRows ? (
-                <tr><td colSpan={7} className="py-8 text-center text-sm">
-                  {currentPage?.error ? (
-                    <button type="button" onClick={() => retryInvoicePage((value) => value + 1)}>
-                      Could not load invoice details. Retry
-                    </button>
-                  ) : <span role="status">Loading invoices…</span>}
-                </td></tr>
-              ) : (
-                visibleInvoices.map((inv, idx) => {
-                  const isSelected = selectedIds.includes(inv.id);
-                  const isHighlighted = highlightedInvoiceId === inv.id;
-                  const paidCents =
-                    inv.paidCents ??
-                    (inv.status === "PAID" ? inv.amountCents : 0);
-                  const balanceDueCents = Math.max(
-                    0,
-                    inv.amountCents - paidCents,
+          {/* Invoice register */}
+          <details open className="ui-card group/billing-summary px-4 py-2">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+                className="shrink-0 -rotate-90 text-content-neutral-500 group-open/billing-summary:rotate-0 motion-safe:transition-transform rtl:rotate-90"
+              />
+              <span>Billing summary and export status</span>
+            </summary>
+            <div className="mt-3 space-y-3">
+              <WorkspaceActivityPanel exportsOnly />
+              <ReportingGuard>
+                {(() => {
+                  const issued = reporting.invoices.filter(
+                    (inv) => inv.status !== "DRAFT",
                   );
-                  const paidPct =
-                    inv.amountCents > 0
-                      ? Math.min(
-                          100,
-                          Math.round((paidCents / inv.amountCents) * 100),
-                        )
-                      : inv.status === "PAID"
-                        ? 100
-                        : 0;
+                  const billed = issued.reduce(
+                    (sum, inv) => sum + inv.amountCents,
+                    0,
+                  );
+                  const collected = issued.reduce(
+                    (sum, inv) => sum + (inv.paidCents ?? 0),
+                    0,
+                  );
+                  const balance = (inv: (typeof issued)[number]) =>
+                    Math.max(0, inv.amountCents - (inv.paidCents ?? 0));
+                  const open = issued.filter((inv) => balance(inv) > 0);
+                  const overdue = open.filter((inv) => isPastDue(inv));
+                  const outstanding = open.reduce(
+                    (sum, inv) => sum + balance(inv),
+                    0,
+                  );
+                  const pastDue = overdue.reduce(
+                    (sum, inv) => sum + balance(inv),
+                    0,
+                  );
+                  const money = (value: number) =>
+                    formatCents(value, primaryCurrency);
                   return (
-                    <m.tr
-                      key={inv.id}
-                      initial={{ opacity: 0, y: 5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={listRowTransition(idx)}
-                      data-selected={isSelected || isHighlighted}
-                    >
-                      <td className="record-selection">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => handleToggleSelect(inv.id)}
-                          aria-label={`Select invoice ${inv.code}`}
+                    <div className="kpi-strip grid grid-cols-1 lg:grid-cols-12 gap-3">
+                      <section className="lg:col-span-5 ui-card kpi-strip-card">
+                        <h2>Billed & Collected</h2>
+                        <div>
+                          <div className="summary-value">{money(billed)}</div>
+                          <p className="summary-caption">
+                            {issued.length} issued invoice
+                            {issued.length === 1 ? "" : "s"} · {primaryCurrency}
+                          </p>
+                        </div>
+                        <DataBreakdown
+                          label="Share of total billed"
+                          total={billed}
+                          rows={[
+                            {
+                              label: "Collected",
+                              value: collected,
+                              display: money(collected),
+                              tone: "green",
+                            },
+                            {
+                              label: "Remaining balance",
+                              value: outstanding,
+                              display: money(outstanding),
+                              tone: "blue",
+                            },
+                          ]}
                         />
-                      </td>
-                      <td className="invoice-register-client">
-                        <div className="record-identity">
-                          <div className="record-avatar">
-                            <Receipt className="w-4 h-4" />
+                      </section>
+                      <section className="lg:col-span-4 ui-card kpi-strip-card">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2>Total Outstanding</h2>
+                          <span className="zentra-pill-badge">
+                            {open.length} open
+                          </span>
+                        </div>
+                        <div>
+                          <div className="summary-value">
+                            {money(outstanding)}
                           </div>
-                          <div className="min-w-0">
-                            {inv.clientId ? (
-                              <button
-                                type="button"
-                                className="record-title record-title-link"
-                                onClick={() =>
-                                  router.push(`/clients?client=${inv.clientId}`)
-                                }
-                              >
-                                {inv.clientName}
-                              </button>
-                            ) : (
-                              <p className="record-title">{inv.clientName}</p>
-                            )}
+                          <p className="summary-caption">
+                            {open.length
+                              ? "Balances still to collect"
+                              : "All issued invoices are settled"}
+                          </p>
+                        </div>
+                        <DataBreakdown
+                          label="Outstanding balance by due status"
+                          total={outstanding}
+                          rows={[
+                            {
+                              label: "Within payment terms",
+                              value: outstanding - pastDue,
+                              display: money(outstanding - pastDue),
+                              tone: "blue",
+                            },
+                            {
+                              label: "Past due",
+                              value: pastDue,
+                              display: money(pastDue),
+                              tone: "pink",
+                            },
+                          ]}
+                        />
+                      </section>
+                      <section className="lg:col-span-3 ui-card kpi-strip-card">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2>Overdue</h2>
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setPreviewInvoice(inv)}
-                              className="record-meta hover:!text-accent-deep-solid dark:hover:!text-accent hover:underline font-mono cursor-pointer text-left inline-flex items-center gap-1.5"
-                              title={`View invoice design ${inv.code}`}
+                              onClick={() =>
+                                handleExportInvoicesCsv("overdue", "csv")
+                              }
+                              className="zentra-circle-btn zentra-circle-btn--sm text-content-neutral-600 hover:text-content-neutral-900"
+                              aria-label="Export overdue invoices to CSV"
+                              title="Export Overdue Invoices to CSV (.csv)"
                             >
-                              <span>{inv.code}</span>
-                              {!inv.clientId &&
-                              !isDeletedClientSnapshot(inv.clientSnapshot)
-                                ? " · Temporary"
-                                : ""}
+                              <Upload className="w-3.5 h-3.5" />
                             </button>
-                            {inv.workflowStage && (
-                              <p className="record-meta">
-                                {workflowStages[inv.workflowStage]}
-                              </p>
-                            )}
-                            {(() => {
-                              const resolved = resolveDeliveryUrl(inv, {
-                                clients,
-                              });
-                              return resolved.hasLink ? (
-                                <button
-                                  type="button"
-                                  className="record-link"
-                                  onClick={(e) =>
-                                    openExternalLink(resolved.formattedUrl, e)
-                                  }
-                                  title={`${resolved.label}: ${resolved.url}`}
-                                >
-                                  {resolved.label}
-                                  <ExternalLink className="w-3 h-3" />
-                                </button>
-                              ) : null;
-                            })()}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleExportInvoicesCsv("overdue", "excel")
+                              }
+                              className="zentra-circle-btn zentra-circle-btn--sm hover:!border-accent/50 !text-accent-deep-solid dark:!text-accent"
+                              aria-label="Export overdue invoices to Excel"
+                              title="Convert & Export Overdue Invoices to Excel (.xls)"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowOverdueSummary(true)}
+                              className="zentra-circle-btn zentra-circle-btn--sm text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                              aria-label="View Overdue Summary and Aging"
+                              title="View Overdue Summary and Aging Breakdown"
+                            >
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
-                        {trackingOffers.some((offer) => offer.invoiceId === inv.id) && (
-                          <button type="button" className="mt-1 text-xs font-medium text-accent"
-                            onClick={() => window.dispatchEvent(new CustomEvent("billflow:review-tracking", { detail: inv.id }))}>
-                            Review task tracking
-                          </button>
-                        )}
-                      </td>
-                      <td className="invoice-register-work">
-                        <p
-                          className="record-secondary record-scope-text"
-                          title={
-                            inv.items
-                              ?.map((item) => item.description)
-                              .join(" · ") ||
-                            inv.title ||
-                            undefined
-                          }
-                        >
-                          {inv.items?.length
-                            ? inv.items[0].description
-                            : inv.title || "Freelance services"}
-                        </p>
-                        <p className="record-meta">
-                          {inv.items && inv.items.length > 1
-                            ? `+ ${inv.items.length - 1} more ${inv.items.length === 2 ? "deliverable" : "deliverables"}`
-                            : inv.items?.[0]?.quantity &&
-                                inv.items[0].quantity > 1
-                              ? `Quantity ${inv.items[0].quantity}`
-                              : "1 deliverable"}
-                        </p>
-                      </td>
-                      <td className="invoice-register-collection">
-                        <div className="record-collection-heading">
-                          <strong className="record-amount">
-                            <ReportedMoney
-                              cents={inv.amountCents}
-                              currency={inv.currency}
-                            />
-                          </strong>
-                          <span className="record-meta">{paidPct}% paid</span>
-                        </div>
-                        <div
-                          className="record-collection-track"
-                          role="progressbar"
-                          aria-label={`${inv.code} collected`}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={paidPct}
-                        >
-                          <div style={{ width: `${paidPct}%` }} />
-                        </div>
-                        <p className="record-meta tabular-nums">
-                          {paidCents > 0
-                            ? `${formatCents(paidCents, inv.currency)} received`
-                            : "No payments recorded"}
-                        </p>
-                        {balanceDueCents > 0 && paidCents > 0 && (
-                          <p className="record-meta tabular-nums">
-                            {formatCents(balanceDueCents, inv.currency)}{" "}
-                            remaining
+                        <div>
+                          <div className="summary-value">{money(pastDue)}</div>
+                          <p className="summary-caption mt-0.5">
+                            {overdue.length} past-due invoice
+                            {overdue.length === 1 ? "" : "s"}
                           </p>
+                        </div>
+                        <MonthlyBars
+                          label={`Unpaid by due month · ${primaryCurrency}`}
+                          formatValue={money}
+                          points={recentMonths().map((month) => ({
+                            ...month,
+                            value: overdue
+                              .filter((inv) =>
+                                inv.dueDate?.startsWith(month.key),
+                              )
+                              .reduce((sum, inv) => sum + balance(inv), 0),
+                          }))}
+                        />
+                      </section>
+                    </div>
+                  );
+                })()}
+              </ReportingGuard>
+            </div>
+          </details>
+
+          <div className="ui-card record-list-card">
+            <div className="record-list-heading">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-[16px] font-medium tracking-[-0.02em] text-content-neutral-950">
+                  Invoices
+                </h3>
+                <span className="record-count">
+                  {filteredInvoices.length}{" "}
+                  {filteredInvoices.length === 1 ? "record" : "records"}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedIds.length > 0 && (
+                  <div className="flex items-center flex-wrap gap-2">
+                    {isAllSelected &&
+                      selectedIds.length < filteredInvoices.length && (
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          onClick={() => setSelectedIds([...matchingIds])}
+                        >
+                          Select all {filteredInvoices.length} matching
+                        </Button>
+                      )}
+                    <Button
+                      variant="ghost"
+                      size="small"
+                      onClick={() => setSelectedIds([])}
+                    >
+                      Clear selection
+                    </Button>
+                    <span className="text-[12px] font-medium text-accent">
+                      {selectedIds.length} selected ·{" "}
+                      {selectedIds.length -
+                        visibleInvoices.filter((i) => selectedSet.has(i.id))
+                          .length}{" "}
+                      on other pages
+                    </span>
+                    {isElectron && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          disabled={
+                            exportingBatch ||
+                            selectedIds.length > PDF_BATCH_LIMIT
+                          }
+                          onClick={() => void exportSelectedPdfs()}
+                        >
+                          {exportingBatch
+                            ? "Exporting PDFs…"
+                            : selectedIds.length > PDF_BATCH_LIMIT
+                              ? `Export PDFs (max ${PDF_BATCH_LIMIT})`
+                              : "Export PDFs"}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => setBulkStatusIds(selectedIds)}
+                        >
+                          Change status
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          onClick={() => setTrashTargets(selectedIds)}
+                        >
+                          Move to Trash
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      type="button"
+                      onClick={() => handleExportInvoicesCsv("selected", "csv")}
+                      title="Export selected invoices to CSV (.csv)"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-accent" />
+                      <span>Export CSV</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      type="button"
+                      onClick={() =>
+                        handleExportInvoicesCsv("selected", "excel")
+                      }
+                      title="Convert & export selected invoices to Excel (.xls)"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-accent" />
+                      <span>Export Excel</span>
+                    </Button>
+                  </div>
+                )}
+                {activeTab === "Overdue" && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    type="button"
+                    onClick={() => setShowOverdueSummary(true)}
+                    className="text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900"
+                    title="Open Overdue Summary & Aging Analysis"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Overdue Summary</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="record-table-scroll">
+              {invoicePageCount > 1 && (
+                <nav
+                  aria-label="Invoice pages"
+                  className="flex items-center justify-between gap-3 p-3 text-sm"
+                >
+                  <button
+                    type="button"
+                    className="ui-button ui-button--secondary"
+                    disabled={visibleInvoicePage === 1}
+                    onClick={() => setInvoicePage(visibleInvoicePage - 1)}
+                  >
+                    Previous
+                  </button>
+                  <span>
+                    Page {visibleInvoicePage} of {invoicePageCount} ·{" "}
+                    {filteredInvoices.length} invoices
+                  </span>
+                  <button
+                    type="button"
+                    className="ui-button ui-button--secondary"
+                    disabled={visibleInvoicePage === invoicePageCount}
+                    onClick={() => setInvoicePage(visibleInvoicePage + 1)}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
+              <table className="record-table invoice-register">
+                <caption className="sr-only">
+                  Invoices, collections and payment status
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className="record-selection">
+                      <input
+                        type="checkbox"
+                        checked={isAllSelected}
+                        onChange={handleSelectAll}
+                        aria-label="Select invoices on this page"
+                        disabled={!visibleInvoices.length}
+                        ref={(el) => {
+                          if (el)
+                            el.indeterminate =
+                              !isAllSelected &&
+                              visibleInvoices.some((i) =>
+                                selectedSet.has(i.id),
+                              );
+                        }}
+                      />
+                    </th>
+                    <th scope="col">Client / Invoice</th>
+                    <th scope="col">Work</th>
+                    <th scope="col">Collection</th>
+                    <th scope="col">Due date</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredInvoices.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-0 text-center">
+                        <EmptyState
+                          title={
+                            allInvoices.length === 0
+                              ? "No invoices yet"
+                              : "No invoices found"
+                          }
+                          description={
+                            allInvoices.length === 0
+                              ? "Create your first invoice to generate itemized PDFs and track payments."
+                              : "No invoices matched the selected filter."
+                          }
+                          icon={<Receipt />}
+                        >
+                          {allInvoices.length === 0 && (
+                            <div className="flex items-center gap-2.5 mt-4">
+                              <Button
+                                variant="primary"
+                                onClick={handleOpenAddModal}
+                              >
+                                <Plus className="w-4 h-4" />
+                                <span>New Invoice</span>
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  setPreviewInvoice(getSampleInvoice())
+                                }
+                              >
+                                <Eye
+                                  className={`w-4 h-4 ${ACCENT_ICON_CLASS}`}
+                                />
+                                <span>Preview Template Design</span>
+                              </Button>
+                            </div>
+                          )}
+                        </EmptyState>
+                      </td>
+                    </tr>
+                  ) : loadingInvoiceRows ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-sm">
+                        {currentPage?.error ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              retryInvoicePage((value) => value + 1)
+                            }
+                          >
+                            Could not load invoice details. Retry
+                          </button>
+                        ) : (
+                          <span role="status">Loading invoices…</span>
                         )}
                       </td>
-                      <td className="record-date">
-                        {formatDateDisplay(inv.dueDate)}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="record-status"
-                          data-status={inv.status.toLowerCase()}
-                          onClick={(e) => handleToggleStatusMenu(e, inv)}
-                          aria-haspopup="true"
-                          aria-expanded={statusMenu?.invoice.id === inv.id}
-                          title="Change invoice status"
-                        >
-                          <span
-                            className="record-status-dot"
-                            aria-hidden="true"
-                          />
-                          <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
-                          <ChevronDown className="w-3 h-3 opacity-50" />
-                        </button>
-                      </td>
-                      <td>
-                        <div className="record-actions">
-                          {inv.status !== "PAID" && inv.status !== "DRAFT" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleOpenPayment(inv)}
-                              title={`Record payment for ${inv.code}`}
-                            >
-                              <CreditCard className="w-4 h-4" />
-                            </Button>
+                    </tr>
+                  ) : (
+                    visibleInvoices.map((inv, idx) => {
+                      const isSelected = selectedSet.has(inv.id);
+                      const isHighlighted = highlightedInvoiceId === inv.id;
+                      const paidCents =
+                        inv.paidCents ??
+                        (inv.status === "PAID" ? inv.amountCents : 0);
+                      const balanceDueCents = Math.max(
+                        0,
+                        inv.amountCents - paidCents,
+                      );
+                      const paidPct =
+                        inv.amountCents > 0
+                          ? Math.min(
+                              100,
+                              Math.round((paidCents / inv.amountCents) * 100),
+                            )
+                          : inv.status === "PAID"
+                            ? 100
+                            : 0;
+                      return (
+                        <m.tr
+                          key={inv.id}
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={listRowTransition(
+                            idx,
+                            Boolean(reducedMotion),
                           )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setActionMenu(null);
-                              setStatusMenu(null);
-                              setPreviewInvoice(inv);
-                            }}
-                            title={`View invoice design ${inv.code}`}
-                          >
-                            <Eye className={`w-4 h-4 ${ACCENT_ICON_CLASS}`} />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setActionMenu(null);
-                              setStatusMenu(null);
-                              handleOpenPdf(inv);
-                            }}
-                            title={`Open PDF for ${inv.code}`}
-                          >
-                            <FileText className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={(e) => handleToggleActionMenu(e, inv)}
-                            aria-haspopup="true"
-                            aria-expanded={actionMenu?.invoice.id === inv.id}
-                            title={`Actions for ${inv.code}`}
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </m.tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                          data-selected={isSelected || isHighlighted}
+                        >
+                          <td className="record-selection">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => handleToggleSelect(inv.id)}
+                              aria-label={`Select invoice ${inv.code}`}
+                            />
+                          </td>
+                          <td className="invoice-register-client">
+                            <div className="record-identity">
+                              <div className="record-avatar">
+                                <Receipt className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                {inv.clientId ? (
+                                  <button
+                                    type="button"
+                                    className="record-title record-title-link"
+                                    onClick={() =>
+                                      router.push(
+                                        `/clients?client=${inv.clientId}`,
+                                      )
+                                    }
+                                  >
+                                    {inv.clientName}
+                                  </button>
+                                ) : (
+                                  <p className="record-title">
+                                    {inv.clientName}
+                                  </p>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewInvoice(inv)}
+                                  className="record-meta hover:!text-accent-deep-solid dark:hover:!text-accent hover:underline font-mono cursor-pointer text-left inline-flex items-center gap-1.5"
+                                  title={`View invoice design ${inv.code}`}
+                                >
+                                  <span>{inv.code}</span>
+                                  {!inv.clientId &&
+                                  !isDeletedClientSnapshot(inv.clientSnapshot)
+                                    ? " · Temporary"
+                                    : ""}
+                                </button>
+                                {inv.workflowStage && (
+                                  <p className="record-meta">
+                                    {workflowStages[inv.workflowStage]}
+                                  </p>
+                                )}
+                                {(() => {
+                                  const resolved = resolveDeliveryUrl(inv, {
+                                    clients,
+                                  });
+                                  return resolved.hasLink ? (
+                                    <button
+                                      type="button"
+                                      className="record-link"
+                                      onClick={(e) =>
+                                        openExternalLink(
+                                          resolved.formattedUrl,
+                                          e,
+                                        )
+                                      }
+                                      title={`${resolved.label}: ${resolved.url}`}
+                                    >
+                                      {resolved.label}
+                                      <ExternalLink className="w-3 h-3" />
+                                    </button>
+                                  ) : null;
+                                })()}
+                              </div>
+                            </div>
+                            {trackingOffers.some(
+                              (offer) => offer.invoiceId === inv.id,
+                            ) && (
+                              <button
+                                type="button"
+                                className="mt-1 text-xs font-medium text-accent"
+                                onClick={() =>
+                                  window.dispatchEvent(
+                                    new CustomEvent(
+                                      "billflow:review-tracking",
+                                      { detail: inv.id },
+                                    ),
+                                  )
+                                }
+                              >
+                                Review task tracking
+                              </button>
+                            )}
+                          </td>
+                          <td className="invoice-register-work">
+                            <p
+                              className="record-secondary record-scope-text"
+                              title={
+                                inv.items
+                                  ?.map((item) => item.description)
+                                  .join(" · ") ||
+                                inv.title ||
+                                undefined
+                              }
+                            >
+                              {inv.items?.length
+                                ? inv.items[0].description
+                                : inv.title || "Freelance services"}
+                            </p>
+                            <p className="record-meta">
+                              {inv.items && inv.items.length > 1
+                                ? `+ ${inv.items.length - 1} more ${inv.items.length === 2 ? "deliverable" : "deliverables"}`
+                                : inv.items?.[0]?.quantity &&
+                                    inv.items[0].quantity > 1
+                                  ? `Quantity ${inv.items[0].quantity}`
+                                  : "1 deliverable"}
+                            </p>
+                          </td>
+                          <td className="invoice-register-collection">
+                            <div className="record-collection-heading">
+                              <strong className="record-amount">
+                                <ReportedMoney
+                                  cents={inv.amountCents}
+                                  currency={inv.currency}
+                                />
+                              </strong>
+                              <span className="record-meta">
+                                {paidPct}% paid
+                              </span>
+                            </div>
+                            <div
+                              className="record-collection-track"
+                              role="progressbar"
+                              aria-label={`${inv.code} collected`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={paidPct}
+                            >
+                              <div style={{ width: `${paidPct}%` }} />
+                            </div>
+                            <p className="record-meta tabular-nums">
+                              {paidCents > 0
+                                ? `${formatCents(paidCents, inv.currency)} received`
+                                : "No payments recorded"}
+                            </p>
+                            {balanceDueCents > 0 && paidCents > 0 && (
+                              <p className="record-meta tabular-nums">
+                                {formatCents(balanceDueCents, inv.currency)}{" "}
+                                remaining
+                              </p>
+                            )}
+                          </td>
+                          <td className="record-date">
+                            {formatDateDisplay(inv.dueDate)}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="record-status"
+                              data-status={inv.status.toLowerCase()}
+                              onKeyDown={openMenuOnArrow}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setStatusMenu(
+                                  statusMenu?.invoice.id === inv.id
+                                    ? null
+                                    : {
+                                        invoice: inv,
+                                        trigger: e.currentTarget,
+                                      },
+                                );
+                              }}
+                              aria-haspopup="menu"
+                              aria-expanded={statusMenu?.invoice.id === inv.id}
+                              title="Change invoice status"
+                            >
+                              <span
+                                className="record-status-dot"
+                                aria-hidden="true"
+                              />
+                              <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
+                              <ChevronDown className="w-3 h-3 opacity-50" />
+                            </button>
+                          </td>
+                          <td>
+                            <div className="record-actions">
+                              {inv.status !== "PAID" &&
+                                inv.status !== "DRAFT" && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleOpenPayment(inv)}
+                                    title={`Record payment for ${inv.code}`}
+                                  >
+                                    <CreditCard className="w-4 h-4" />
+                                  </Button>
+                                )}
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setActionMenu(null);
+                                  setStatusMenu(null);
+                                  setPreviewInvoice(inv);
+                                }}
+                                title={`View invoice design ${inv.code}`}
+                              >
+                                <Eye
+                                  className={`w-4 h-4 ${ACCENT_ICON_CLASS}`}
+                                />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setActionMenu(null);
+                                  setStatusMenu(null);
+                                  handleOpenPdf(inv);
+                                }}
+                                title={`Open PDF for ${inv.code}`}
+                              >
+                                <FileText className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onKeyDown={openMenuOnArrow}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActionMenu(
+                                    actionMenu?.invoice.id === inv.id
+                                      ? null
+                                      : {
+                                          invoice: inv,
+                                          trigger: e.currentTarget,
+                                        },
+                                  );
+                                }}
+                                aria-haspopup="menu"
+                                aria-expanded={
+                                  actionMenu?.invoice.id === inv.id
+                                }
+                                title={`Actions for ${inv.code}`}
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </td>
+                        </m.tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </>
       )}
 
@@ -3291,7 +3201,7 @@ export default function InvoicesView() {
                 </div>
                 <div>
                   <h3 className="text-base font-semibold text-content-neutral-900">
-                    New invoice
+                    {newStatus === "DRAFT" ? "Invoice draft" : "New invoice"}
                   </h3>
                   <p className="text-xs text-content-neutral-400">
                     Add services, set an advance, and create the invoice.
@@ -3299,7 +3209,7 @@ export default function InvoicesView() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {hasInvoiceDraft && (
+                {draftStore.available && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -3314,13 +3224,19 @@ export default function InvoicesView() {
                 )}
               </div>
             </div>
-            <form onSubmit={handleAddInvoiceSubmit} className="app-dialog-form">
+            <form
+              onChangeCapture={() => {
+                editedInvoiceFields.current = true;
+              }}
+              onSubmit={handleAddInvoiceSubmit}
+              className="app-dialog-form"
+            >
               <div className="app-dialog-body">
                 {/* Client Selection */}
                 <div className="space-y-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
                     Client Selection
-                  </label>
+                  </span>
                   <div className="flex gap-2">
                     <Button
                       type="button"
@@ -3356,7 +3272,7 @@ export default function InvoicesView() {
                         required
                         value={clientName}
                         onChange={(e) => setClientName(e.target.value)}
-                        placeholder="e.g. Acme Studio"
+                        placeholder="e.g. Kandy Spice Co."
                       />
                     </label>
                     <label className="space-y-1">
@@ -3373,7 +3289,7 @@ export default function InvoicesView() {
                         required
                         value={clientEmail}
                         onChange={(e) => setClientEmail(e.target.value)}
-                        placeholder="client@acme.com"
+                        placeholder="accounts@kandyspice.lk"
                       />
                     </label>
                     <label className="space-y-1">
@@ -3385,7 +3301,7 @@ export default function InvoicesView() {
                         className="ui-field w-full px-3.5"
                         value={clientContact}
                         onChange={(e) => setClientContact(e.target.value)}
-                        placeholder="John Doe"
+                        placeholder="e.g. Kavinda Fernando"
                       />
                     </label>
                     <label className="space-y-1">
@@ -3432,13 +3348,17 @@ export default function InvoicesView() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-target-client"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Target Client{" "}
                         <span className="text-content-rose-500 font-bold">
                           *
                         </span>
                       </label>
                       <select
+                        id="invoices-view-target-client"
                         required
                         value={newClientId}
                         onChange={(e) => {
@@ -3465,13 +3385,17 @@ export default function InvoicesView() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-invoice-code"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Invoice Code{" "}
                         <span className="text-content-rose-500 font-bold">
                           *
                         </span>
                       </label>
                       <input
+                        id="invoices-view-invoice-code"
                         type="text"
                         required
                         value={newCode}
@@ -3486,7 +3410,10 @@ export default function InvoicesView() {
                 {/* Currency & Dates */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label htmlFor="new-invoice-currency" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label
+                      htmlFor="new-invoice-currency"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                    >
                       Currency
                     </label>
                     <select
@@ -3506,10 +3433,14 @@ export default function InvoicesView() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label
+                      htmlFor="invoices-view-due-date"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                    >
                       Due Date
                     </label>
                     <input
+                      id="invoices-view-due-date"
                       type="date"
                       value={newDueDate}
                       onChange={(e) => setNewDueDate(e.target.value)}
@@ -3582,7 +3513,7 @@ export default function InvoicesView() {
                   <div className="space-y-2">
                     {newLineItems.map((item, index) => {
                       const q = item.quantity > 0 ? item.quantity : 1;
-                      const p = parseFloat(item.unitPrice) || 0;
+                      const p = parseAmountToCents(item.unitPrice);
                       const lineTotal = q * p;
 
                       return (
@@ -3598,6 +3529,7 @@ export default function InvoicesView() {
                             type="text"
                             required
                             placeholder="Deliverable description (e.g. Business website development)"
+                            aria-label={`Description for line ${index + 1}`}
                             value={item.description}
                             onChange={(e) =>
                               handleUpdateLineItem(item.id, {
@@ -3613,6 +3545,7 @@ export default function InvoicesView() {
                               min="1"
                               required
                               placeholder="Qty"
+                              aria-label={`Quantity for line ${index + 1}`}
                               value={item.quantity}
                               onChange={(e) =>
                                 handleUpdateLineItem(item.id, {
@@ -3630,6 +3563,7 @@ export default function InvoicesView() {
                               min="0"
                               required
                               placeholder="Unit Price"
+                              aria-label={`Unit price for line ${index + 1}`}
                               value={item.unitPrice}
                               onChange={(e) =>
                                 handleUpdateLineItem(item.id, {
@@ -3641,10 +3575,7 @@ export default function InvoicesView() {
                           </div>
 
                           <div className="w-24 text-right font-semibold text-content-neutral-800 text-xs">
-                            {formatCents(
-                              Math.round(lineTotal * 100),
-                              newCurrency,
-                            )}
+                            {formatCents(lineTotal, newCurrency)}
                           </div>
 
                           <Button
@@ -3675,11 +3606,15 @@ export default function InvoicesView() {
 
                 {/* Delivery Link */}
                 <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                  <label
+                    htmlFor="invoice-delivery-url"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+                  >
                     Delivery Location URL (Google Drive, GitHub repo, or Staging
                     URL)
                   </label>
                   <input
+                    id="invoice-delivery-url"
                     type="url"
                     value={newDeliveryUrl}
                     onChange={(e) => setNewDeliveryUrl(e.target.value)}
@@ -3711,7 +3646,7 @@ export default function InvoicesView() {
                   />
                 </div>
 
-                {/* Financial Summary & 50% Advance Requirement Box */}
+                {/* Financial summary and advance */}
                 <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/80 space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
@@ -3749,31 +3684,24 @@ export default function InvoicesView() {
                     <div className="flex justify-between text-content-neutral-600">
                       <span>Services Subtotal:</span>
                       <span>
-                        {formatCents(
-                          Math.round(itemsSubtotal * 100),
-                          newCurrency,
-                        )}
+                        {formatCents(newTotals.subtotal, newCurrency)}
                       </span>
                     </div>
 
-                    {discountVal > 0 && (
+                    {newTotals.discountCents > 0 && (
                       <div className="flex justify-between text-content-emerald-700 font-medium">
                         <span>Discount:</span>
                         <span>
-                          -
-                          {formatCents(
-                            Math.round(discountVal * 100),
-                            newCurrency,
-                          )}
+                          -{formatCents(newTotals.discountCents, newCurrency)}
                         </span>
                       </div>
                     )}
 
-                    {taxVal > 0 && (
+                    {newTotals.taxCents > 0 && (
                       <div className="flex justify-between text-content-neutral-600">
                         <span>Tax ({newTaxRate}%):</span>
                         <span>
-                          +{formatCents(Math.round(taxVal * 100), newCurrency)}
+                          +{formatCents(newTotals.taxCents, newCurrency)}
                         </span>
                       </div>
                     )}
@@ -3781,10 +3709,7 @@ export default function InvoicesView() {
                     <div className="flex justify-between text-sm font-bold text-content-neutral-900 pt-1 border-t border-line-neutral-200">
                       <span>Final Invoice Total:</span>
                       <span>
-                        {formatCents(
-                          Math.round(calculatedTotal * 100),
-                          newCurrency,
-                        )}
+                        {formatCents(newTotals.amountCents, newCurrency)}
                       </span>
                     </div>
                   </div>
@@ -3799,21 +3724,40 @@ export default function InvoicesView() {
                         className="w-4 h-4 rounded border-line-neutral-300 text-purple-600 focus:ring-purple-500/20 cursor-pointer accent-purple-600"
                       />
                       <span>
-                        Require 50% advance deposit before starting work
+                        Require an advance deposit before starting work
                       </span>
                     </label>
 
                     {requireAdvance && (
+                      <label className="flex items-center gap-2 text-xs font-medium">
+                        Deposit (%)
+                        <input
+                          type="number"
+                          required
+                          min="0.000001"
+                          max="100"
+                          step="any"
+                          className="ui-field w-28 px-2 tabular-nums"
+                          value={advancePercent || ""}
+                          onChange={(event) =>
+                            setAdvancePercent(
+                              Math.min(
+                                100,
+                                Math.max(0, Number(event.target.value)),
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    )}
+                    {requireAdvance && (
                       <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-surface-amber-50/60 border border-border-amber-200 text-xs">
                         <div>
                           <span className="text-[11px] text-content-amber-800 block">
-                            Advance Due (50%):
+                            Advance due ({advancePercent}%)
                           </span>
                           <span className="font-bold text-content-amber-900 text-sm">
-                            {formatCents(
-                              Math.round(advanceAmountDue * 100),
-                              newCurrency,
-                            )}
+                            {formatCents(newTotals.advanceCents, newCurrency)}
                           </span>
                         </div>
                         <div>
@@ -3821,10 +3765,7 @@ export default function InvoicesView() {
                             Remaining on Delivery:
                           </span>
                           <span className="font-bold text-content-neutral-800 text-sm">
-                            {formatCents(
-                              Math.round(balanceAmountDue * 100),
-                              newCurrency,
-                            )}
+                            {formatCents(newTotals.balance, newCurrency)}
                           </span>
                         </div>
                       </div>
@@ -3834,10 +3775,14 @@ export default function InvoicesView() {
 
                 {/* Notes */}
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label
+                    htmlFor="invoices-view-internal-notes"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                  >
                     Internal Notes
                   </label>
                   <textarea
+                    id="invoices-view-internal-notes"
                     rows={2}
                     value={newNotes}
                     onChange={(e) => setNewNotes(e.target.value)}
@@ -3860,9 +3805,10 @@ export default function InvoicesView() {
                   variant="secondary"
                   type="button"
                   onClick={() => {
-                    const targetClient = clients.find(
-                      (c) => c.id === newClientId,
-                    );
+                    const targetClient =
+                      clientMode === "existing"
+                        ? clients.find((c) => c.id === newClientId)
+                        : undefined;
                     const issueDate = new Date();
                     const defaultDueDate = new Date(issueDate);
                     defaultDueDate.setDate(
@@ -3875,19 +3821,18 @@ export default function InvoicesView() {
                       clientName:
                         targetClient?.name || clientName || "Client Name",
                       clientEmail: targetClient?.email || clientEmail || "",
-                      clientContactPerson: targetClient?.contactPerson || clientContact,
-                      clientId: newClientId || null,
+                      clientContactPerson:
+                        targetClient?.contactPerson || clientContact,
+                      clientId: targetClient?.id ?? null,
                       currency: newCurrency,
                       status: newStatus,
                       issueDate: localDateKey(issueDate),
                       dueDate: newDueDate || localDateKey(defaultDueDate),
-                      amountCents: Math.round(calculatedTotal * 100),
-                      advanceCents: requireAdvance
-                        ? Math.round(advanceAmountDue * 100)
-                        : 0,
+                      amountCents: newTotals.amountCents,
+                      advanceCents: requireAdvance ? newTotals.advanceCents : 0,
                       paidCents: 0,
-                      taxCents: Math.round(taxVal * 100),
-                      discountCents: Math.round(discountVal * 100),
+                      taxCents: newTotals.taxCents,
+                      discountCents: newTotals.discountCents,
                       notes: newNotes,
                       deliveryUrl:
                         newDeliveryUrl || settings?.defaultDeliveryUrl,
@@ -3917,7 +3862,11 @@ export default function InvoicesView() {
                   type="submit"
                   disabled={isSubmittingNew}
                 >
-                  {isSubmittingNew ? "Creating Invoice..." : "Create Invoice"}
+                  {isSubmittingNew
+                    ? "Saving…"
+                    : newStatus === "DRAFT"
+                      ? "Save draft"
+                      : "Create Invoice"}
                 </Button>
               </div>
             </form>
@@ -3978,274 +3927,40 @@ export default function InvoicesView() {
             </div>
             <form onSubmit={handlePaymentSubmit} className="app-dialog-form">
               <div className="app-dialog-body">
-                {(() => {
-                  const paidCents = paymentInvoice.paidCents || 0;
-                  const remainingCents = Math.max(
-                    0,
-                    paymentInvoice.amountCents - paidCents,
-                  );
-                  const parsedPct = Number.parseFloat(paymentAdvancePercent);
-                  const pctDisplay = Number.isFinite(parsedPct)
-                    ? Math.min(100, Math.max(0, parsedPct))
-                    : 0;
-                  const rawAdvanceCents = Math.round(
-                    (paymentInvoice.amountCents * pctDisplay) / 100,
-                  );
-                  const effectiveAdvanceCents = Math.min(
-                    remainingCents,
-                    rawAdvanceCents,
-                  );
-                  const typedAmountCents = paymentAmount.trim()
-                    ? Math.max(0, parseAmountToCents(paymentAmount))
-                    : 0;
-                  const displayedAdvanceCents = paymentAmount.trim()
-                    ? typedAmountCents
-                    : effectiveAdvanceCents;
-                  const currentBalancePaymentCents = paymentAmount.trim()
-                    ? typedAmountCents
-                    : 0;
-                  const maxAmountStr = (remainingCents / 100).toFixed(2);
-                  const maxAdvancePct =
-                    paymentInvoice.amountCents > 0
-                      ? Number(
-                          Math.min(
-                            100,
-                            (remainingCents / paymentInvoice.amountCents) * 100,
-                          ).toFixed(2),
-                        )
-                      : 100;
-                  const pendingPaymentCents =
-                    paymentType === "advance"
-                      ? displayedAdvanceCents
-                      : currentBalancePaymentCents;
-                  const projectedRemainingCents =
-                    paymentInvoice.amountCents -
-                    (pendingPaymentCents + paidCents);
-                  return (
-                    <>
-                      {/* Financial context */}
-                      <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1.5">
-                        <div className="flex justify-between text-content-neutral-600">
-                          <span>Total Billed:</span>
-                          <span>
-                            {formatCents(
-                              paymentInvoice.amountCents,
-                              paymentInvoice.currency,
-                            )}
-                          </span>
-                        </div>
-                        {paymentType === "advance" ? (
-                          <div className="flex justify-between text-content-amber-800 font-medium">
-                            <span>Required Advance:</span>
-                            <span>
-                              {formatCents(
-                                displayedAdvanceCents,
-                                paymentInvoice.currency,
-                              )}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="flex justify-between text-content-amber-800 font-medium">
-                            <span>Amount Received:</span>
-                            <span>
-                              {formatCents(
-                                currentBalancePaymentCents,
-                                paymentInvoice.currency,
-                              )}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex justify-between text-content-emerald-700 font-medium">
-                          <span>Already Paid:</span>
-                          <span>
-                            {formatCents(paidCents, paymentInvoice.currency)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-content-neutral-900 font-bold pt-1 border-t border-line-neutral-200">
-                          <span>Remaining Balance:</span>
-                          <span>
-                            {formatCents(
-                              projectedRemainingCents,
-                              paymentInvoice.currency,
-                            )}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Payment Type Selector & Advance Percentage */}
-                      <div className="space-y-3">
-                        <div className="space-y-1.5">
-                          <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                            Payment Type
-                          </span>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentType("advance");
-                                const calc = computeAdvanceFromPercent(
-                                  paymentInvoice.amountCents,
-                                  remainingCents,
-                                  paymentAdvancePercent,
-                                );
-                                setPaymentAmount(
-                                  calc > 0 ? (calc / 100).toFixed(2) : "",
-                                );
-                              }}
-                              aria-pressed={paymentType === "advance"}
-                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-                                paymentType === "advance"
-                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
-                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
-                              }`}
-                            >
-                              <div className="text-xs leading-tight">
-                                Advance Payment
-                              </div>
-                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
-                                Set percentage of total
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentType("balance");
-                                setPaymentAmount(
-                                  (remainingCents / 100).toFixed(2),
-                                );
-                              }}
-                              aria-pressed={paymentType === "balance"}
-                              className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-                                paymentType === "balance"
-                                  ? "border-accent bg-accent-faint text-content-neutral-900 font-semibold"
-                                  : "border-line-neutral-200 bg-surface-neutral-50 text-content-neutral-600 hover:bg-surface-neutral-100"
-                              }`}
-                            >
-                              <div className="text-xs leading-tight">
-                                Remaining Balance
-                              </div>
-                              <div className="text-[10px] text-content-neutral-400 font-normal mt-0.5">
-                                Full due:{" "}
-                                {formatCents(
-                                  remainingCents,
-                                  paymentInvoice.currency,
-                                )}
-                              </div>
-                            </button>
-                          </div>
-                        </div>
-
-                        {paymentType === "advance" && (
-                          <div className="space-y-1">
-                            <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                              Advance Percentage (%){" "}
-                              <span className="text-content-rose-500 font-bold">
-                                *
-                              </span>
-                            </label>
-                            <div className="flex items-center gap-3 flex-wrap">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0.01"
-                                max={maxAdvancePct}
-                                value={paymentAdvancePercent}
-                                onChange={(e) => {
-                                  const nextPct = e.target.value;
-                                  const parsed = Number.parseFloat(nextPct);
-                                  if (
-                                    Number.isFinite(parsed) &&
-                                    parsed > maxAdvancePct
-                                  ) {
-                                    setPaymentAdvancePercent(
-                                      String(maxAdvancePct),
-                                    );
-                                    setPaymentAmount(maxAmountStr);
-                                    return;
-                                  }
-                                  setPaymentAdvancePercent(nextPct);
-                                  const calc = computeAdvanceFromPercent(
-                                    paymentInvoice.amountCents,
-                                    remainingCents,
-                                    nextPct,
-                                  );
-                                  setPaymentAmount(
-                                    calc > 0 ? (calc / 100).toFixed(2) : "",
-                                  );
-                                }}
-                                className="ui-field w-24 px-3"
-                                placeholder="30"
-                              />
-                              <p className="text-[11px] text-content-neutral-500">
-                                {pctDisplay}% of{" "}
-                                {formatCents(
-                                  paymentInvoice.amountCents,
-                                  paymentInvoice.currency,
-                                )}{" "}
-                                ={" "}
-                                <span className="font-semibold text-content-neutral-800">
-                                  {formatCents(
-                                    displayedAdvanceCents,
-                                    paymentInvoice.currency,
-                                  )}
-                                </span>
-                                {rawAdvanceCents > remainingCents &&
-                                typedAmountCents <= remainingCents
-                                  ? " (capped at remaining balance)"
-                                  : ""}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Fields */}
-                      <div className="space-y-1">
-                        <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                          Amount Received ({paymentInvoice.currency}){" "}
-                          <span className="text-content-rose-500 font-bold">
-                            *
-                          </span>
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0.01"
-                          max={maxAmountStr}
-                          required
-                          value={paymentAmount}
-                          onChange={(e) => {
-                            const rawAmt = e.target.value;
-                            const nextAmt =
-                              rawAmt.trim() &&
-                              parseAmountToCents(rawAmt) > remainingCents
-                                ? maxAmountStr
-                                : rawAmt;
-                            setPaymentAmount(nextAmt);
-                            if (paymentType === "advance") {
-                              setPaymentAdvancePercent(
-                                computePercentFromAmount(
-                                  nextAmt,
-                                  paymentInvoice.amountCents,
-                                ),
-                              );
-                            }
-                          }}
-                          className="ui-field w-full px-3.5"
-                        />
-                      </div>
-                    </>
-                  );
-                })()}
+                <PaymentFields
+                  invoice={paymentInvoice}
+                  amount={paymentAmount}
+                  percent={paymentShare}
+                  onAmount={(amount) => {
+                    setPaymentAmount(amount);
+                    setPaymentShare(
+                      computePercentFromAmount(
+                        amount,
+                        paymentInvoice.amountCents,
+                      ),
+                    );
+                  }}
+                  onPercent={(percent) => {
+                    setPaymentShare(percent);
+                    const cents = paymentAmountForShare(
+                      paymentInvoice.amountCents,
+                      percent,
+                    );
+                    setPaymentAmount(cents ? (cents / 100).toFixed(2) : "");
+                  }}
+                />
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <label
+                      htmlFor="invoices-view-payment-date"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+                    >
                       Payment Date{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <input
+                      id="invoices-view-payment-date"
                       type="date"
                       required
                       value={paymentDate}
@@ -4255,10 +3970,14 @@ export default function InvoicesView() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <label
+                      htmlFor="invoices-view-reference-slip"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+                    >
                       Reference / Slip #
                     </label>
                     <input
+                      id="invoices-view-reference-slip"
                       type="text"
                       value={paymentReference}
                       onChange={(e) => setPaymentReference(e.target.value)}
@@ -4271,12 +3990,12 @@ export default function InvoicesView() {
                 {/* Payment Slip / Receipt Upload Zone */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
                       Payment Slip / Receipt Proof{" "}
                       <span className="text-content-neutral-400 font-normal lowercase">
                         (optional)
                       </span>
-                    </label>
+                    </span>
                     {selectedSlip && (
                       <span className="text-[11px] font-medium text-content-emerald-600 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Ready to attach
@@ -4315,10 +4034,12 @@ export default function InvoicesView() {
                       </div>
                       <div className="space-y-0.5">
                         <p className="text-xs font-semibold text-content-neutral-800">
-                          Click, drag &amp; drop, or paste (Cmd/Ctrl+V) payment slip
+                          Click, drag &amp; drop, or paste (Cmd/Ctrl+V) payment
+                          slip
                         </p>
                         <p className="text-[11px] text-content-neutral-400">
-                          Images auto-scan via local OCR to fill amount, date &amp; reference
+                          Images auto-scan via local OCR to fill amount, date
+                          &amp; reference
                         </p>
                       </div>
                     </div>
@@ -4340,7 +4061,9 @@ export default function InvoicesView() {
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {isElectron &&
-                            !selectedSlip.name.toLowerCase().endsWith(".pdf") && (
+                            !selectedSlip.name
+                              .toLowerCase()
+                              .endsWith(".pdf") && (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -4388,7 +4111,9 @@ export default function InvoicesView() {
                       {isScanningSlip && (
                         <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border-accent bg-accent-faint/40 text-xs text-accent">
                           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                          <span>Reading bank transfer slip with offline OCR…</span>
+                          <span>
+                            Reading bank transfer slip with offline OCR…
+                          </span>
                         </div>
                       )}
 
@@ -4475,6 +4200,8 @@ export default function InvoicesView() {
         {inspectingInvoice && (
           <PaymentInspectionModal
             invoice={inspectingInvoice}
+            error={receiptLoadFailed}
+            onRetry={() => retryReceipts((n) => n + 1)}
             paymentAttachments={paymentAttachments}
             isLoadingAttachments={isLoadingAttachments}
             isElectron={isElectron}
@@ -4482,7 +4209,9 @@ export default function InvoicesView() {
             onClose={() => setInspectingInvoice(null)}
             onUpdateInvoice={(updated) => setInspectingInvoice(updated)}
             onRefresh={refresh}
-            onAttachReceipt={(paymentId) => handleAttachReceiptToPayment(paymentId)}
+            onAttachReceipt={(paymentId) =>
+              handleAttachReceiptToPayment(paymentId)
+            }
             onReplaceReceipt={(paymentId, attachmentId) =>
               handleReplaceReceiptOnPayment(paymentId, attachmentId)
             }
@@ -4517,13 +4246,17 @@ export default function InvoicesView() {
                   {/* Invoice Code & Client & Currency */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-invoice-code-2"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Invoice Code{" "}
                         <span className="text-content-rose-500 font-bold">
                           *
                         </span>
                       </label>
                       <input
+                        id="invoices-view-invoice-code-2"
                         type="text"
                         required
                         value={editCode}
@@ -4533,10 +4266,14 @@ export default function InvoicesView() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-client"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Client
                       </label>
                       <select
+                        id="invoices-view-client"
                         value={editClientId}
                         onChange={(e) => {
                           const cid = e.target.value;
@@ -4567,7 +4304,10 @@ export default function InvoicesView() {
                     </div>
 
                     <div>
-                      <label htmlFor="edit-invoice-currency" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="edit-invoice-currency"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Currency
                       </label>
                       <select
@@ -4590,10 +4330,14 @@ export default function InvoicesView() {
                   {/* Due Date & Status */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-due-date-2"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Due Date
                       </label>
                       <input
+                        id="invoices-view-due-date-2"
                         type="date"
                         value={editDueDate}
                         onChange={(e) => setEditDueDate(e.target.value)}
@@ -4602,10 +4346,14 @@ export default function InvoicesView() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                      <label
+                        htmlFor="invoices-view-status"
+                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
+                      >
                         Status
                       </label>
                       <select
+                        id="invoices-view-status"
                         value={editStatus}
                         onChange={(e) =>
                           setEditStatus(e.target.value as InvoiceStatus)
@@ -4665,7 +4413,7 @@ export default function InvoicesView() {
                     <div className="space-y-2">
                       {editLineItems.map((item, index) => {
                         const q = item.quantity > 0 ? item.quantity : 1;
-                        const p = parseFloat(item.unitPrice) || 0;
+                        const p = parseAmountToCents(item.unitPrice);
                         const lineTotal = q * p;
 
                         return (
@@ -4681,6 +4429,7 @@ export default function InvoicesView() {
                               type="text"
                               required
                               placeholder="Deliverable description"
+                              aria-label={`Description for line ${index + 1}`}
                               value={item.description}
                               onChange={(e) =>
                                 handleUpdateEditLineItem(item.id, {
@@ -4696,6 +4445,7 @@ export default function InvoicesView() {
                                 min="1"
                                 required
                                 placeholder="Qty"
+                                aria-label={`Quantity for line ${index + 1}`}
                                 value={item.quantity}
                                 onChange={(e) =>
                                   handleUpdateEditLineItem(item.id, {
@@ -4713,6 +4463,7 @@ export default function InvoicesView() {
                                 min="0"
                                 required
                                 placeholder="Unit Price"
+                                aria-label={`Unit price for line ${index + 1}`}
                                 value={item.unitPrice}
                                 onChange={(e) =>
                                   handleUpdateEditLineItem(item.id, {
@@ -4724,10 +4475,7 @@ export default function InvoicesView() {
                             </div>
 
                             <div className="w-24 text-right font-semibold text-content-neutral-800 text-xs">
-                              {formatCents(
-                                Math.round(lineTotal * 100),
-                                editCurrency,
-                              )}
+                              {formatCents(lineTotal, editCurrency)}
                             </div>
 
                             <Button
@@ -4758,11 +4506,15 @@ export default function InvoicesView() {
 
                   {/* Delivery Link */}
                   <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <label
+                      htmlFor="invoice-delivery-url-2"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+                    >
                       Delivery Location URL (Google Drive, GitHub repo, or
                       Staging URL)
                     </label>
                     <input
+                      id="invoice-delivery-url-2"
                       type="url"
                       value={editDeliveryUrl}
                       onChange={(e) => setEditDeliveryUrl(e.target.value)}
@@ -4830,35 +4582,28 @@ export default function InvoicesView() {
                       <div className="flex justify-between text-content-neutral-600">
                         <span>Services Subtotal:</span>
                         <span>
-                          {formatCents(
-                            Math.round(editItemsSubtotal * 100),
-                            editCurrency,
-                          )}
+                          {formatCents(editTotals.subtotal, editCurrency)}
                         </span>
                       </div>
 
-                      {editDiscountVal > 0 && (
+                      {editTotals.discountCents > 0 && (
                         <div className="flex justify-between text-content-emerald-700 font-medium">
                           <span>Discount:</span>
                           <span>
                             -
                             {formatCents(
-                              Math.round(editDiscountVal * 100),
+                              editTotals.discountCents,
                               editCurrency,
                             )}
                           </span>
                         </div>
                       )}
 
-                      {editTaxVal > 0 && (
+                      {editTotals.taxCents > 0 && (
                         <div className="flex justify-between text-content-neutral-600">
                           <span>Tax:</span>
                           <span>
-                            +
-                            {formatCents(
-                              Math.round(editTaxVal * 100),
-                              editCurrency,
-                            )}
+                            +{formatCents(editTotals.taxCents, editCurrency)}
                           </span>
                         </div>
                       )}
@@ -4866,10 +4611,7 @@ export default function InvoicesView() {
                       <div className="flex justify-between text-content-neutral-900 font-bold text-sm pt-1 border-t border-line-neutral-200">
                         <span>Final Invoice Total:</span>
                         <span>
-                          {formatCents(
-                            Math.round(editCalculatedTotal * 100),
-                            editCurrency,
-                          )}
+                          {formatCents(editTotals.amountCents, editCurrency)}
                         </span>
                       </div>
                     </div>
@@ -4893,24 +4635,24 @@ export default function InvoicesView() {
 
                         {editRequireAdvance && (
                           <div className="flex items-center gap-1.5 text-xs text-content-neutral-600">
-                            <span>Deposit:</span>
+                            <span>Deposit</span>
                             <input
                               type="number"
-                              min="1"
+                              aria-label="Deposit (%)"
+                              required
+                              min="0.000001"
                               max="100"
-                              value={editAdvancePercent}
-                              onChange={(e) =>
+                              step="any"
+                              value={editAdvancePercent || ""}
+                              onChange={(event) =>
                                 setEditAdvancePercent(
                                   Math.min(
                                     100,
-                                    Math.max(
-                                      1,
-                                      parseInt(e.target.value, 10) || 50,
-                                    ),
+                                    Math.max(0, Number(event.target.value)),
                                   ),
                                 )
                               }
-                              className="ui-field w-14 text-center py-1 px-1.5 text-xs font-semibold"
+                              className="ui-field w-28 px-2 tabular-nums"
                             />
                             <span>%</span>
                           </div>
@@ -4921,11 +4663,11 @@ export default function InvoicesView() {
                         <div className="grid grid-cols-2 gap-2 text-xs bg-surface p-2.5 rounded-lg border border-line-neutral-200">
                           <div>
                             <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
-                              Advance Required Now ({editAdvancePercent}%)
+                              Agreed advance ({editAdvancePercent}%)
                             </div>
                             <div className="font-bold text-accent text-sm">
                               {formatCents(
-                                Math.round(editAdvanceAmountDue * 100),
+                                editTotals.advanceCents,
                                 editCurrency,
                               )}
                             </div>
@@ -4935,10 +4677,7 @@ export default function InvoicesView() {
                               Remaining Balance
                             </div>
                             <div className="font-semibold text-content-neutral-800 text-sm">
-                              {formatCents(
-                                Math.round(editBalanceAmountDue * 100),
-                                editCurrency,
-                              )}
+                              {formatCents(editTotals.balance, editCurrency)}
                             </div>
                           </div>
                         </div>
@@ -4948,10 +4687,14 @@ export default function InvoicesView() {
 
                   {/* Job Notes */}
                   <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
+                    <label
+                      htmlFor="invoices-view-internal-notes-2"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+                    >
                       Internal Notes
                     </label>
                     <textarea
+                      id="invoices-view-internal-notes-2"
                       rows={2}
                       value={editNotes}
                       onChange={(e) => setEditNotes(e.target.value)}
@@ -4991,7 +4734,7 @@ export default function InvoicesView() {
               </h3>
               <p className="text-sm text-content-neutral-600 mt-2">
                 {isElectron
-                  ? `${trashTargets.length} selected. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Trash at any time.`
+                  ? `${trashTargets.length} selected, including ${trashTargets.filter((id) => !visibleInvoices.some((row) => row.id === id)).length} on other pages. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Trash at any time.`
                   : "This removes the invoice from the browser preview."}
               </p>
             </div>
@@ -5027,499 +4770,68 @@ export default function InvoicesView() {
           onFilterToOverdue={() => setActiveTab("Overdue")}
           onInspectInvoice={(inv) => {
             void (async () => {
-              const detail = (await window.billflow?.invoices.details([inv.id]))?.[0];
+              const detail = (
+                await window.billflow?.invoices.details([inv.id])
+              )?.[0];
               if (detail) setInspectingInvoice(detail);
-            })().catch(() => showToast("Could not load invoice details.", "error"));
+            })().catch(() =>
+              showToast("Could not load invoice details.", "error"),
+            );
           }}
           showToast={showToast}
-        />
-      )}
-
-      {/* Floating Backdrop for outside clicks */}
-      {(actionMenu || statusMenu || (bulkStatusMenu && selectedIds.length > 0)) && (
-        <div
-          className="fixed inset-0 z-40 bg-transparent cursor-default"
-          onClick={() => {
-            setActionMenu(null);
-            setStatusMenu(null);
-            setBulkStatusMenu(null);
-          }}
-          aria-hidden="true"
         />
       )}
 
       {/* Floating Status Menu */}
       <AnimatePresence initial={false}>
         {statusMenu && (
-          <m.div
-            key={`status-menu-${statusMenu.invoice.id}`}
-            initial={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: statusMenu.bottom !== undefined ? 6 : -6,
-            }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              y: 0,
-              transition: SPRING_MENU_POPOVER,
-            }}
-            exit={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: statusMenu.bottom !== undefined ? 6 : -6,
-              transition: EXIT_MENU_POPOVER,
-            }}
-            style={{
-              position: "fixed",
-              top:
-                statusMenu.top !== undefined
-                  ? `${statusMenu.top}px`
-                  : undefined,
-              bottom:
-                statusMenu.bottom !== undefined
-                  ? `${statusMenu.bottom}px`
-                  : undefined,
-              left: `${statusMenu.left}px`,
-              transformOrigin:
-                statusMenu.bottom !== undefined ? "bottom left" : "top left",
-            }}
-            className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-60 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)]"
-            role="menu"
-          >
-            <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
-              Change Status · {statusMenu.invoice.code}
-            </div>
-            {[
-              {
-                value: "DRAFT" as InvoiceStatus,
-                label: "Draft",
-                desc: "Estimate or unfinalized invoice",
-              },
-              {
-                value: "UNPAID" as InvoiceStatus,
-                label: "Unpaid",
-                desc: "No payments recorded yet",
-              },
-              {
-                value: "ADVANCE_PAID" as InvoiceStatus,
-                label: "Advance Paid",
-                desc: "Deposit received, ready to track",
-              },
-              {
-                value: "PAID" as InvoiceStatus,
-                label: "Paid",
-                desc: "Fully settled invoice",
-              },
-              {
-                value: "OVERDUE" as InvoiceStatus,
-                label: "Overdue",
-                desc: "Past agreed payment date",
-              },
-            ].map((opt, idx) => {
-              const isCurrent = statusMenu.invoice.status === opt.value;
-              const statusMeta = INVOICE_STATUS_META[opt.value];
-              const paidCents = statusMenu.invoice.paidCents || 0;
-              const advanceCents = statusMenu.invoice.advanceCents || 0;
-              const isFullyPaid =
-                paidCents > 0 && paidCents >= statusMenu.invoice.amountCents;
-              const hasAdvanceCovered =
-                advanceCents > 0 && paidCents >= advanceCents;
-              const blockedReason =
-                !isCurrent &&
-                ((opt.value === "DRAFT" && paidCents > 0) ||
-                  (isFullyPaid && opt.value !== "PAID") ||
-                  (hasAdvanceCovered &&
-                    (opt.value === "UNPAID" || opt.value === "OVERDUE")))
-                  ? "Reverse recorded payments first"
-                  : null;
-              return (
-                <m.button
-                  key={opt.value}
-                  type="button"
-                  role="menuitem"
-                  initial={{ opacity: 0, y: -3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={listRowTransition(idx)}
-                  onClick={() =>
-                    void handleChangeStatus(statusMenu.invoice.id, opt.value)
-                  }
-                  className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    isCurrent
-                      ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
-                      : blockedReason
-                        ? "opacity-65"
-                        : ""
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
-                    />
-                    <div>
-                      <div className="text-xs leading-none">{opt.label}</div>
-                      <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
-                        {blockedReason ?? opt.desc}
-                      </div>
-                    </div>
-                  </div>
-                  {isCurrent && (
-                    <CheckCircle2
-                      className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
-                    />
-                  )}
-                </m.button>
-              );
-            })}
-          </m.div>
+          <InvoiceStatusMenu
+            statusMenu={statusMenu}
+            onClose={() => setStatusMenu(null)}
+            onChange={handleChangeStatus}
+          />
         )}
       </AnimatePresence>
 
-      {/* Floating Bulk Status Menu */}
-      <AnimatePresence initial={false}>
-        {bulkStatusMenu && selectedIds.length > 0 && (() => {
-          const selectedInvoices = allInvoices.filter((inv) =>
-            selectedIds.includes(inv.id),
-          );
-          const firstStatus = selectedInvoices[0]?.status;
-          const commonSelectedStatus =
-            selectedInvoices.length > 0 &&
-            selectedInvoices.every((inv) => inv.status === firstStatus)
-              ? firstStatus
-              : null;
-          return (
-            <m.div
-              key="bulk-status-menu"
-              initial={{
-                opacity: 0,
-                scale: POPOVER_INITIAL_SCALE,
-                y: bulkStatusMenu.bottom !== undefined ? 6 : -6,
-              }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                y: 0,
-                transition: SPRING_MENU_POPOVER,
-              }}
-              exit={{
-                opacity: 0,
-                scale: POPOVER_INITIAL_SCALE,
-                y: bulkStatusMenu.bottom !== undefined ? 6 : -6,
-                transition: EXIT_MENU_POPOVER,
-              }}
-              style={{
-                position: "fixed",
-                top:
-                  bulkStatusMenu.top !== undefined
-                    ? `${bulkStatusMenu.top}px`
-                    : undefined,
-                bottom:
-                  bulkStatusMenu.bottom !== undefined
-                    ? `${bulkStatusMenu.bottom}px`
-                    : undefined,
-                left: `${bulkStatusMenu.left}px`,
-                transformOrigin:
-                  bulkStatusMenu.bottom !== undefined
-                    ? "bottom left"
-                    : "top left",
-              }}
-              className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-60 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)]"
-              role="menu"
-            >
-              <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
-                Change Status · {selectedIds.length} selected
-              </div>
-              {[
-                {
-                  value: "DRAFT" as InvoiceStatus,
-                  label: "Draft",
-                  desc: "Estimate or unfinalized invoice",
-                },
-                {
-                  value: "UNPAID" as InvoiceStatus,
-                  label: "Unpaid",
-                  desc: "No payments recorded yet",
-                },
-                {
-                  value: "ADVANCE_PAID" as InvoiceStatus,
-                  label: "Advance Paid",
-                  desc: "Records missing deposit if needed",
-                },
-                {
-                  value: "PAID" as InvoiceStatus,
-                  label: "Paid",
-                  desc: "Records remaining balance as settled",
-                },
-                {
-                  value: "OVERDUE" as InvoiceStatus,
-                  label: "Overdue",
-                  desc: "Past agreed payment date",
-                },
-              ].map((opt, idx) => {
-                const isCurrent = commonSelectedStatus === opt.value;
-                const statusMeta = INVOICE_STATUS_META[opt.value];
-                return (
-                  <m.button
-                    key={opt.value}
-                    type="button"
-                    role="menuitem"
-                    disabled={updatingBulkStatus}
-                    initial={{ opacity: 0, y: -3 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={listRowTransition(idx)}
-                    onClick={() => void handleBulkChangeStatus(opt.value)}
-                    className={`w-full px-3 py-2 hover:bg-surface-neutral-50 flex items-center justify-between text-left cursor-pointer transition-colors disabled:opacity-50 ${
-                      isCurrent
-                        ? `bg-surface-neutral-50/80 font-semibold ${statusMeta.activeText}`
-                        : ""
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
-                      />
-                      <div>
-                        <div className="text-xs leading-none">{opt.label}</div>
-                        <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
-                          {opt.desc}
-                        </div>
-                      </div>
-                    </div>
-                    {isCurrent && (
-                      <CheckCircle2
-                        className={`w-3.5 h-3.5 shrink-0 ml-2 ${statusMeta.activeText}`}
-                      />
-                    )}
-                  </m.button>
-                );
-              })}
-            </m.div>
-          );
-        })()}
-      </AnimatePresence>
+      {/* Bulk payment confirmation */}
+      <MotionPresence>
+        {bulkStatusIds.length > 0 && (
+          <InvoiceStatusBulk
+            ids={bulkStatusIds}
+            hiddenCount={
+              bulkStatusIds.filter(
+                (id) => !visibleInvoices.some((row) => row.id === id),
+              ).length
+            }
+            onClose={() => setBulkStatusIds([])}
+            onSaved={async () => {
+              setBulkStatusIds([]);
+              setSelectedIds([]);
+              await refresh();
+              showToast("Invoice statuses updated.");
+            }}
+          />
+        )}
+      </MotionPresence>
 
       {/* Floating Actions Menu */}
       <AnimatePresence initial={false}>
         {actionMenu && (
-          <m.div
-            key={`action-menu-${actionMenu.invoice.id}`}
-            initial={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: actionMenu.bottom !== undefined ? 6 : -6,
+          <InvoiceActionsMenu
+            menu={actionMenu}
+            onClose={() => setActionMenu(null)}
+            actions={{
+              preview: setPreviewInvoice,
+              openPdf: handleOpenPdf,
+              revealPdf: handleRevealPdf,
+              payment: handleOpenPayment,
+              receipts: handleOpenInspector,
+              promote: handlePromoteClient,
+              duplicate: handleDuplicateInvoice,
+              edit: handleOpenEdit,
+              trash: (invoice) => setTrashTargets([invoice.id]),
             }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              y: 0,
-              transition: SPRING_MENU_POPOVER,
-            }}
-            exit={{
-              opacity: 0,
-              scale: POPOVER_INITIAL_SCALE,
-              y: actionMenu.bottom !== undefined ? 6 : -6,
-              transition: EXIT_MENU_POPOVER,
-            }}
-            style={{
-              position: "fixed",
-              top:
-                actionMenu.top !== undefined
-                  ? `${actionMenu.top}px`
-                  : undefined,
-              bottom:
-                actionMenu.bottom !== undefined
-                  ? `${actionMenu.bottom}px`
-                  : undefined,
-              right: `${actionMenu.right}px`,
-              transformOrigin:
-                actionMenu.bottom !== undefined ? "bottom right" : "top right",
-            }}
-            className="z-50 bg-surface rounded-xl border border-line-neutral-200 py-1.5 w-52 text-xs font-medium text-content-neutral-700 text-left shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_1px_-0.5px_rgba(0,0,0,0.06),0px_3px_3px_-1.5px_rgba(0,0,0,0.06),_0px_6px_6px_-3px_rgba(0,0,0,0.06),0px_12px_12px_-6px_rgba(0,0,0,0.06),0px_24px_24px_-12px_rgba(0,0,0,0.06)] max-h-[85vh] overflow-y-auto"
-            role="menu"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                setPreviewInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors text-content-neutral-900 font-semibold"
-            >
-              <Eye className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-              <span>View Invoice Design</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleOpenPdf(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5 text-content-neutral-500" />
-              <span>Open PDF</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleRevealPdf(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-content-neutral-500" />
-              <span>Reveal PDF in folder</span>
-            </button>
-
-            {actionMenu.invoice.status !== "PAID" &&
-              actionMenu.invoice.amountCents -
-                (actionMenu.invoice.paidCents || 0) >
-                0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    const inv = actionMenu.invoice;
-                    setActionMenu(null);
-                    handleOpenPayment(inv);
-                  }}
-                  className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Record Payment</span>
-                </button>
-              )}
-
-            {actionMenu.invoice.payments &&
-              actionMenu.invoice.payments.length > 0 && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    const inv = actionMenu.invoice;
-                    setActionMenu(null);
-                    handleOpenInspector(inv);
-                  }}
-                  className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <Paperclip className="w-3.5 h-3.5 text-content-neutral-500" />
-                  <span>
-                    Payments & Receipts ({actionMenu.invoice.payments.length})
-                  </span>
-                </button>
-              )}
-
-            <div className="my-1 border-t border-line-neutral-100" />
-
-            {!actionMenu.invoice.clientId && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  const inv = actionMenu.invoice;
-                  setActionMenu(null);
-                  void handlePromoteClient(inv);
-                }}
-                className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer text-accent font-semibold transition-colors"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-accent" />
-                <span>Save as Permanent Client</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                void handleDuplicateInvoice(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Receipt className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Duplicate as Draft</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                handleOpenEdit(inv);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Pencil className="w-3.5 h-3.5 text-content-neutral-400" />
-              <span>Edit Details</span>
-            </button>
-
-            <div className="my-1 border-t border-line-neutral-100" />
-            <div className="px-3 py-1 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider">
-              Change Status
-            </div>
-            {(
-              [
-                { value: "DRAFT", label: "Draft" },
-                { value: "UNPAID", label: "Unpaid" },
-                { value: "ADVANCE_PAID", label: "Advance Paid" },
-                { value: "PAID", label: "Paid" },
-                { value: "OVERDUE", label: "Overdue" },
-              ] as { value: InvoiceStatus; label: string }[]
-            ).map((s) => {
-              const isCurrent = actionMenu.invoice.status === s.value;
-              const statusMeta = INVOICE_STATUS_META[s.value];
-              return (
-                <button
-                  key={s.value}
-                  type="button"
-                  role="menuitem"
-                  onClick={() =>
-                    void handleChangeStatus(actionMenu.invoice.id, s.value)
-                  }
-                  className={`w-full px-3.5 py-1.5 hover:bg-surface-neutral-50 flex items-center justify-between cursor-pointer transition-colors ${
-                    isCurrent ? `font-bold ${statusMeta.activeText}` : ""
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${statusMeta.dot}`}
-                    />
-                    <span>{s.label}</span>
-                  </span>
-                  {isCurrent && (
-                    <CheckCircle2
-                      className={`w-3 h-3 shrink-0 ${statusMeta.activeText}`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-
-            <div className="my-1 border-t border-line-neutral-100" />
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                const inv = actionMenu.invoice;
-                setActionMenu(null);
-                setTrashTargets([inv.id]);
-              }}
-              className="w-full px-3.5 py-1.5 hover:bg-surface-rose-50 text-content-rose-600 flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-content-rose-500" />
-              <span>{isElectron ? "Move to Trash" : "Delete Invoice"}</span>
-            </button>
-          </m.div>
+          />
         )}
       </AnimatePresence>
 

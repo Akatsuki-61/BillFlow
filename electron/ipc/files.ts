@@ -2,7 +2,7 @@ import { isMessageDraftUrl } from "../../src/lib/message-drafts";
 import { captureWorkspace } from "../workspace-session";
 import { app, dialog, shell } from "electron";
 import { ipcMain } from "../security";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns } from "drizzle-orm";
 import { randomUUID, createHash } from "crypto";
 import { z } from "zod";
 import fs from "fs";
@@ -85,6 +85,15 @@ function publicAttachment(
     createdAt,
   };
 }
+export function invoiceReceipts(id: string): Record<string,AttachmentItem[]> {
+  const rows=getDb().select(getTableColumns(attachments)).from(attachments)
+    .innerJoin(invoicePayments,eq(invoicePayments.id,attachments.paymentId))
+    .where(eq(invoicePayments.invoiceId,recordId.parse(id))).all();
+  const result: Record<string,AttachmentItem[]> = Object.create(null);
+  for (const row of rows) (result[row.paymentId!] ??= []).push(publicAttachment(row));
+  return result;
+}
+
 export function listAttachments(input: AttachmentOwner): AttachmentItem[] {
   const owner = attachmentOwnerSchema.parse(input);
   checkOwner(owner);
@@ -572,6 +581,7 @@ export function stageReceiptBytes(
 }
 
 export function registerFileHandlers(broadcast: () => void) {
+  ipcMain.handle("attachments:invoiceReceipts", (_e, id: string) => invoiceReceipts(id));
   ipcMain.handle("attachments:list", (_e, owner: AttachmentOwner) =>
     listAttachments(owner),
   );

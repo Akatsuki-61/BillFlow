@@ -7,12 +7,12 @@ import type { ClientWithStats } from "@/types/billing";
 
 const sampleClients: ClientWithStats[] = [
   {
-    id: "cli-northstar",
-    name: "Northstar Labs",
+    id: "cli-serendib",
+    name: "Serendib Tech Partners",
     category: "SaaS",
-    contactPerson: "Alex",
+    contactPerson: "Kasun",
     contactRole: null,
-    email: "billing@northstar.io",
+    email: "billing@serendibtech.lk",
     phone: null,
     whatsappPhone: null,
     billingAddress: null,
@@ -38,7 +38,7 @@ describe("parseInvoiceCsv", () => {
     expect(result.errors).toEqual([]);
     expect(result.invoices).toHaveLength(2);
     expect(result.invoices[0]).toMatchObject({
-      matchedClientId: "cli-northstar",
+      matchedClientId: "cli-serendib",
       currency: "USD",
       amountCents: 120000,
       advanceCents: 60000,
@@ -58,8 +58,8 @@ describe("parseInvoiceCsv", () => {
   it("handles UTF-8 BOM, quoted commas, multi-row invoice_code grouping, and default due date", () => {
     const csv = [
       "\uFEFFinvoice_code,client_name,client_email,item_description,quantity,unit_price,currency,issue_date,advance_percent",
-      'INV-BULK-1,"Northstar Labs","","Design System, UI Kit",2,250.50,USD,2026-12-01,20',
-      'INV-BULK-1,"Northstar Labs","","API Integration",1,500.00,USD,2026-12-01,20',
+      'INV-BULK-1,"Serendib Tech Partners","","Design System, UI Kit",2,250.50,USD,2026-12-01,20',
+      'INV-BULK-1,"Serendib Tech Partners","","API Integration",1,500.00,USD,2026-12-01,20',
     ].join("\r\n");
 
     const result = parseInvoiceCsv(csv, sampleClients, "USD", 7);
@@ -67,7 +67,7 @@ describe("parseInvoiceCsv", () => {
     expect(result.invoices).toHaveLength(1);
     expect(result.invoices[0]).toMatchObject({
       code: "INV-BULK-1",
-      matchedClientId: "cli-northstar",
+      matchedClientId: "cli-serendib",
       dueDate: "2026-12-08",
       amountCents: 100100,
       advanceCents: 20020,
@@ -80,9 +80,9 @@ describe("parseInvoiceCsv", () => {
     const csv = [
       "client_name,client_email,item_description,quantity,unit_price,currency,issue_date,status",
       "Unknown Co,not-an-email,Work,1,100,USD,2026-12-01,UNPAID",
-      "Northstar Labs,billing@northstar.io,Work,1,0,USD,2026-12-01,UNPAID",
-      "Northstar Labs,billing@northstar.io,Bad Date,1,100,USD,2026-02-30,UNPAID",
-      "Northstar Labs,billing@northstar.io,Valid Work,1,150,USD,2026-12-01,UNPAID",
+      "Serendib Tech Partners,billing@serendibtech.lk,Work,1,0,USD,2026-12-01,UNPAID",
+      "Serendib Tech Partners,billing@serendibtech.lk,Bad Date,1,100,USD,2026-02-30,UNPAID",
+      "Serendib Tech Partners,billing@serendibtech.lk,Valid Work,1,150,USD,2026-12-01,UNPAID",
     ].join("\n");
 
     const result = parseInvoiceCsv(csv, sampleClients, "USD", 7);

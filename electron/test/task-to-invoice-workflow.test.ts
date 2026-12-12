@@ -20,7 +20,7 @@ import {
   isTaskEligibleForInvoicing,
   filterUnbilledCompletedTasks,
 } from "../../src/lib/data/DataProvider";
-import { getInvoiceLinkPalette } from "../../src/components/tasks/TasksView";
+import { getInvoiceLinkPalette } from "../../src/components/tasks/task-presentation";
 
 let directory: string;
 let databasePath: string;

@@ -289,14 +289,8 @@ export function buildDotMatrixBuckets(
   }
 
   const buckets: DotMatrixBucket[] = counts.map((count, idx) => {
-    const dots =
-      maxCount === 0
-        ? 1
-        : count === 0
-          ? 1
-          : Math.max(1, Math.min(5, Math.round((count / maxCount) * 5)));
-    const isPeak =
-      maxCount > 0 && (idx === peakIdx || (counts[idx] === maxCount && count > 0));
+    const dots = count === 0 ? 0 : Math.max(1, Math.round((count / maxCount) * 5));
+    const isPeak = count > 0 && count === maxCount;
     return {
       key: `b-${idx}`,
       label: labels[idx],
@@ -306,7 +300,7 @@ export function buildDotMatrixBuckets(
     };
   });
 
-  const peakLabel = maxCount > 0 ? labels[peakIdx] : labels[bucketCount - 1];
+  const peakLabel = maxCount > 0 ? labels[peakIdx] : "";
   return { buckets, peakLabel };
 }
 

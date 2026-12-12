@@ -25,6 +25,8 @@ import {
   Hash,
   Type,
   Upload,
+  SlidersHorizontal,
+  Sparkles,
 } from "@/components/icons";
 import { readLocalImage } from "@/components/ui/ImageUpload";
 import { useProfiles } from "@/context/ProfileContext";
@@ -40,11 +42,16 @@ import {
   PROFILE_ACCENT_STYLES,
   PROFILE_AVATAR_ICONS,
 } from "./ProfileAvatarTile";
+import {
+  GuidedProfileCreator,
+  GUIDED_CREATE_STEPS,
+  type GuidedProfileDraft,
+} from "./GuidedProfileCreator";
 import type { AccentPreference } from "@/lib/theme";
 import type { Currency } from "@/types/billing";
-import { useData } from "@/lib/data/DataProvider";
+import { useSettings } from "@/lib/data/DataProvider";
 
-type InternalView = "select" | "unlock" | "form";
+type InternalView = "select" | "unlock" | "guided" | "form";
 type LockInputMode = "pin" | "alphanumeric";
 
 const ACCENT_OPTIONS: AccentPreference[] = [
@@ -84,7 +91,7 @@ export function ProfileGateModal() {
     updateProfile,
     deleteProfile,
   } = useProfiles();
-  const { settings } = useData();
+  const { settings } = useSettings();
 
   const [view, setView] = useState<InternalView>("select");
   const [isManageMode, setIsManageMode] = useState(false);
@@ -148,6 +155,115 @@ export function ProfileGateModal() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
 
+  // Guided step-by-step create state (default for 2nd/3rd/4th/5th profiles)
+  const [guidedStepIndex, setGuidedStepIndex] = useState(0);
+  const [guidedDraft, setGuidedDraft] = useState<GuidedProfileDraft>({
+    name: "",
+    avatar: "briefcase",
+    accent: "blue",
+    photoData: null,
+    company: "",
+    email: "",
+    currency: "USD",
+    password: "",
+  });
+  const [showSimpleSetupConfirm, setShowSimpleSetupConfirm] = useState(false);
+
+  const startGuidedCreate = () => {
+    const usedRoles = new Set(profiles.map((p) => p.role));
+    const nextPreset =
+      PROFILE_ROLE_LIST.find((p) => !usedRoles.has(p.role)) ??
+      PROFILE_ROLE_PRESETS["general"];
+    setErrorMsg(null);
+    setFormTargetId(null);
+    setShowSimpleSetupConfirm(false);
+    setGuidedStepIndex(0);
+    setGuidedDraft({
+      name: "",
+      avatar: nextPreset.avatar,
+      accent: nextPreset.accent,
+      photoData: null,
+      company: "",
+      email: "",
+      currency:
+        (settings?.defaultCurrency as Currency) ||
+        activeProfile.defaultCurrency ||
+        "USD",
+      password: "",
+    });
+    setView("guided");
+  };
+
+  const confirmSwitchToSimpleSetup = () => {
+    populateFormFromProfile(null);
+    if (guidedDraft.name.trim()) {
+      setFormName(guidedDraft.name);
+    }
+    setFormAvatar(guidedDraft.avatar);
+    setFormPhotoData(guidedDraft.photoData);
+    setFormAccent(guidedDraft.accent);
+    setFormCurrency(guidedDraft.currency);
+    if (guidedDraft.password) {
+      setFormEnablePassword(true);
+      if (/^\d{4}$/.test(guidedDraft.password)) {
+        setFormLockMode("pin");
+        setFormPinDigits(guidedDraft.password.split(""));
+      } else {
+        setFormLockMode("alphanumeric");
+        setFormNewPassword(guidedDraft.password);
+      }
+    }
+    setShowSimpleSetupConfirm(false);
+    setView("form");
+  };
+
+  const switchBackToGuidedSetup = () => {
+    const existingSecret = formEnablePassword
+      ? formLockMode === "pin"
+        ? formPinDigits.join("")
+        : formNewPassword.trim()
+      : "";
+    setErrorMsg(null);
+    setShowSimpleSetupConfirm(false);
+    setGuidedStepIndex(0);
+    setGuidedDraft((prev) => ({
+      ...prev,
+      name: formName,
+      avatar: formAvatar,
+      accent: formAccent,
+      photoData: formPhotoData,
+      currency: formCurrency,
+      password: existingSecret,
+    }));
+    setView("guided");
+  };
+
+  const handleCompleteGuidedCreate = async (draft: GuidedProfileDraft) => {
+    const trimmedName = draft.name.trim();
+    const invoiceName = draft.company.trim() || trimmedName;
+    setBusy(true);
+    try {
+      await createProfile({
+        name: trimmedName,
+        role: "general",
+        subtitle: "",
+        businessName: invoiceName,
+        email: draft.email.trim(),
+        avatar: draft.avatar,
+        photoData: draft.photoData,
+        accent: draft.accent,
+        defaultCurrency: draft.currency,
+        invoicePrefix: "INV-",
+        password: draft.password || undefined,
+        seedRoleCatalog: false,
+      });
+      setGuidedDraft((prev) => ({ ...prev, password: "" }));
+      setView("select");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const populateFormFromProfile = (profile: UserProfile | null) => {
     setErrorMsg(null);
     setConfirmDelete(false);
@@ -196,8 +312,7 @@ export function ProfileGateModal() {
       setBusy(false);
 
       if (modalMode === "create") {
-        populateFormFromProfile(null);
-        setView("form");
+        startGuidedCreate();
       } else if (modalMode === "manage") {
         if (editingProfile) {
           populateFormFromProfile(editingProfile);
@@ -240,7 +355,9 @@ export function ProfileGateModal() {
     if (!isGateOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isLocked && !busy) {
-        if (view === "unlock" || view === "form") {
+        if (showSimpleSetupConfirm) {
+          setShowSimpleSetupConfirm(false);
+        } else if (view === "unlock" || view === "form" || view === "guided") {
           setView("select");
           setErrorMsg(null);
         } else {
@@ -250,7 +367,7 @@ export function ProfileGateModal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isGateOpen, isLocked, busy, view, closeProfileGate]);
+  }, [isGateOpen, isLocked, busy, view, showSimpleSetupConfirm, closeProfileGate]);
 
   const openUnlockForProfile = (profile: UserProfile) => {
     setUnlockTarget(profile);
@@ -418,6 +535,12 @@ export function ProfileGateModal() {
           name: trimmedName,
           role: formRole,
           subtitle: roleSubtitle,
+          ...(guidedDraft.company.trim()
+            ? { businessName: guidedDraft.company.trim() }
+            : {}),
+          ...(guidedDraft.email.trim()
+            ? { email: guidedDraft.email.trim() }
+            : {}),
           avatar: formAvatar,
           photoData: formPhotoData,
           accent: formAccent,
@@ -512,11 +635,13 @@ export function ProfileGateModal() {
   };
 
   const ambientAccent =
-    view === "form"
-      ? formAccent
-      : view === "unlock" && unlockTarget
-        ? unlockTarget.accent
-        : hoveredAccent || activeProfile.accent;
+    view === "guided"
+      ? guidedDraft.accent
+      : view === "form"
+        ? formAccent
+        : view === "unlock" && unlockTarget
+          ? unlockTarget.accent
+          : hoveredAccent || activeProfile.accent;
   const ambientStyle =
     PROFILE_ACCENT_STYLES[ambientAccent] ?? PROFILE_ACCENT_STYLES.blue;
 
@@ -532,29 +657,40 @@ export function ProfileGateModal() {
           animate={{ opacity: 1, scale: 1, transition: SPRING_MODAL_SHEET }}
           exit={{ opacity: 0, scale: 0.985, transition: EXIT_MODAL_SHEET }}
           className="fixed inset-0 z-[120] flex flex-col overflow-y-auto select-none text-white app-no-drag"
-          style={{
-            backgroundColor: "rgba(8, 9, 13, 0.985)",
-            backdropFilter: "blur(20px) saturate(140%)",
-            WebkitBackdropFilter: "blur(20px) saturate(140%)",
-          }}
+          style={
+            view === "guided"
+              ? {
+                  backgroundColor: "#0c1019",
+                  backgroundImage:
+                    "radial-gradient(ellipse at 50% 12%, #1b2943 0%, #0c1019 62%)",
+                }
+              : {
+                  backgroundColor: "rgba(8, 9, 13, 0.985)",
+                  backdropFilter: "blur(20px) saturate(140%)",
+                  WebkitBackdropFilter: "blur(20px) saturate(140%)",
+                }
+          }
         >
           {/* Subtle Ambient Radial Glow that responds to active/hovered profile */}
-          <div
-            className="pointer-events-none fixed inset-0 transition-all duration-500"
-            style={{
-              background: `radial-gradient(650px circle at 50% 28%, ${ambientStyle.glow}, transparent 72%)`,
-              opacity: 0.45,
-            }}
-          />
+          {view !== "guided" && (
+            <div
+              className="pointer-events-none fixed inset-0 transition-all duration-500"
+              style={{
+                background: `radial-gradient(650px circle at 50% 28%, ${ambientStyle.glow}, transparent 72%)`,
+                opacity: 0.45,
+              }}
+            />
+          )}
 
           {/* Minimal Top Bar (pt-12 clears both macOS traffic lights and Windows 40px titleBarOverlay) */}
-          <div className="relative z-30 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-12 pb-4 flex items-center justify-between shrink-0 app-no-drag">
+          <div className="relative z-30 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-12 pb-4 flex items-center justify-between gap-4 shrink-0 app-no-drag">
         <div className="flex items-center gap-3 app-no-drag">
           {view !== "select" && (
             <button
               type="button"
               onClick={() => {
                 setErrorMsg(null);
+                setShowSimpleSetupConfirm(false);
                 setView("select");
               }}
               className="app-no-drag inline-flex items-center gap-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer"
@@ -566,15 +702,52 @@ export function ProfileGateModal() {
         </div>
 
         <div className="flex items-center gap-3 app-no-drag">
+          {view === "guided" && (
+            <>
+              <div className="hidden sm:flex items-center gap-3 text-xs font-medium text-slate-300 mr-1">
+                <span>
+                  Step {guidedStepIndex + 1} of {GUIDED_CREATE_STEPS.length}
+                </span>
+                <progress
+                  className="h-1.5 w-20 appearance-none overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-white/20 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-sky-300"
+                  aria-label="Setup progress"
+                  value={guidedStepIndex + 1}
+                  max={GUIDED_CREATE_STEPS.length}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowSimpleSetupConfirm(true)}
+                className="app-no-drag inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.06] hover:bg-white/[0.14] hover:border-white/40 px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-sky-200 pointer-events-none" />
+                Simple Setup
+              </button>
+            </>
+          )}
+          {view === "form" && !formTargetId && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={switchBackToGuidedSetup}
+              className="app-no-drag inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] hover:border-white/35 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-sky-300 pointer-events-none" />
+              Guided Setup
+            </button>
+          )}
           {(!isLocked || view !== "select") && (
             <button
               type="button"
               onClick={() => {
                 if (isLocked && view !== "select") {
                   setErrorMsg(null);
+                  setShowSimpleSetupConfirm(false);
                   setView("select");
                   return;
                 }
+                setShowSimpleSetupConfirm(false);
                 closeProfileGate();
               }}
               aria-label="Close profile screen"
@@ -675,10 +848,7 @@ export function ProfileGateModal() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  populateFormFromProfile(null);
-                  setView("form");
-                }}
+                onClick={() => startGuidedCreate()}
                 className="group flex flex-col items-center w-32 sm:w-36 focus:outline-none cursor-pointer"
               >
                 <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-[16px] bg-white/[0.03] group-hover:bg-white/[0.12] border border-white/10 group-hover:border-white flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]">
@@ -871,7 +1041,34 @@ export function ProfileGateModal() {
       )}
 
       {/* =====================================================================
-          VIEW 3: PREMIUM EDITORIAL PROFILE CREATOR / EDITOR
+          VIEW 2.5: GUIDED STEP-BY-STEP PROFILE SETUP (DEFAULT FOR NEW PROFILES)
+         ===================================================================== */}
+      {view === "guided" && (
+        <m.div
+          key="view-guided"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0, transition: SPRING_MODAL_SHEET }}
+          exit={{ opacity: 0, y: -8, transition: EXIT_MODAL_SHEET }}
+          className="absolute inset-0 min-h-full flex flex-col"
+        >
+          <GuidedProfileCreator
+            draft={guidedDraft}
+            onDraftChange={setGuidedDraft}
+            stepIndex={guidedStepIndex}
+            onStepIndexChange={setGuidedStepIndex}
+            busy={busy}
+            onCancel={() => {
+              setErrorMsg(null);
+              setShowSimpleSetupConfirm(false);
+              setView("select");
+            }}
+            onCreate={handleCompleteGuidedCreate}
+          />
+        </m.div>
+      )}
+
+      {/* =====================================================================
+          VIEW 3: SIMPLE SETUP (ALL-IN-ONE PROFILE CREATOR) / ACCESS EDITOR
          ===================================================================== */}
       {view === "form" && (
         <m.div
@@ -957,9 +1154,9 @@ export function ProfileGateModal() {
 
                   {/* Accent Swatches */}
                   <div className="w-full">
-                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                    <span className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
                       Profile Color
-                    </label>
+                    </span>
                     <div className="flex items-center gap-2">
                       {ACCENT_OPTIONS.map((acc) => {
                         const st = PROFILE_ACCENT_STYLES[acc];
@@ -988,9 +1185,9 @@ export function ProfileGateModal() {
 
                   {/* Emblem Picker */}
                   <div className="w-full">
-                    <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                    <span className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
                       Emblem
-                    </label>
+                    </span>
                     <div className="grid grid-cols-4 gap-1.5">
                       {AVATAR_OPTIONS.map((av) => {
                         const IconComp = PROFILE_AVATAR_ICONS[av];
@@ -1025,9 +1222,9 @@ export function ProfileGateModal() {
                   {/* Optional Quick-Fill Templates */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                         Quick-Fill Role Templates (Optional)
-                      </label>
+                      </span>
                       <span className="text-[11px] text-zinc-500">
                         Click a preset or type your own below
                       </span>
@@ -1058,23 +1255,23 @@ export function ProfileGateModal() {
                   {/* Profile Name & Custom Role Text Box */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="profile-gate-modal-profile-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Profile Name
                       </label>
-                      <input
+                      <input id="profile-gate-modal-profile-name"
                         type="text"
                         value={formName}
                         onChange={(e) => setFormName(e.target.value)}
-                        placeholder="e.g. Studio — AI Systems"
+                        placeholder="e.g. Consulting or Lanka Studio"
                         maxLength={60}
                         className="w-full h-11 px-3.5 rounded-xl bg-white/[0.05] border border-white/15 focus:border-white text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="profile-role" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Role / Specialization (Type any role)
                       </label>
-                      <input
+                      <input id="profile-role"
                         type="text"
                         value={formCustomRoleText}
                         onChange={(e) => setFormCustomRoleText(e.target.value)}
@@ -1088,10 +1285,10 @@ export function ProfileGateModal() {
                   {/* Currency & Invoice Prefix */}
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="profile-gate-modal-default-currency" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Default Currency
                       </label>
-                      <select
+                      <select id="profile-gate-modal-default-currency"
                         value={formCurrency}
                         onChange={(e) =>
                           setFormCurrency(e.target.value as Currency)
@@ -1106,10 +1303,10 @@ export function ProfileGateModal() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                      <label htmlFor="profile-gate-modal-invoice-prefix" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Invoice Prefix
                       </label>
-                      <input
+                      <input id="profile-gate-modal-invoice-prefix"
                         type="text"
                         value={formInvoicePrefix}
                         onChange={(e) => setFormInvoicePrefix(e.target.value)}
@@ -1153,10 +1350,10 @@ export function ProfileGateModal() {
                       profiles.find((p) => p.id === formTargetId)
                         ?.hasPassword && (
                         <div>
-                          <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                          <label htmlFor="profile-gate-modal-current-passcode" className="block text-[11px] font-medium text-zinc-400 mb-1">
                             Current Passcode
                           </label>
-                          <input
+                          <input id="profile-gate-modal-current-passcode"
                             type={showFormPassword ? "text" : "password"}
                             value={formCurrentPassword}
                             onChange={(e) =>
@@ -1216,12 +1413,12 @@ export function ProfileGateModal() {
 
                         {formLockMode === "pin" ? (
                           <div>
-                            <label className="block text-[11px] text-zinc-400 mb-2">
+                            <label htmlFor="profile-gate-modal-enter-4-numbers" className="block text-[11px] text-zinc-400 mb-2">
                               Enter 4 numbers
                             </label>
                             <div className="flex items-center gap-2.5">
                               {[0, 1, 2, 3].map((idx) => (
-                                <input
+                                <input id="profile-gate-modal-enter-4-numbers"
                                   key={idx}
                                   ref={(el) => {
                                     formPinRefs.current[idx] = el;
@@ -1357,6 +1554,82 @@ export function ProfileGateModal() {
 
       </AnimatePresence>
       </div>
+
+      {/* Confirmation Pop-up: Switch from Guided Setup to Simple Setup */}
+      <AnimatePresence>
+        {showSimpleSetupConfirm && (
+          <m.div
+            key="simple-setup-confirm-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setShowSimpleSetupConfirm(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm px-4"
+          >
+            <m.div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="simple-setup-confirm-title"
+              aria-describedby="simple-setup-confirm-desc"
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                transition: SPRING_MODAL_SHEET,
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.96,
+                y: 6,
+                transition: EXIT_MODAL_SHEET,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-white/15 bg-[#121726] p-6 shadow-2xl text-left"
+            >
+              <div className="flex items-start gap-3.5">
+                <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-sky-300/25 bg-sky-400/10 text-sky-200">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2
+                    id="simple-setup-confirm-title"
+                    className="text-lg font-semibold text-white"
+                  >
+                    Switch to Simple Setup?
+                  </h2>
+                  <p
+                    id="simple-setup-confirm-desc"
+                    className="mt-1.5 text-sm leading-6 text-slate-300"
+                  >
+                    Simple Setup shows all profile options on one screen instead
+                    of the step-by-step walkthrough. Any details you’ve entered
+                    so far will carry over.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowSimpleSetupConfirm(false)}
+                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-white/20 px-4 text-sm font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={confirmSwitchToSimpleSetup}
+                  className="inline-flex min-h-10 items-center justify-center rounded-xl bg-white px-4 text-sm font-semibold text-slate-950 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  Yes, switch to Simple Setup
+                </button>
+              </div>
+            </m.div>
+          </m.div>
+        )}
+      </AnimatePresence>
         </m.div>
       )}
     </AnimatePresence>

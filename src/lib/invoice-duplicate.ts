@@ -1,5 +1,6 @@
+import { percentForCents } from "./invoice-editor";
 import { DEFAULT_INVOICE_DUE_DAYS } from "./invoice-terms";
-import type { Currency, InvoiceStatus, InvoiceWithClient } from "../types/billing";
+import type { Currency, InvoiceWithClient } from "../types/billing";
 import { localDateKey } from "./visual-metrics";
 
 export interface DuplicateInvoiceLineDraft {
@@ -22,7 +23,7 @@ export interface DuplicateInvoiceDraft {
   saveAsPermanentClient: boolean;
   currency: Currency;
   dueDate: string;
-  status: InvoiceStatus;
+  status: "DRAFT";
   items: DuplicateInvoiceLineDraft[];
   discount: string;
   taxRate: string;
@@ -91,7 +92,7 @@ export function buildDuplicateInvoiceDraft(
 
   const hasAdvance = advanceCents > 0 && inv.amountCents > 0;
   const advancePercent = hasAdvance
-    ? Math.min(100, Math.max(1, Math.round((advanceCents / inv.amountCents) * 100)))
+    ? percentForCents(advanceCents, inv.amountCents)
     : 50;
 
   return {
@@ -113,7 +114,7 @@ export function buildDuplicateInvoiceDraft(
     discount: discountCents > 0 ? (discountCents / 100).toFixed(2) : "",
     taxRate:
       taxCents > 0 && netBeforeTax > 0
-        ? String(Math.round((taxCents / netBeforeTax) * 1000) / 10)
+        ? String(percentForCents(taxCents, netBeforeTax))
         : "",
     requireAdvance: hasAdvance,
     advancePercent,

@@ -358,4 +358,30 @@ describe("Netflix-Style Multi-Profile Engine, Password Locks & Role Onboarding",
     );
     expect(mirror.profiles.some((p: Record<string, unknown>) => "photoData" in p)).toBe(false);
   });
+
+  it("persists optional businessName, email, and empty subtitle when creating additional guided profiles", () => {
+    const created = createProfile({
+      name: "Consulting",
+      role: "general",
+      subtitle: "",
+      businessName: "Ceylon Systems Advisory",
+      email: "advisory@ceylonsystems.lk",
+      avatar: "compass",
+      accent: "emerald",
+      defaultCurrency: "LKR",
+      invoicePrefix: "INV-",
+      seedRoleCatalog: false,
+    });
+    const added = created.profiles.find((p) => p.name === "Consulting")!;
+    expect(added).toBeDefined();
+    expect(added.subtitle).toBe("");
+    expect(added.defaultCurrency).toBe("LKR");
+
+    switchProfile(added.id);
+    const wsSettings = getOrCreateSettings();
+    expect(wsSettings.businessName).toBe("Ceylon Systems Advisory");
+    expect(wsSettings.email).toBe("advisory@ceylonsystems.lk");
+    expect(wsSettings.defaultCurrency).toBe("LKR");
+    expect(listCatalogItems()).toHaveLength(0);
+  });
 });

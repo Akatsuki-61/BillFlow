@@ -359,6 +359,7 @@ if (process.isMainFrame && trustedDocument)
       details: (ids: string[]): Promise<InvoiceWithClient[]> => invoke("invoices:details", ids),
       list: (filter?: { clientId?: string }): Promise<InvoiceWithClient[]> =>
         invoke("invoices:list", filter),
+      codeAvailable: (code: string): Promise<boolean> => invoke("invoices:codeAvailable", code),
       nextCode: (): Promise<string> => invoke("invoices:nextCode"),
       create: (input: NewInvoiceInput): Promise<InvoiceWithClient> =>
         invoke("invoices:create", input),
@@ -608,6 +609,7 @@ if (process.isMainFrame && trustedDocument)
         invoke("tracking:decide", invoiceId, choice),
     },
     attachments: {
+      invoiceReceipts: (id: string) => invoke("attachments:invoiceReceipts", id),
       list: (owner: AttachmentOwner) => invoke("attachments:list", owner),
       select: (owner: AttachmentOwner, requestId: string, filePath?: string) =>
         invoke("attachments:select", owner, requestId, filePath),

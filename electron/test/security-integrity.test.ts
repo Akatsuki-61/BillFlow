@@ -69,7 +69,7 @@ import {
 } from "../ipc/settings";
 import {
   registerFileHandlers,
-  copyReceipt,
+  copyReceipt, invoiceReceipts,
   managedAttachmentPath,
   openAttachment,
   openInvoicePdf,
@@ -430,6 +430,12 @@ it("preserves payment receipts and recalculates collections after a correction a
     },
   });
   expect(corrected).toMatchObject({ paidCents: 3500 });
+  expect(invoiceReceipts(inv.id)[payment.id]).toMatchObject([{originalName:"transfer.pdf"}]);
+  expect(invoiceReceipts("different")).toEqual({});
+  const compact=listInvoicesWithClient(undefined,false,true)[0];
+  expect(compact.collections).toMatchObject([{amountCents:3500}]);
+  expect(compact.payments).toBeUndefined();
+  expect(compact.businessSnapshot).toBeUndefined();
   const history = listPayments(inv.id);
   expect(history[0]).toMatchObject({
     id: payment.id,
@@ -1467,4 +1473,20 @@ it("rejects single invoice status transitions blocked by recorded payments with 
     "UNPAID",
   );
   expect(markedUnpaid.status).toBe("UNPAID");
+});
+
+it("keeps agreed terms intact through partial payments, retries and failures", () => {
+  client();
+  const inv = invoice("a", { advanceCents: 5000 });
+  const input = {invoiceId: inv.id, amountCents: 3000, requestId: crypto.randomUUID()};
+  const first = recordPayment(input);
+  expect(first.invoice).toMatchObject({advanceCents:5000, paidCents:3000, status:"UNPAID"});
+  expect(recordPayment(input).payment.id).toBe(first.payment.id);
+  expect(()=>recordPayment({...input,requestId:crypto.randomUUID(),amountCents:8000})).toThrow();
+  expect(listPayments(inv.id)).toHaveLength(1);
+  expect(recordPayment({invoiceId:inv.id,amountCents:2000}).invoice)
+    .toMatchObject({advanceCents:5000,paidCents:5000,status:"ADVANCE_PAID"});
+  const zero = invoice();
+  expect(()=>setInvoiceStatuses([zero.id],"ADVANCE_PAID")).toThrow(/agreed advance/);
+  expect(listPayments(zero.id)).toHaveLength(0);
 });

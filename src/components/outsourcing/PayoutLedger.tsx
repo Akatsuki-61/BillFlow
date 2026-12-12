@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Workspace";
 import { remainingPayout } from "@/lib/cashflow-forecast";
-import { useData, useWorkOrders } from "@/lib/data/DataProvider";
+import { useDesktop, useWorkOrders } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import type { WorkOrderItem } from "@/types/outsourcing";
@@ -22,7 +22,7 @@ export function PayoutLedger({
   order: WorkOrderItem;
   onChange: (order: WorkOrderItem) => void;
 }) {
-  const { workflow } = useData();
+  const { workflow } = useDesktop();
   const { recordWorkOrderPayout, removeWorkOrderPayout, updateWorkOrder } =
     useWorkOrders();
   const [date, setDate] = useState(localDateKey);

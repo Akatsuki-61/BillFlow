@@ -14,7 +14,7 @@ import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button, EmptyState, PageHeader } from "@/components/ui/Workspace";
 import { useProfiles } from "@/context/ProfileContext";
 import { useToast } from "@/context/ToastContext";
-import { useData } from "@/lib/data/DataProvider";
+import { useDesktop } from "@/lib/data/DataProvider";
 import { formatCents, formatDateDisplay } from "@/lib/format";
 import type {
   TrashItemKind,
@@ -97,7 +97,7 @@ function TrashViewContent({
 }: {
   activeProfileId: string | null;
 }) {
-  const { isElectron, refresh } = useData();
+  const { isElectron, refresh } = useDesktop();
   const { showToast } = useToast();
 
   const requestRef = useRef(0);

@@ -12,9 +12,9 @@ export function buildSampleInvoice(
   return {
     id: "sample-preview",
     code: "INV-2026-001",
-    clientName: "Acme Cloud Corp",
-    clientContactPerson: "Sarah Jenkins",
-    clientEmail: "billing@acmecloud.com",
+    clientName: "Taprobane Logistics (Pvt) Ltd",
+    clientContactPerson: "Nadeesha Wickramasinghe",
+    clientEmail: "billing@taprobanelogistics.lk",
     clientId: null,
     currency: (settings?.defaultCurrency as Currency) || "USD",
     status: "ADVANCE_PAID",
@@ -27,7 +27,7 @@ export function buildSampleInvoice(
     discountCents: 1000000,
     notes:
       "Milestone 1 (Website staging) begins upon advance receipt. Full code and deployment upon final settlement.",
-    deliveryUrl: "https://github.com/acme-cloud/web-platform",
+    deliveryUrl: "https://github.com/taprobane-logistics/web-platform",
     items: [
       {
         id: "it-1",

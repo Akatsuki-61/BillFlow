@@ -1,3 +1,4 @@
+import { invoiceTotals } from "../invoice-editor";
 import { describe, expect, it } from "vitest";
 import { buildDuplicateInvoiceDraft } from "../invoice-duplicate";
 import type { InvoiceWithClient } from "../../types/billing";
@@ -63,11 +64,25 @@ describe("buildDuplicateInvoiceDraft", () => {
     expect(draft.items[0].catalogId).toBe("cat-design");
     expect(draft.items[0].unitPrice).toBe("500.00");
     expect(draft.discount).toBe("100.00");
-    expect(draft.taxRate).toBe("22.2");
+    expect(draft.taxRate).toBe("22.222");
+    expect(
+      invoiceTotals(
+        draft.items,
+        draft.discount,
+        draft.taxRate,
+        draft.advancePercent,
+      ),
+    ).toMatchObject({
+      amountCents: 110000,
+      taxCents: 20000,
+      advanceCents: 55000,
+    });
     expect(draft.requireAdvance).toBe(true);
     expect(draft.advancePercent).toBe(50);
     expect(draft.paymentUrl).toBe("https://pay.northwind.test/inv-1");
-    expect(draft.deliveryUrl).toBe("https://drive.google.com/drive/folders/abc");
+    expect(draft.deliveryUrl).toBe(
+      "https://drive.google.com/drive/folders/abc",
+    );
   });
 
   it("falls back to temporary client mode and preserves clientWhatsAppPhone when client is missing or archived", () => {

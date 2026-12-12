@@ -10,6 +10,8 @@ import type { InvoiceWithClient } from "@/types/billing";
 import type { AttachmentItem, WorkflowAPI } from "@/types/workflow";
 
 interface PaymentInspectionModalProps {
+  error: boolean;
+  onRetry: () => void;
   invoice: InvoiceWithClient;
   paymentAttachments: Record<string, AttachmentItem[]>;
   isLoadingAttachments: boolean;
@@ -27,6 +29,8 @@ interface PaymentInspectionModalProps {
 }
 
 export function PaymentInspectionModal({
+  error,
+  onRetry,
   invoice,
   paymentAttachments,
   isLoadingAttachments,
@@ -66,6 +70,11 @@ export function PaymentInspectionModal({
             <p className="text-xs text-content-neutral-500">
               Loading payment receipts...
             </p>
+          ) : error ? (
+            <div role="alert">
+              Could not load payment receipts.{" "}
+              <Button onClick={onRetry}>Retry</Button>
+            </div>
           ) : !invoice.payments || invoice.payments.length === 0 ? (
             <p className="text-xs text-content-neutral-500">
               No payments have been recorded for this invoice yet.
@@ -154,7 +163,10 @@ export function PaymentInspectionModal({
                                   onClick={async () => {
                                     setReplacingAttachmentId(att.id);
                                     try {
-                                      await onReplaceReceipt(payment.id, att.id);
+                                      await onReplaceReceipt(
+                                        payment.id,
+                                        att.id,
+                                      );
                                     } finally {
                                       setReplacingAttachmentId(null);
                                     }
@@ -169,7 +181,9 @@ export function PaymentInspectionModal({
                                 variant="ghost"
                                 size="small"
                                 type="button"
-                                onClick={() => workflow?.attachments.open(att.id)}
+                                onClick={() =>
+                                  workflow?.attachments.open(att.id)
+                                }
                               >
                                 View Slip
                               </Button>

@@ -88,6 +88,8 @@ const createProfileSchema = z.object({
   name: z.string().trim().min(1, "Profile name is required.").max(60),
   role: roleEnum.default("software-engineering"),
   subtitle: z.string().trim().max(80).optional(),
+  businessName: z.string().trim().max(80).optional(),
+  email: z.string().trim().max(120).optional(),
   avatar: avatarEnum.optional(),
   photoData: imageDataSchema,
   accent: accentEnum.optional(),
@@ -567,7 +569,8 @@ export function createProfile(input: CreateProfileInput): ProfileListResponse {
     .where(eq(settings.id, "default"))
     .get();
 
-  const subtitle = value.subtitle?.trim() || preset.subtitle;
+  const subtitle =
+    value.subtitle !== undefined ? value.subtitle.trim() : preset.subtitle;
   const avatar = value.avatar || preset.avatar;
   const accent = value.accent || preset.accent;
   const themePreference = value.themePreference || "system";
@@ -613,9 +616,13 @@ export function createProfile(input: CreateProfileInput): ProfileListResponse {
 
   provisionProfileWorkspace({
     profileId: id,
-    businessName: rootSettings?.businessName || value.name,
+    businessName:
+      value.businessName?.trim() || rootSettings?.businessName || value.name,
     professionalTitle: subtitle,
-    email: rootSettings?.email || "",
+    email:
+      value.email !== undefined
+        ? value.email.trim()
+        : rootSettings?.email || "",
     defaultCurrency,
     invoicePrefix,
     role: value.role,

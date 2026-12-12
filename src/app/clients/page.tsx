@@ -1,6 +1,6 @@
 "use client";
 import { localDateKey } from "@/lib/visual-metrics";
-import { workspaceDraft } from "@/lib/workspace-drafts";
+import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import { useReportingData, ReportingGuard } from "@/context/ReportingContext";
 
 import Image from "next/image";
@@ -19,12 +19,8 @@ import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
-import { AnimatePresence, m } from "motion/react";
-import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-} from "@/lib/motion";
+import { AnimatePresence } from "motion/react";
+import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
 import React, { useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -48,7 +44,7 @@ import {
   TrendingUp,
 } from "@/components/icons";
 import dynamic from "next/dynamic";
-import { useClients, useInvoices, useData } from "@/lib/data/DataProvider";
+import { useClients, useInvoices, useActiveCurrency, useDesktop, useSettings } from "@/lib/data/DataProvider";
 import {
   formatCents,
   formatDateDisplay,
@@ -98,7 +94,9 @@ function ClientsContent() {
     refresh,
   } = useClients();
   const { createInvoice, invoices: allInvoices } = useInvoices();
-  const { activeCurrency, settings, isElectron } = useData();
+  const { activeCurrency } = useActiveCurrency();
+  const { settings } = useSettings();
+  const { isElectron } = useDesktop();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const targetClientId = searchParams.get("client");
@@ -127,36 +125,14 @@ function ClientsContent() {
     useState<ClientWithStats | null>(null);
   const [marginDrawerInvoice, setMarginDrawerInvoice] =
     useState<InvoiceWithClient | null>(null);
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [menuTrigger, setMenuTrigger] = useState<HTMLButtonElement | null>(null);
   const [clientToDelete, setClientToDelete] =
     useState<ClientWithStats | null>(null);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
 
-  // Close active client dropdown menu on click outside or Escape
-  React.useEffect(() => {
-    if (!activeMenuId) return;
 
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest("[data-client-menu]")) return;
-      setActiveMenuId(null);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setActiveMenuId(null);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [activeMenuId]);
 
   const { showToast: pushToast } = useToast();
 
@@ -179,7 +155,7 @@ function ClientsContent() {
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [isSubmittingClient, setIsSubmittingClient] = useState(false);
-  const [hasClientDraft, setHasClientDraft] = useState(false);
+  const draftStore = useWorkspaceDraft("client");
 
   const isClientFormDirty = () => {
     return Boolean(
@@ -197,43 +173,25 @@ function ClientsContent() {
 
   const saveClientDraft = async () => {
     if (!isClientFormDirty()) return;
-    try {
-      await workspaceDraft("billflow_draft_client", JSON.stringify(formData));
-      setHasClientDraft(true);
-    } catch {}
-  };
-
-  const clearClientDraft = async () => {
-    try {
-      await workspaceDraft("billflow_draft_client", null);
-    } catch {}
-    setHasClientDraft(false);
+    return draftStore.save(formData);
   };
 
   const handleRestoreClientDraft = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_client");
-      if (!saved) return;
-      const draft = JSON.parse(saved);
-      setFormData((prev) => ({ ...prev, ...draft }));
-      showToast("Draft restored");
-    } catch {}
+    const draft = await draftStore.read();
+    if (!draft) return;
+    setFormData((prev) => ({ ...prev, ...draft }));
+    showToast("Draft restored");
   };
 
-  const closeAddClientModal = (saveDraft = true) => {
+  const closeAddClientModal = async (saveDraft = true) => {
     if (saveDraft) {
-      saveClientDraft();
+      if (await saveClientDraft() === false) return;
     }
     setIsAddModalOpen(false);
   };
 
   const openAddClientModal = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_client");
-      setHasClientDraft(Boolean(saved));
-    } catch {
-      setHasClientDraft(false);
-    }
+    await draftStore.read();
     setIsAddModalOpen(true);
   };
 
@@ -342,7 +300,7 @@ function ClientsContent() {
         driveUrl: formData.driveUrl.trim() || undefined,
       });
 
-      clearClientDraft();
+      await draftStore.clear();
       closeAddClientModal(false);
       setFormData({
         name: "",
@@ -471,7 +429,7 @@ function ClientsContent() {
       } else {
         await deleteClient(target.id);
       }
-      setActiveMenuId(null);
+      setMenuTrigger(null);
       if (selectedClientForHistory?.id === target.id) {
         setSelectedClientForHistory(null);
       }
@@ -879,14 +837,11 @@ function ClientsContent() {
                     <div className="relative shrink-0" data-client-menu="true">
                       <button
                         type="button"
-                        onClick={() =>
-                          setActiveMenuId(
-                            activeMenuId === client.id ? null : client.id,
-                          )
-                        }
+                        onClick={e=>setMenuTrigger(menuTrigger===e.currentTarget?null:e.currentTarget)}
+                        aria-haspopup="menu" onKeyDown={openMenuOnArrow}
                         id={`client-options-${client.id}`}
                         aria-label="Options"
-                        aria-expanded={activeMenuId === client.id}
+                        aria-expanded={menuTrigger?.id === `client-options-${client.id}`}
                         className="zentra-circle-btn zentra-circle-btn--sm"
                       >
                         <MoreVertical className="w-3.5 h-3.5" />
@@ -894,71 +849,51 @@ function ClientsContent() {
 
                       {/* Dropdown Menu */}
                       <AnimatePresence initial={false}>
-                        {activeMenuId === client.id && (
-                          <m.div
-                            key={`client-menu-${client.id}`}
-                            initial={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                              y: -6,
-                            }}
-                            animate={{
-                              opacity: 1,
-                              scale: 1,
-                              y: 0,
-                              transition: SPRING_MENU_POPOVER,
-                            }}
-                            exit={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                              y: -6,
-                              transition: EXIT_MENU_POPOVER,
-                            }}
-                            style={{ transformOrigin: "top right" }}
-                            className="absolute right-0 top-10 mt-1 z-30 bg-surface/95 dark:bg-[#19191f]/95 backdrop-blur-md rounded-[16px] shadow-[0_12px_32px_rgba(0,0,0,0.18)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-line-neutral-200/80 dark:border-[#2c2c37] p-1.5 w-48 text-xs font-medium text-content-neutral-700"
-                          >
-                            <Button
+                        {menuTrigger?.id === `client-options-${client.id}` && (
+                          <FloatingMenu anchor={menuTrigger} label={client.name+" options"}
+                            align="right" onClose={()=>setMenuTrigger(null)}>
+                            <Button role="menuitem"
                               variant="menu"
                               onClick={() => {
                                 handleOpenEditModal(client);
-                                setActiveMenuId(null);
+                                setMenuTrigger(null);
                               }}
                               className="w-full"
                             >
                               <Edit3 className="w-3.5 h-3.5 text-content-neutral-400" />
                               <span>Edit Profile</span>
                             </Button>
-                            <Button
+                            <Button role="menuitem"
                               variant="menu"
                               onClick={() => {
                                 setSelectedClientForHistory(client);
-                                setActiveMenuId(null);
+                                setMenuTrigger(null);
                               }}
                               className="w-full"
                             >
                               <Receipt className="w-3.5 h-3.5 text-content-neutral-400" />
                               <span>View Ledger</span>
                             </Button>
-                            <Button
+                            <Button role="menuitem"
                               variant="menu"
                               onClick={() => {
                                 setMarginDrawerInvoice(null);
                                 setMarginReturnFocus(document.getElementById(`client-options-${client.id}`));
                                 setMarginDrawerClient(client);
-                                setActiveMenuId(null);
+                                setMenuTrigger(null);
                               }}
                               className="w-full"
                             >
                               <TrendingUp className="w-3.5 h-3.5 text-accent" />
                               <span>Project Margin (P&amp;L)</span>
                             </Button>
-                            <Button
+                            <Button role="menuitem"
                               variant="menu"
                               onClick={() => {
                                 router.push(
                                   `/invoices?new=1&client=${client.id}`,
                                 );
-                                setActiveMenuId(null);
+                                setMenuTrigger(null);
                               }}
                               className="w-full"
                             >
@@ -966,11 +901,11 @@ function ClientsContent() {
                               <span>New Invoice</span>
                             </Button>
                             {client.driveUrl && (
-                              <Button
+                              <Button role="menuitem"
                                 variant="menu"
                                 onClick={(e) => {
                                   openExternalLink(client.driveUrl, e);
-                                  setActiveMenuId(null);
+                                  setMenuTrigger(null);
                                 }}
                                 className="w-full text-left"
                               >
@@ -978,7 +913,7 @@ function ClientsContent() {
                                 <span>Open Delivery Link</span>
                               </Button>
                             )}
-                            <Button
+                            <Button role="menuitem"
                               variant="menu"
                               onClick={async () => {
                                 try {
@@ -988,7 +923,7 @@ function ClientsContent() {
                                     !client.archivedAt,
                                   );
                                   await refresh();
-                                  setActiveMenuId(null);
+                                  setMenuTrigger(null);
                                 } catch (failure) {
                                   showToast(
                                     failure instanceof Error
@@ -1004,10 +939,10 @@ function ClientsContent() {
                                 : "Archive client"}
                             </Button>
                             <div className="my-1 border-t border-line-neutral-100" />
-                            <Button
+                            <Button role="menuitem"
                               variant="danger"
                               onClick={() => {
-                                setActiveMenuId(null);
+                                setMenuTrigger(null);
                                 setClientToDelete(client);
                               }}
                               className="w-full"
@@ -1015,7 +950,7 @@ function ClientsContent() {
                               <Trash2 className="w-3.5 h-3.5 text-content-red-400" />
                               <span>Move to Trash</span>
                             </Button>
-                          </m.div>
+                          </FloatingMenu>
                         )}
                       </AnimatePresence>
                     </div>
@@ -1171,7 +1106,7 @@ function ClientsContent() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {hasClientDraft && (
+                {draftStore.available && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -1211,7 +1146,7 @@ function ClientsContent() {
                     onChange={(e) =>
                       setFormData({ ...formData, name: e.target.value })
                     }
-                    placeholder="e.g. Apex Architecture Ltd"
+                    placeholder="e.g. Serendib Exports (Pvt) Ltd"
                     className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
                       formErrors.name
                         ? "border-line-rose-400 bg-surface-rose-50/20"
@@ -1282,10 +1217,10 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-contact-person" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Contact Person
                     </label>
-                    <input
+                    <input id="clients-content-contact-person"
                       type="text"
                       value={formData.contactPerson}
                       onChange={(e) =>
@@ -1294,16 +1229,16 @@ function ClientsContent() {
                           contactPerson: e.target.value,
                         })
                       }
-                      placeholder="e.g. Sarah Jenkins"
+                      placeholder="e.g. Dilshan Perera"
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     />
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-contact-role" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Contact Role
                     </label>
-                    <input
+                    <input id="clients-content-contact-role"
                       type="text"
                       value={formData.contactRole}
                       onChange={(e) =>
@@ -1312,7 +1247,7 @@ function ClientsContent() {
                           contactRole: e.target.value,
                         })
                       }
-                      placeholder="e.g. Director / CEO"
+                      placeholder="e.g. Managing Director"
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     />
                   </div>
@@ -1341,7 +1276,7 @@ function ClientsContent() {
                         if (formErrors.email && !validateClientEmail(email))
                           setFormErrors((previous) => ({ ...previous, email: "" }));
                       }}
-                      placeholder="sarah@apexarch.com"
+                      placeholder="dilshan@serendibexports.lk"
                       className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
                     />
                     {formErrors.email && (
@@ -1386,6 +1321,7 @@ function ClientsContent() {
                       className="ui-field w-full"
                       rows={2}
                       maxLength={1000}
+                      placeholder="e.g. No. 42, Galle Road, Colombo 03"
                       value={formData.billingAddress}
                       onChange={(event) =>
                         setFormData((previous) => ({
@@ -1413,10 +1349,10 @@ function ClientsContent() {
                 </div>
 
                 <div>
-                  <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                  <label htmlFor="clients-content-google-drive-folder-link" className="block mb-1.5 text-content-neutral-700 font-semibold">
                     Google Drive Folder Link
                   </label>
-                  <input
+                  <input id="clients-content-google-drive-folder-link"
                     type="url"
                     value={formData.driveUrl}
                     onChange={(e) =>
@@ -1495,7 +1431,7 @@ function ClientsContent() {
                         name: e.target.value,
                       })
                     }
-                    placeholder="e.g. Apex Architecture Ltd"
+                    placeholder="e.g. Serendib Exports (Pvt) Ltd"
                     className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
                       editFormErrors.name
                         ? "border-line-rose-400 bg-surface-rose-50/20"
@@ -1582,10 +1518,10 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-contact-person-2" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Contact Person
                     </label>
-                    <input
+                    <input id="clients-content-contact-person-2"
                       type="text"
                       value={editFormData.contactPerson}
                       onChange={(e) =>
@@ -1594,16 +1530,16 @@ function ClientsContent() {
                           contactPerson: e.target.value,
                         })
                       }
-                      placeholder="e.g. Sarah Jenkins"
+                      placeholder="e.g. Dilshan Perera"
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     />
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-contact-role-2" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Contact Role
                     </label>
-                    <input
+                    <input id="clients-content-contact-role-2"
                       type="text"
                       value={editFormData.contactRole}
                       onChange={(e) =>
@@ -1612,7 +1548,7 @@ function ClientsContent() {
                           contactRole: e.target.value,
                         })
                       }
-                      placeholder="e.g. Director / CEO"
+                      placeholder="e.g. Managing Director"
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     />
                   </div>
@@ -1641,7 +1577,7 @@ function ClientsContent() {
                         if (editFormErrors.email && !validateClientEmail(email))
                           setEditFormErrors((previous) => ({ ...previous, email: "" }));
                       }}
-                      placeholder="sarah@apexarch.com"
+                      placeholder="dilshan@serendibexports.lk"
                       className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
                     />
                     {editFormErrors.email && (
@@ -1689,6 +1625,7 @@ function ClientsContent() {
                       className="ui-field w-full"
                       rows={2}
                       maxLength={1000}
+                      placeholder="e.g. No. 42, Galle Road, Colombo 03"
                       value={editFormData.billingAddress}
                       onChange={(event) =>
                         setEditFormData((previous) => ({
@@ -1716,10 +1653,10 @@ function ClientsContent() {
                 </div>
 
                 <div>
-                  <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                  <label htmlFor="client-delivery-location" className="block mb-1.5 text-content-neutral-700 font-semibold">
                     Default Delivery Location / Drive Folder Link
                   </label>
-                  <input
+                  <input id="client-delivery-location"
                     type="url"
                     value={editFormData.driveUrl}
                     onChange={(e) =>
@@ -2031,10 +1968,10 @@ function ClientsContent() {
             <div className="app-dialog-body">
               <div className="app-dialog-section p-6 space-y-4 text-xs font-medium text-content-neutral-700">
                 <div>
-                  <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                  <label htmlFor="clients-content-service-deliverable-title" className="block mb-1.5 text-content-neutral-700 font-semibold">
                     Service Deliverable Title
                   </label>
-                  <input
+                  <input id="clients-content-service-deliverable-title"
                     type="text"
                     value={quickBillTitle}
                     onChange={(e) => setQuickBillTitle(e.target.value)}
@@ -2044,10 +1981,10 @@ function ClientsContent() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-amount" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Amount ({selectedClientForBill.currency})
                     </label>
-                    <input
+                    <input id="clients-content-amount"
                       type="number"
                       step="any"
                       min="0"
@@ -2058,10 +1995,10 @@ function ClientsContent() {
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="clients-content-payment-terms" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Payment Terms
                     </label>
-                    <input
+                    <input id="clients-content-payment-terms"
                       type="text"
                       readOnly
                       value="Net 7 Days (Default)"

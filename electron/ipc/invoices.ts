@@ -1,3 +1,5 @@
+import { listInvoiceSummaries } from "./invoice-summaries";
+import { INVOICE_PAGE_SIZE, PDF_BATCH_LIMIT } from "../../src/lib/invoice-limits";
 import { recordActivity } from "../workspace-activity";
 import { localDateKey } from "../../src/lib/visual-metrics";
 import { validateInvoiceAmounts } from "../../src/lib/invoice-math";
@@ -11,7 +13,7 @@ import fs from "fs";
 import path from "path";
 import { formatCents } from "../../src/lib/format";
 import { buildInvoiceWhatsAppMessage } from "../../src/lib/whatsapp";
-import { eq, desc, asc, inArray, and, or, isNull, isNotNull } from "drizzle-orm";
+import { eq, gte, lt, desc, asc, inArray, and, or, isNull, isNotNull } from "drizzle-orm";
 import { getDb, getSqlite } from "../db";
 import { captureWorkspace } from "../workspace-session";
 import { atomicWrite } from "../managed-files";
@@ -80,7 +82,9 @@ export function getNextInvoiceCode(): string {
       ? `${prefixSetting}${currentYear}-`
       : `${prefixSetting}-${currentYear}-`;
 
-  const allRows = db.select({ code: invoices.code }).from(invoices).all();
+  // Use the unique code index and keep custom suffix parsing and year rollover.
+  const allRows = db.select({code: invoices.code}).from(invoices)
+    .where(and(gte(invoices.code,activePrefix),lt(invoices.code,activePrefix+"\u{10ffff}"))).all();
   let maxSeq = minSeq - 1;
 
   for (const row of allRows) {
@@ -130,12 +134,11 @@ type RawInvoiceClientRow = {
 function hydrateInvoices(
   db: ReturnType<typeof getDb>,
   allInvoices: RawInvoiceClientRow[],
-  compact = false,
 ): InvoiceWithClient[] {
   if (allInvoices.length === 0) return [];
 
   const ids = allInvoices.map((row) => row.invoice.id);
-  const allItems = compact ? [] : chunks(ids).flatMap((batch) =>
+  const allItems = chunks(ids).flatMap((batch) =>
     db
       .select()
       .from(invoiceItems)
@@ -143,19 +146,6 @@ function hydrateInvoices(
       .orderBy(asc(invoiceItems.position))
       .all(),
   );
-  const descriptions = new Map<string, string[]>();
-  if (compact) {
-    for (const batch of chunks(ids)) {
-      const items = db.select({ id: invoiceItems.invoiceId, description: invoiceItems.description })
-        .from(invoiceItems).where(inArray(invoiceItems.invoiceId, batch))
-        .orderBy(asc(invoiceItems.position)).all();
-      for (const item of items) {
-        const text = descriptions.get(item.id) ?? [];
-        text.push(item.description);
-        descriptions.set(item.id, text);
-      }
-    }
-  }
   const allPayments = readPayments(ids);
   const itemMap = new Map<string, typeof allItems>();
   const paymentMap = new Map<string, InvoicePayment[]>();
@@ -204,7 +194,7 @@ function hydrateInvoices(
       clientContactPerson:
         snapshot?.contactPerson || r.clientContactPerson || null,
       clientCategory: snapshot?.category || r.clientCategory || null,
-      ...(compact ? { itemDescriptions: descriptions.get(r.invoice.id) ?? [] } : { items }),
+      items,
       payments,
     };
   });
@@ -236,6 +226,7 @@ export function listInvoicesWithClient(
   compact = false,
 ): InvoiceWithClient[] {
   const db = getDb();
+  if (compact) return listInvoiceSummaries(clientId, trash);
   const allInvoices = db
     .select(invoiceWithClientSelect)
     .from(invoices)
@@ -249,7 +240,7 @@ export function listInvoicesWithClient(
     .orderBy(desc(invoices.issueDate), desc(invoices.createdAt))
     .all();
 
-  return hydrateInvoices(db, allInvoices, compact);
+  return hydrateInvoices(db, allInvoices);
 }
 
 export function listInvoiceDetails(ids: string[]): InvoiceWithClient[] {
@@ -347,9 +338,9 @@ export async function buildInvoicePdfPayloadAndBuffer(
       taxCents: 0,
       publicTerms: profile.defaultNotes,
       client: {
-        name: "Acme Cloud Corp",
-        contactPerson: "Sarah Jenkins",
-        email: "billing@acmecloud.com",
+        name: "Taprobane Logistics (Pvt) Ltd",
+        contactPerson: "Nadeesha Wickramasinghe",
+        email: "billing@taprobanelogistics.lk",
       },
       business: {
         businessName: profile.businessName,
@@ -533,7 +524,7 @@ export function exportInvoicePdf(
   return tracked;
 }
 export async function exportInvoiceBatch(idsInput: string[]) {
-  const ids = [...new Set(z.array(recordId).min(1).max(200).parse(idsInput))];
+  const ids = [...new Set(z.array(recordId).min(1).max(PDF_BATCH_LIMIT).parse(idsInput))];
   const workspace = captureWorkspace();
   const result = await dialog.showOpenDialog({
     title: "Choose a Folder for Invoice PDFs",
@@ -1489,10 +1480,9 @@ export function settleInvoiceStatus(
         "HAS_PAYMENTS",
         "Reverse or correct recorded payments before moving this invoice to Draft.",
       );
-    const advance =
-      status === "ADVANCE_PAID" && !invoice.advanceCents
-        ? Math.round(invoice.amountCents * 0.5)
-        : invoice.advanceCents;
+    const advance = invoice.advanceCents;
+    if (status === "ADVANCE_PAID" && !advance && paid < invoice.amountCents)
+      throw new AppError("STATUS_CONFLICT", "Set the agreed advance in Edit Details first.");
     const target =
       recordMissing && status === "PAID"
         ? invoice.amountCents
@@ -1571,7 +1561,7 @@ const invoiceListFilterSchema = z
 
 export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
   ipcMain.handle("invoices:details", (_event, ids: string[]) =>
-    listInvoiceDetails(z.array(recordId).max(50).parse(ids)),
+    listInvoiceDetails(z.array(recordId).max(INVOICE_PAGE_SIZE).parse(ids)),
   );
 
   ipcMain.handle(
@@ -1599,6 +1589,11 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
       }
     },
   );
+
+  ipcMain.handle("invoices:codeAvailable", (_event, input: unknown) => {
+    const code = invoicePatchSchema.shape.code.unwrap().parse(input);
+    return !getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.code, code)).get();
+  });
 
   ipcMain.handle("invoices:nextCode", async () => {
     try {

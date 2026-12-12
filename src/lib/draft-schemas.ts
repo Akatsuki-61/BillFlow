@@ -1,0 +1,110 @@
+import { z } from "zod";
+import { invoiceDraftSchema } from "./invoice-editor";
+
+const currency = invoiceDraftSchema.shape.newCurrency;
+const text = z.string();
+
+export const draftSchemas = {
+  invoice: invoiceDraftSchema,
+  client: z.object({
+    name: text,
+    category: text,
+    contactPerson: text,
+    contactRole: text,
+    email: text,
+    phone: text,
+    whatsappPhone: text,
+    billingAddress: text,
+    relationshipNotes: text,
+    photoData: text.nullable(),
+    currency,
+    driveUrl: text,
+  }),
+  expense: z.object({
+    merchant: text,
+    description: text,
+    category: text,
+    amount: text,
+    currency,
+    date: text,
+    deductible: z.boolean(),
+    invoiceId: text,
+  }),
+  catalog: z.object({
+    newTitle: text,
+    newSku: text,
+    newPrice: text,
+    newCurrency: currency,
+    newUnit: text,
+    newDescription: text,
+    newCategory: z.enum(["Development", "Design", "Consulting", "Licensing"]),
+  }),
+  task: z.object({
+    newTitle: text,
+    newDescription: text,
+    newDueDate: text,
+    newClientName: text,
+    newStatus: z.enum(["todo", "in-progress", "review", "done"]),
+    newPriority: z.enum(["low", "medium", "high", "urgent"]),
+    newCategory: z.enum([
+      "Development",
+      "Design",
+      "Client Ops",
+      "Infrastructure",
+      "Legal",
+      "Documentation",
+    ]),
+    newIsOutsourced: z.boolean(),
+    newOutsourcedVendor: text,
+    newOutsourceBudget: text,
+    // Earlier versions only persisted task details.
+    newRecordType: z.enum(["task", "event"]).default("task"),
+    newStartTime: text.default("10:00"),
+    newEndTime: text.default("11:00"),
+    newIsAllDay: z.boolean().default(false),
+    newEventLocation: text.default(""),
+    newEventCategory: z
+      .enum([
+        "meeting",
+        "milestone",
+        "review",
+        "deadline",
+        "reminder",
+        "general",
+      ])
+      .default("meeting"),
+    newEventColor: z
+      .enum(["blue", "emerald", "amber", "purple", "rose", "cyan"])
+      .default("blue"),
+  }),
+  workorder: z.object({
+    woVendorId: text,
+    isCreatingNewVendorInline: z.boolean(),
+    newVendorInlineName: text,
+    newVendorInlineService: text,
+    newVendorInlineCategory: z.enum([
+      "design",
+      "devops",
+      "legal",
+      "development",
+    ]),
+    newVendorInlineEmail: text,
+    newVendorInlinePhone: text,
+    newVendorInlinePaymentDetails: text,
+    woTaskId: text,
+    woTaskTitle: text,
+    woInvoiceId: text,
+    woInvoiceCode: text,
+    woClientId: text,
+    woClientName: text,
+    woScope: text,
+    woFee: text,
+    woAdvanceAmount: text,
+    woAdvanceDate: text,
+    woCurrency: currency,
+    woDueDate: text,
+    woPayoutDue: text,
+    woDeliveryUrl: text,
+    woNotes: text,
+  }),
+};

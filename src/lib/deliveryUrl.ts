@@ -123,7 +123,7 @@ export function resolveDeliveryUrl(
       };
     }
     // Check if linked invoice has snapshot or embedded client driveUrl
-    let snapshotDriveUrl: string | undefined;
+    let snapshotDriveUrl = linkedInvoice?.clientDriveUrl;
     if (linkedInvoice?.clientSnapshot) {
       try {
         const parsed = JSON.parse(linkedInvoice.clientSnapshot) as { driveUrl?: string };

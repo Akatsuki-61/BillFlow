@@ -1,5 +1,5 @@
 "use client";
-import { workspaceDraft } from "@/lib/workspace-drafts";
+import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
   ReportingGuard,
@@ -54,7 +54,7 @@ import {
 } from "@/components/icons";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiExpenseReceiptScanResult } from "@/types/ai";
-import { useExpenses, useInvoices, useData } from "@/lib/data/DataProvider";
+import { useExpenses, useInvoices, useActiveCurrency, useDesktop } from "@/lib/data/DataProvider";
 import type { ExpenseItem } from "@/types/expenses";
 import type { Currency, InvoiceWithClient } from "@/types/billing";
 import type { ChosenAttachmentFile } from "@/types/workflow";
@@ -257,7 +257,8 @@ function ExpensesContent() {
     [allInvoices],
   );
 
-  const { workflow, activeCurrency, isElectron, refresh } = useData();
+  const { workflow, isElectron, refresh } = useDesktop();
+  const { activeCurrency } = useActiveCurrency();
   const reporting = useReportingData();
 
   const [formData, setFormData] = useState({
@@ -276,7 +277,7 @@ function ExpensesContent() {
   const [dragOverExpenseId, setDragOverExpenseId] = useState<string | null>(
     null,
   );
-  const [hasExpenseDraft, setHasExpenseDraft] = useState(false);
+  const draftStore = useWorkspaceDraft("expense");
   const savingExpense = useRef(false);
   const [isSavingExpense, setIsSavingExpense] = useState(false);
   const expenseRequest = useRef<{ id: string; details: string } | null>(null);
@@ -296,33 +297,20 @@ function ExpensesContent() {
 
   const saveExpenseDraft = async () => {
     if (!isExpenseFormDirty()) return;
-    try {
-      await workspaceDraft("billflow_draft_expense", JSON.stringify(formData));
-      setHasExpenseDraft(true);
-    } catch {}
-  };
-
-  const clearExpenseDraft = async () => {
-    try {
-      await workspaceDraft("billflow_draft_expense", null);
-    } catch {}
-    setHasExpenseDraft(false);
+    return draftStore.save(formData);
   };
 
   const handleRestoreExpenseDraft = async () => {
-    try {
-      const saved = await workspaceDraft("billflow_draft_expense");
-      if (!saved) return;
-      const draft = JSON.parse(saved);
-      setFormData((prev) => ({ ...prev, ...draft }));
-      showToast("Draft restored");
-    } catch {}
+    const draft = await draftStore.read();
+    if (!draft) return;
+    setFormData((prev) => ({ ...prev, ...draft }));
+    showToast("Draft restored");
   };
 
-  const closeLogExpenseModal = (saveDraft = true) => {
+  const closeLogExpenseModal = async (saveDraft = true) => {
     if (saveDraft && savingExpense.current) return;
     if (saveDraft && !editingExpense && !receiptRetryId) {
-      saveExpenseDraft();
+      if (await saveExpenseDraft() === false) return;
     }
     setIsLogModalOpen(false);
     expenseRequest.current = null;
@@ -352,12 +340,7 @@ function ExpensesContent() {
       deductible: true,
       invoiceId: "",
     });
-    try {
-      const saved = await workspaceDraft("billflow_draft_expense");
-      setHasExpenseDraft(Boolean(saved));
-    } catch {
-      setHasExpenseDraft(false);
-    }
+    await draftStore.read();
     setIsLogModalOpen(true);
   };
 
@@ -426,7 +409,7 @@ function ExpensesContent() {
     setEditingExpense(item);
     setStagedReceipt(null);
     setIsDraggingModalReceipt(false);
-    setHasExpenseDraft(false);
+    draftStore.setAvailable(false);
     setFormData({
       merchant: item.merchant,
       description: item.description || "",
@@ -637,7 +620,7 @@ function ExpensesContent() {
       const saved = editingExpense
         ? await updateExpense(editingExpense.id, input)
         : await createExpense({ ...input, requestId: expenseRequest.current.id });
-      if (!editingExpense) await clearExpenseDraft();
+      if (!editingExpense) await draftStore.clear();
 
       if (stagedReceipt) {
         try {
@@ -1424,7 +1407,7 @@ function ExpensesContent() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {!editingExpense && hasExpenseDraft && (
+                {!editingExpense && draftStore.available && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -1439,13 +1422,16 @@ function ExpensesContent() {
                 )}
               </div>
             </div>
+            <form onSubmit={handleSaveExpense} className="app-dialog-form">
+              <div className="app-dialog-body">
+              <fieldset className="min-w-0 space-y-5" disabled={isSavingExpense || Boolean(receiptRetryId)}>
             {!editingExpense && (
-              <div className="app-dialog-banner">
+              <div className="space-y-2">
                 {/* Presets */}
                 <div>
-                  <label className="block text-[11px] font-semibold text-content-neutral-400 uppercase tracking-wider mb-2">
+                  <span className="block text-[11px] font-semibold text-content-neutral-400 uppercase tracking-wider mb-2">
                     Quick expense presets
-                  </label>
+                  </span>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <Button
                       variant="secondary"
@@ -1519,19 +1505,17 @@ function ExpensesContent() {
                 </div>
               </div>
             )}
-            <form onSubmit={handleSaveExpense} className="app-dialog-form">
-              <fieldset className="app-dialog-body min-w-0" disabled={isSavingExpense || Boolean(receiptRetryId)}>
                 {/* Row 1: Merchant & Category */}
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="expenses-content-payee-merchant" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Payee / Merchant{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
-                    <input
+                    <input id="expenses-content-payee-merchant"
                       type="text"
                       required
-                      placeholder="e.g. GitHub"
+                      placeholder="e.g. Dialog Business / GitHub"
                       value={formData.merchant}
                       onChange={(e) =>
                         setFormData({ ...formData, merchant: e.target.value })
@@ -1541,10 +1525,10 @@ function ExpensesContent() {
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="expenses-content-category" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Category
                     </label>
-                    <select
+                    <select id="expenses-content-category"
                       value={formData.category}
                       onChange={(e) =>
                         setFormData({
@@ -1570,12 +1554,12 @@ function ExpensesContent() {
                 {/* Row 2: Amount & Date */}
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="expense-amount" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Amount{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
                     </label>
                     <div className="flex items-center gap-2">
-                      <select
+                      <select aria-label="Expense currency"
                         value={formData.currency}
                         onChange={(e) =>
                           setFormData({
@@ -1591,7 +1575,7 @@ function ExpensesContent() {
                         <option value="GBP">GBP</option>
                         <option value="CAD">CAD</option>
                       </select>
-                      <input
+                      <input id="expense-amount"
                         type="number"
                         step="0.01"
                         required
@@ -1606,10 +1590,10 @@ function ExpensesContent() {
                   </div>
 
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="expenses-content-expense-date" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Expense Date
                     </label>
-                    <input
+                    <input id="expenses-content-expense-date"
                       type="date"
                       value={formData.date}
                       onChange={(e) =>
@@ -1623,10 +1607,10 @@ function ExpensesContent() {
                 {/* Row 3: Description & Linked Invoice */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block mb-1.5 text-content-neutral-700 font-semibold">
+                    <label htmlFor="expenses-content-expense-description" className="block mb-1.5 text-content-neutral-700 font-semibold">
                       Expense Description
                     </label>
-                    <input
+                    <input id="expenses-content-expense-description"
                       type="text"
                       placeholder="e.g. Monthly developer tools subscription"
                       value={formData.description}
@@ -1696,7 +1680,7 @@ function ExpensesContent() {
                           Receipt Proof (Optional)
                         </span>
                         <span className="block text-content-neutral-400 text-[11px] font-normal leading-snug">
-                          Drop, pick, or paste (Cmd/Ctrl+V) a receipt image to auto-fill via local OCR &amp; AI
+                          Choose, drop or paste an image to fill in details offline.
                         </span>
                       </div>
                       <Button
@@ -1844,6 +1828,7 @@ function ExpensesContent() {
                   </div>
                 </div>
               </fieldset>
+              </div>
               {receiptRetryId && (
                 <p role="status" className="px-5 pb-3 text-sm text-content-amber-700">
                   The expense was saved. Choose the receipt again to attach it.

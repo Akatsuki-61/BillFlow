@@ -8,7 +8,8 @@ import {
 } from "@/lib/message-drafts";
 import { profileStorageKey } from "@/lib/profile-scope";
 
-import { useState, useEffect, useRef } from "react";
+import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
+import { useState } from "react";
 import {
   Printer,
   CreditCard,
@@ -25,9 +26,6 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
 import { AnimatePresence, m } from "motion/react";
 import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
   ENTER_DETAILS,
   EXIT_DETAILS,
   listRowTransition,
@@ -161,12 +159,10 @@ export default function InvoiceDocumentSheet({
     },
   );
 
-  const [isShareOpen, setIsShareOpen] = useState(false);
-  const [isTemplateDropdownOpen, setIsTemplateDropdownOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState<HTMLButtonElement|null>(null);
+  const [isTemplateDropdownOpen, setIsTemplateDropdownOpen] = useState<HTMLButtonElement|null>(null);
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const shareDropdownRef = useRef<HTMLDivElement>(null);
-  const templateDropdownRef = useRef<HTMLDivElement>(null);
 
   const handleSelectTemplate = (templateId: InvoiceTemplateId) => {
     setSelectedTemplate(templateId);
@@ -200,46 +196,6 @@ export default function InvoiceDocumentSheet({
   const client = clients.find((c) => c.id === invoice.clientId);
 
   // Close dropdowns when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        shareDropdownRef.current &&
-        !shareDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsShareOpen(false);
-      }
-      if (
-        templateDropdownRef.current &&
-        !templateDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsTemplateDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isTemplateDropdownOpen) {
-          e.preventDefault();
-          setIsTemplateDropdownOpen(false);
-          return;
-        }
-        if (isShareOpen) {
-          e.preventDefault();
-          setIsShareOpen(false);
-          return;
-        }
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, isTemplateDropdownOpen, isShareOpen]);
-
   const handlePrint = () => {
     window.print();
   };
@@ -329,7 +285,7 @@ export default function InvoiceDocumentSheet({
   };
 
   const handleShareWhatsApp = async (target: WhatsAppTarget) => {
-    setIsShareOpen(false);
+    setIsShareOpen(null);
     setSavedNotice("Preparing invoice PDF...");
 
     let pdfExported = false;
@@ -399,7 +355,7 @@ export default function InvoiceDocumentSheet({
   };
 
   const handleShareSms = async () => {
-    setIsShareOpen(false);
+    setIsShareOpen(null);
     const body = `Hi ${invoice.clientName}, invoice ${invoice.code} has a balance of ${formatCents(balanceDueCents, invoice.currency)}.${invoice.dueDate ? ` Due ${invoice.dueDate.slice(0, 10)}.` : ""}${invoice.paymentUrl ? ` Pay online: ${invoice.paymentUrl}` : ""}`;
     try {
       await openMessageDraft(
@@ -425,7 +381,7 @@ export default function InvoiceDocumentSheet({
   };
 
   const handleShareEmail = async () => {
-    setIsShareOpen(false);
+    setIsShareOpen(null);
     setSavedNotice("Preparing invoice PDF...");
 
     let pdfExported = false;
@@ -507,12 +463,12 @@ export default function InvoiceDocumentSheet({
         </div>
 
         {/* Template Dropdown Picker */}
-        <div className="relative mr-10" ref={templateDropdownRef}>
+        <div className="relative mr-10">
           <button
             type="button"
-            onClick={() => setIsTemplateDropdownOpen(!isTemplateDropdownOpen)}
+            onKeyDown={openMenuOnArrow} onClick={e => setIsTemplateDropdownOpen(isTemplateDropdownOpen?null:e.currentTarget)}
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-neutral-100 hover:bg-surface-neutral-200 dark:bg-white/5 dark:hover:bg-white/10 border border-line-neutral-200 dark:border-white/10 text-xs font-semibold text-content-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer shadow-sm select-none"
-            aria-expanded={isTemplateDropdownOpen}
+            aria-expanded={!!isTemplateDropdownOpen}
             aria-haspopup="listbox"
             title="Choose invoice design template"
           >
@@ -553,24 +509,8 @@ export default function InvoiceDocumentSheet({
           {/* Dropdown Popover */}
           <AnimatePresence initial={false}>
             {isTemplateDropdownOpen && (
-              <m.div
-                key="invoice-template-dropdown"
-                initial={{ opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  y: 0,
-                  transition: SPRING_MENU_POPOVER,
-                }}
-                exit={{
-                  opacity: 0,
-                  scale: POPOVER_INITIAL_SCALE,
-                  y: -6,
-                  transition: EXIT_MENU_POPOVER,
-                }}
-                style={{ transformOrigin: "top right" }}
-                className="absolute right-0 top-full mt-1.5 w-64 rounded-xl bg-surface border border-line-neutral-200 dark:border-white/10 shadow-2xl p-1.5 z-[150] text-content-neutral-900 dark:text-white"
-              >
+              <FloatingMenu label="Invoice template" listbox align="right" anchor={isTemplateDropdownOpen}
+                 onClose={()=>setIsTemplateDropdownOpen(null)}>
                 <div className="px-2.5 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
                   Invoice Template
                 </div>
@@ -578,14 +518,14 @@ export default function InvoiceDocumentSheet({
                   const isSelected = selectedTemplate === tmpl.id;
                   return (
                     <m.button
-                      key={tmpl.id}
+                      key={tmpl.id} role="option" aria-selected={isSelected}
                       type="button"
                       initial={{ opacity: 0, y: -3 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={listRowTransition(idx)}
                       onClick={() => {
                         handleSelectTemplate(tmpl.id);
-                        setIsTemplateDropdownOpen(false);
+                        setIsTemplateDropdownOpen(null);
                       }}
                       className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                         isSelected
@@ -616,7 +556,7 @@ export default function InvoiceDocumentSheet({
                     </m.button>
                   );
                 })}
-              </m.div>
+              </FloatingMenu>
             )}
           </AnimatePresence>
         </div>
@@ -738,12 +678,12 @@ export default function InvoiceDocumentSheet({
 
         {/* Share Button & Dropdown */}
         {documentKind === "invoice" && (
-          <div className="relative" ref={shareDropdownRef}>
+          <div className="relative">
           <Button
             variant="secondary"
             type="button"
-            aria-expanded={isShareOpen}
-            onClick={() => setIsShareOpen(!isShareOpen)}
+            aria-expanded={!!isShareOpen} aria-haspopup="menu"
+            onKeyDown={openMenuOnArrow} onClick={e => setIsShareOpen(isShareOpen?null:e.currentTarget)}
             title="Share invoice PDF via WhatsApp or Email"
           >
             <Share2 className="w-4 h-4 text-sky-500" />
@@ -757,25 +697,9 @@ export default function InvoiceDocumentSheet({
 
           <AnimatePresence initial={false}>
             {isShareOpen && (
-              <m.div
-                key="invoice-share-dropdown"
-                initial={{ opacity: 0, scale: POPOVER_INITIAL_SCALE, y: 6 }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  y: 0,
-                  transition: SPRING_MENU_POPOVER,
-                }}
-                exit={{
-                  opacity: 0,
-                  scale: POPOVER_INITIAL_SCALE,
-                  y: 6,
-                  transition: EXIT_MENU_POPOVER,
-                }}
-                style={{ transformOrigin: "bottom right" }}
-                className="absolute right-0 bottom-full mb-2 w-56 rounded-xl bg-surface border border-line-neutral-200 dark:border-white/10 shadow-2xl p-1.5 z-[150] text-content-neutral-900 dark:text-white"
-              >
-                <button
+              <FloatingMenu label="Share invoice" align="right" anchor={isShareOpen}
+                 onClose={()=>setIsShareOpen(null)}>
+                <button role="menuitem"
                   type="button"
                   onClick={() => void handleShareWhatsApp("desktop")}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
@@ -791,14 +715,14 @@ export default function InvoiceDocumentSheet({
                   </div>
                 </button>
 
-                <button
+                <button role="menuitem"
                   type="button"
                   onClick={() => void handleShareWhatsApp("web")}
                   className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100"
                 >
                   WhatsApp Web
                 </button>
-                <button
+                <button role="menuitem"
                   type="button"
                   onClick={() => void handleShareSms()}
                   disabled={!(client?.phone || invoice.clientPhone)}
@@ -807,7 +731,7 @@ export default function InvoiceDocumentSheet({
                   SMS draft
                 </button>
 
-                <button
+                <button role="menuitem"
                   type="button"
                   onClick={handleShareEmail}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
@@ -822,7 +746,7 @@ export default function InvoiceDocumentSheet({
                     </div>
                   </div>
                 </button>
-              </m.div>
+              </FloatingMenu>
             )}
           </AnimatePresence>
           </div>

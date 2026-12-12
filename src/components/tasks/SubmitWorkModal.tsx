@@ -22,7 +22,7 @@ import {
 } from "@/components/icons";
 import type { TaskItem } from "@/types/tasks";
 import type { TaskPatchInput } from "@/types/workflow";
-import { useData } from "@/lib/data/DataProvider";
+import { useClients, useInvoices } from "@/lib/data/DataProvider";
 import { useToast } from "@/context/ToastContext";
 import { openMessageDraft, whatsAppDraft } from "@/lib/message-drafts";
 import {
@@ -46,7 +46,8 @@ export default function SubmitWorkModal({
   onSubmit,
   saving = false,
 }: SubmitWorkModalProps) {
-  const { clients, invoices } = useData();
+  const { clients } = useClients();
+  const { invoices } = useInvoices();
   const { showToast } = useToast();
 
   // Resolve initial delivery link from task, invoice or client

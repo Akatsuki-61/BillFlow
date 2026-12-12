@@ -1,3 +1,4 @@
+import { activeCollections } from "@/lib/invoice-summary";
 import { calendarDateKey } from "./visual-metrics";
 import type { InvoiceWithClient } from "../types/billing";
 import type { WorkOrderItem } from "../types/outsourcing";
@@ -81,9 +82,7 @@ export function calculateFinancials(input: {
         : `temporary:${(invoice.clientEmail || invoice.clientName).trim().toLowerCase()}`,
     ),
   ).size;
-  const payments = issued
-    .flatMap((i) => i.payments ?? [])
-    .filter((p) => !p.correction);
+  const payments = issued.flatMap(activeCollections);
   const paidCents = payments
     .filter(
       (p) =>

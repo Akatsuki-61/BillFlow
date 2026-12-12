@@ -1,4 +1,5 @@
 "use client";
+import { hasActiveModal } from "@/lib/overlay-focus";
 
 import React, {
   createContext,
@@ -123,6 +124,7 @@ export function AiCaptureProvider({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (hasActiveModal() && !document.querySelector("dialog.smart-capture-sheet[open]"))) return;
       if (
         (event.metaKey || event.ctrlKey) &&
         event.shiftKey &&

@@ -233,10 +233,10 @@ export function ImportCompletedTasksModal({
                       className="flex items-center gap-2 shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <label className="text-[10px] uppercase font-bold text-content-neutral-400">
+                      <label htmlFor={`task-fee-${task.id}`} className="text-[10px] uppercase font-bold text-content-neutral-400">
                         Fee ({newCurrency})
                       </label>
-                      <input
+                      <input id={`task-fee-${task.id}`}
                         type="number"
                         step="any"
                         min="0"

@@ -6,12 +6,15 @@ import { usePathname } from "next/navigation";
 import { AlertCircle, CheckCircle2 } from "@/components/icons";
 import { useReportingData } from "@/context/ReportingContext";
 import { useToast } from "@/context/ToastContext";
-import { useData } from "@/lib/data/DataProvider";
+import { useCatalog, useExpenses, useInvoices, useWorkOrders } from "@/lib/data/DataProvider";
 import { openExternalLink } from "@/lib/deliveryUrl";
 
 function useForeignRecords() {
   const { currency } = useReportingData();
-  const { invoices, expenses, workOrders, catalogItems } = useData();
+  const { invoices } = useInvoices();
+  const { expenses } = useExpenses();
+  const { workOrders } = useWorkOrders();
+  const { catalogItems } = useCatalog();
   return [...invoices, ...expenses, ...workOrders, ...catalogItems].some(
     (record) => record.currency !== currency,
   );

@@ -17,7 +17,7 @@ import {
   Zap,
 } from "@/components/icons";
 import { useAiCapture } from "@/context/AiCaptureContext";
-import { useData } from "@/lib/data/DataProvider";
+import { useDesktop } from "@/lib/data/DataProvider";
 import { Button } from "@/components/ui/Workspace";
 import type { AiModelTier } from "@/types/ai";
 
@@ -31,7 +31,7 @@ export function AiSettingsPanel({
 }: {
   onNotify: (message: string, type?: "success" | "error") => void;
 }) {
-  const { isElectron } = useData();
+  const { isElectron } = useDesktop();
   const {
     aiStatus,
     downloadEvent,

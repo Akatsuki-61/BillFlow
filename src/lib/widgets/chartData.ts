@@ -1,3 +1,4 @@
+import { activeCollections } from "@/lib/invoice-summary";
 import type { CatalogItem, Currency, InvoiceWithClient } from "../../types/billing";
 import type { ExpenseItem } from "../../types/expenses";
 import type { WorkOrderItem } from "../../types/outsourcing";
@@ -309,8 +310,8 @@ export function buildAudienceGrowthData(
 
   for (const invoice of invoices || []) {
     if (invoice.status === "DRAFT" || invoice.currency !== currency) continue;
-    for (const payment of invoice.payments || []) {
-      if (payment.currency !== currency || payment.correction) continue;
+    for (const payment of activeCollections(invoice)) {
+      if (payment.currency !== currency) continue;
       const target = monthMap.get(calendarDateKey(payment.receivedAt).slice(0, 7));
       if (target) target.collections += payment.amountCents / 100;
     }

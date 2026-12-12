@@ -6,7 +6,7 @@ import {
   type ChartConfig,
 } from "@/components/evilcharts/charts/echarts-area-chart";
 import { cn } from "@/lib/utils";
-import { useData } from "@/lib/data/DataProvider";
+import { useTasks } from "@/lib/data/DataProvider";
 import { buildLatencyPercentilesData } from "@/lib/widgets/chartData";
 
 const chartConfig = {
@@ -29,7 +29,7 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 export function LatencyPercentilesChart() {
-  const { tasks } = useData();
+  const { tasks } = useTasks();
   const [selected, setSelected] = useState<string | null>(null);
 
   const { series, chartData, hasTrackedHours } = useMemo(

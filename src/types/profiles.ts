@@ -46,6 +46,8 @@ export interface CreateProfileInput {
   name: string;
   role: ProfileRole;
   subtitle?: string;
+  businessName?: string;
+  email?: string;
   avatar?: ProfileAvatar;
   photoData?: string | null;
   accent?: AccentPreference;

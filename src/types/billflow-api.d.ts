@@ -261,6 +261,7 @@ export interface BillFlowAPI extends WorkflowAPI {
       template?: string,
     ) => Promise<{ success: boolean; filePath: string }>;
     list: (filter?: { clientId?: string }) => Promise<InvoiceWithClient[]>;
+    codeAvailable: (code: string) => Promise<boolean>;
     nextCode: () => Promise<string>;
     create: (input: NewInvoiceInput) => Promise<InvoiceWithClient>;
     update: (

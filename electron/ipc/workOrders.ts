@@ -115,6 +115,7 @@ function adjustVendorBalance(
  */
 export function listWorkOrders(
   filter?: {
+    id?: string;
     vendorId?: string;
     taskId?: string;
     invoiceId?: string;
@@ -122,63 +123,41 @@ export function listWorkOrders(
   trash = false,
 ): WorkOrderItem[] {
   const db = getDb();
-  let query = db
-    .select()
-    .from(workOrders)
-    .where(trash ? isNotNull(workOrders.trashedAt) : isNull(workOrders.trashedAt))
-    .orderBy(desc(workOrders.id))
-    .all();
+  const query = db.select().from(workOrders).where(and(
+    trash ? isNotNull(workOrders.trashedAt) : isNull(workOrders.trashedAt),
+    filter?.id ? eq(workOrders.id,filter.id) : undefined,
+    filter?.vendorId ? eq(workOrders.vendorId, filter.vendorId) : undefined,
+    filter?.taskId ? eq(workOrders.taskId, filter.taskId) : undefined,
+    filter?.invoiceId ? eq(workOrders.invoiceId, filter.invoiceId) : undefined,
+  )).orderBy(desc(workOrders.id)).all();
+  if (!query.length) return [];
 
-  if (filter?.vendorId) {
-    query = query.filter((wo) => wo.vendorId === filter.vendorId);
+  // Bound parameter counts even for large unfiltered ledgers.
+  function related<T>(keys: (string|null)[], read: (ids:string[])=>T[]) {
+    const ids=[...new Set(keys.filter((id):id is string=>!!id))];
+    const rows:T[]=[];
+    for(let offset=0;offset<ids.length;offset+=500)
+      rows.push(...read(ids.slice(offset,offset+500)));
+    return rows;
   }
-  if (filter?.taskId) {
-    query = query.filter((wo) => wo.taskId === filter.taskId);
-  }
-  if (filter?.invoiceId) {
-    query = query.filter((wo) => wo.invoiceId === filter.invoiceId);
-  }
-
-  // Pre-load lookup maps for fast hydration
-  const allVendors = db.select().from(vendors).all();
-  const vendorMap = new Map(allVendors.map((v) => [v.id, v]));
-
-  const allTasks = db.select().from(tasks).all();
-  const taskMap = new Map(allTasks.map((t) => [t.id, t]));
-
-  const allInvoices = db
-    .select({
-      id: invoices.id,
-      code: invoices.code,
-      clientId: invoices.clientId,
-      clientSnapshot: invoices.clientSnapshot,
-    })
-    .from(invoices)
-    .all();
-  const invoiceMap = new Map(allInvoices.map((i) => [i.id, i]));
-
-  const allClients = db
-    .select({
-      id: clients.id,
-      name: clients.name,
-    })
-    .from(clients)
-    .all();
-  const clientMap = new Map(allClients.map((c) => [c.id, c.name]));
-
-  const allPayouts = db
-    .select()
-    .from(vendorPayouts)
-    .orderBy(asc(vendorPayouts.paidAt), asc(vendorPayouts.id))
-    .all();
+  const vendorMap = new Map(related(query.map(o=>o.vendorId), ids=>
+    db.select().from(vendors).where(inArray(vendors.id,ids)).all()).map(v=>[v.id,v]));
+  const taskMap = new Map(related(query.map(o=>o.taskId),ids=>
+    db.select({id:tasks.id,title:tasks.title,clientId:tasks.clientId,clientName:tasks.clientName,deliveryUrl:tasks.deliveryUrl})
+    .from(tasks).where(inArray(tasks.id,ids)).all()).map(t=>[t.id,t]));
+  const linkedInvoices=related(query.map(o=>o.invoiceId), ids=>db.select({
+    id: invoices.id, code: invoices.code, clientId: invoices.clientId, clientSnapshot: invoices.clientSnapshot,
+  }).from(invoices).where(inArray(invoices.id,ids)).all());
+  const invoiceMap = new Map(linkedInvoices.map(i=>[i.id,i]));
+  const clientMap = new Map(related(linkedInvoices.map(i=>i.clientId),ids=>
+    db.select({id:clients.id,name:clients.name}).from(clients).where(inArray(clients.id,ids)).all()).map(c=>[c.id,c.name]));
+  const payouts=related(query.map(o=>o.id),ids=>db.select().from(vendorPayouts)
+    .where(inArray(vendorPayouts.workOrderId,ids)).orderBy(asc(vendorPayouts.paidAt),asc(vendorPayouts.id)).all());
   const payoutMap = new Map<string, WorkOrderItem["payouts"]>();
-  for (const payout of allPayouts) {
-    const ledger = payoutMap.get(payout.workOrderId) ?? [];
-    ledger.push({
-      ...payout,
-      currency: payout.currency as WorkOrderItem["currency"],
-    });
-    payoutMap.set(payout.workOrderId, ledger);
+  for(const payout of payouts) {
+    const ledger=payoutMap.get(payout.workOrderId) ?? [];
+    ledger.push({...payout,currency:payout.currency as WorkOrderItem["currency"]});
+    payoutMap.set(payout.workOrderId,ledger);
   }
 
   return query.map((wo) => {
@@ -248,8 +227,7 @@ export function listWorkOrders(
 }
 
 export function getWorkOrder(id: string): WorkOrderItem | null {
-  const all = listWorkOrders();
-  return all.find((wo) => wo.id === id) || null;
+  return listWorkOrders({id:recordId.parse(id)})[0] ?? null;
 }
 
 /**

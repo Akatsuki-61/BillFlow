@@ -176,7 +176,13 @@ export interface Invoice {
   updatedAt: string;
 }
 
+export type CollectionEntry = Pick<InvoicePayment, "amountCents" | "currency" | "receivedAt">;
+
 export interface InvoiceWithClient extends Invoice {
+  /** Active, dated receipts only. Payment inspection always requests details. */
+  collections?: CollectionEntry[];
+  clientDriveUrl?: string;
+
   clientName: string;
   clientEmail?: string;
   clientPhone?: string | null;
@@ -188,6 +194,11 @@ export interface InvoiceWithClient extends Invoice {
   items?: InvoiceItem[];
   payments?: InvoicePayment[];
 }
+
+export type InvoiceSummary = Omit<InvoiceWithClient,
+  "businessSnapshot" | "clientSnapshot" | "items" | "payments"> & {
+  itemDescriptions: string[];
+};
 
 export interface NewInvoiceInput {
   clientId?: string;

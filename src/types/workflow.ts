@@ -35,6 +35,7 @@ export interface WorkflowAPI {
     decide: (invoiceId: string, choice: "yes" | "no") => Promise<{ choice: "yes" | "no"; taskIds: string[] }>;
   };
   attachments: {
+    invoiceReceipts: (id: string) => Promise<Record<string, AttachmentItem[]>>;
     list: (owner: AttachmentOwner) => Promise<AttachmentItem[]>;
     select: (owner: AttachmentOwner, requestId: string, filePath?: string) => Promise<AttachmentItem | null>;
     replace: (attachmentId: string, filePath?: string) => Promise<AttachmentItem | null>;

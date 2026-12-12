@@ -10,7 +10,7 @@ import { compareBoardTasks } from "../../src/lib/task-order";
 import { listPayments } from "./invoices";
 import { ipcMain } from "../security";
 import { randomUUID, createHash } from "crypto";
-import { and, eq, isNull, isNotNull, inArray, asc, desc } from "drizzle-orm";
+import { and, gt, gte, eq, isNull, isNotNull, inArray, asc, desc } from "drizzle-orm";
 import { getActiveProfileId, getDb, getRootDb } from "../db";
 import {
   tasks,
@@ -595,9 +595,8 @@ export function pendingTracking(): TrackingOffer[] {
     for (const row of tx
       .select()
       .from(invoices)
-      .where(and(isNull(invoices.trackingChoice), isNull(invoices.trashedAt)))
+      .where(and(isNull(invoices.trackingChoice), isNull(invoices.trashedAt), gt(invoices.advanceCents, 0), gte(invoices.paidCents, invoices.advanceCents)))
       .all()) {
-      if (row.advanceCents <= 0 || row.paidCents < row.advanceCents) continue;
       let result: ReturnType<typeof qualifyingInvoice>;
       try {
         result = qualifyingInvoice(row.id);

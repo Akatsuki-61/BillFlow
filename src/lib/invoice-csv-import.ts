@@ -16,7 +16,7 @@ export const INVOICE_CSV_HEADERS = [
 
 export const INVOICE_CSV_SAMPLE = [
   INVOICE_CSV_HEADERS.join(","),
-  '"Northstar Labs","billing@northstar.io","API Architecture Audit",1,1200.00,USD,2026-12-06,2026-12-13,UNPAID,50,"Initial phase milestone"',
+  '"Serendib Tech Partners","billing@serendibtech.lk","API Architecture Audit",1,1200.00,USD,2026-12-06,2026-12-13,UNPAID,50,"Initial phase milestone"',
   '"Ceylon Roasters","accounts@ceylonroasters.lk","Next.js Storefront Setup",2,75000.00,LKR,2026-12-06,2026-12-20,DRAFT,0,"Includes staging deploy"',
 ].join("\n");
 

@@ -5,7 +5,7 @@ import { Bell } from "@/components/icons";
 import { Button, SegmentedControl } from "@/components/ui/Workspace";
 import { useToast } from "@/context/ToastContext";
 import { useProfiles } from "@/context/ProfileContext";
-import { useData, useSettings } from "@/lib/data/DataProvider";
+import { useDesktop, useSettings } from "@/lib/data/DataProvider";
 import type {
   FinancialDigestSummary,
   UpdateSettingsInput,
@@ -137,7 +137,7 @@ export function AppearanceFields({
 export function FinancialDigestSettings() {
   const { activeProfile, desktopSetup, refreshProfiles } = useProfiles();
   const { settings, updateSettings } = useSettings();
-  const { isElectron } = useData();
+  const { isElectron } = useDesktop();
   const { showToast } = useToast();
   const [digestSummary, setDigestSummary] =
     useState<FinancialDigestSummary | null>(null);

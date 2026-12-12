@@ -97,6 +97,7 @@ export function reportingRecords(
   const invoices = mapSameOrConvert(input.invoices, (row) => {
     if (
       row.currency === currency &&
+      (!row.collections || row.collections.every(p=>p.currency===currency)) &&
       (!row.payments || row.payments.every((p) => p.currency === currency))
     ) {
       return row;
@@ -114,6 +115,9 @@ export function reportingRecords(
       items: row.items?.map((item) => ({
         ...item,
         unitPriceCents: amount(item.unitPriceCents, row.currency)!,
+      })),
+      collections: row.collections?.map(payment=>({
+        ...payment, currency, amountCents: amount(payment.amountCents, payment.currency)!,
       })),
       payments: row.payments?.map((payment) => ({
         ...payment,

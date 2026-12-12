@@ -1,4 +1,6 @@
 "use client";
+import { invoiceDescriptions } from "@/lib/invoice-summary";
+import { hasActiveModal } from "@/lib/overlay-focus";
 
 import React, {
   useState,
@@ -307,6 +309,7 @@ export default function Sidebar() {
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
       if (isGateOpen) return;
+      if (event.defaultPrevented || hasActiveModal()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         toggleSearch();
@@ -477,7 +480,7 @@ export default function Sidebar() {
           i.clientEmail,
           i.status,
           i.currency,
-          ...(i.items ?? []).map((item) => item.description),
+          ...invoiceDescriptions(i),
         ].join(" "),
       })),
       ...clients.map((c) => ({

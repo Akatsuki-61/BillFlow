@@ -18,7 +18,7 @@ import {
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";
-import { useCatalog, useClients, useData, useQuotes, useSettings } from "@/lib/data/DataProvider";
+import { useCatalog, useClients, useDesktop, useQuotes, useSettings } from "@/lib/data/DataProvider";
 import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
@@ -106,7 +106,7 @@ function toPreviewInvoice(quote: QuoteWithClient): InvoiceWithClient {
 export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const { showToast } = useToast();
   const { convert } = useReportingData();
-  const { isElectron } = useData();
+  const { isElectron } = useDesktop();
   const { pendingQuoteDraft, consumePendingQuoteDraft } = useAiCapture();
   const {
     quotes,

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useState } from "react";
+import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, MoreHorizontal } from "@/components/icons";
@@ -46,37 +47,18 @@ export function CardMenuButton({
   label?: string;
   actions: CardMenuAction[];
 }) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
+  const [open, setOpen] = useState<HTMLButtonElement | null>(null);
   return (
-    <div ref={wrapRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
         type="button"
         aria-label={label}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={!!open}
+        onKeyDown={openMenuOnArrow}
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((prev) => !prev);
+          setOpen(open ? null : e.currentTarget);
         }}
         className="zentra-circle-btn zentra-circle-btn--sm"
       >
@@ -84,10 +66,11 @@ export function CardMenuButton({
       </button>
 
       {open && (
-        <div
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute right-0 mt-1.5 w-44 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.18)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.65)] p-1.5 z-40"
+        <FloatingMenu
+          label={label}
+          align="right"
+          anchor={open}
+          onClose={() => setOpen(null)}
         >
           {actions.map((action) => (
             <button
@@ -95,7 +78,7 @@ export function CardMenuButton({
               type="button"
               role="menuitem"
               onClick={() => {
-                setOpen(false);
+                setOpen(null);
                 action.onClick();
               }}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left transition-colors cursor-pointer ${
@@ -108,7 +91,7 @@ export function CardMenuButton({
               <ArrowUpRight className="w-3.5 h-3.5 opacity-55" />
             </button>
           ))}
-        </div>
+        </FloatingMenu>
       )}
     </div>
   );
@@ -136,7 +119,9 @@ export function PaymentsFunnelCard({
   const router = useRouter();
   const uid = useId().replaceAll(":", "");
 
-  const [activeIdx, setActiveIdx] = useState<number>(Math.min(2, Math.max(0, stages.length - 1)));
+  const [activeIdx, setActiveIdx] = useState<number>(
+    Math.min(2, Math.max(0, stages.length - 1)),
+  );
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const safeActiveIdx = Math.min(activeIdx, Math.max(0, stages.length - 1));
@@ -153,9 +138,10 @@ export function PaymentsFunnelCard({
   const colW = svgW / Math.max(1, stages.length);
   const barGap = 24;
   const chartRange = maxStageValue - minStageValue;
-  const yFor = (value: number) => chartRange
-    ? 10 + (maxStageValue - value) * (svgH - 20) / chartRange
-    : svgH - 10;
+  const yFor = (value: number) =>
+    chartRange
+      ? 10 + ((maxStageValue - value) * (svgH - 20)) / chartRange
+      : svgH - 10;
   const barBaseY = yFor(0);
 
   const barRects = stages.map((stage, index) => {
@@ -171,7 +157,11 @@ export function PaymentsFunnelCard({
   return (
     <div
       className={`ui-card relative flex flex-col justify-between h-full overflow-hidden ${
-        !isDashboard ? (isCompact ? "p-4 min-h-[195px]" : "p-6 min-h-[248px]") : ""
+        !isDashboard
+          ? isCompact
+            ? "p-4 min-h-[195px]"
+            : "p-6 min-h-[248px]"
+          : ""
       }`}
     >
       {/* Header */}
@@ -182,15 +172,28 @@ export function PaymentsFunnelCard({
             label="Payments options"
             actions={[
               { label: "Open Invoices", onClick: onOpenInvoices },
-              { label: "View Analytics", onClick: () => router.push("/analytics") },
-              ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+              {
+                label: "View Analytics",
+                onClick: () => router.push("/analytics"),
+              },
+              ...(onRemove
+                ? [
+                    {
+                      label: "Hide widget",
+                      onClick: onRemove,
+                      tone: "danger" as const,
+                    },
+                  ]
+                : []),
             ]}
           />
         )}
       </div>
 
       {/* 5-Stage Interactive Funnel Area */}
-      <div className={`relative flex-1 flex flex-col justify-end ${isCompact ? "min-h-[180px]" : "min-h-[224px]"}`}>
+      <div
+        className={`relative flex-1 flex flex-col justify-end ${isCompact ? "min-h-[180px]" : "min-h-[224px]"}`}
+      >
         <div className="relative grid grid-cols-12 flex-1">
           {/* 5 Columns + Unified SVG Sloped Hatched Funnel */}
           <div
@@ -218,7 +221,9 @@ export function PaymentsFunnelCard({
                     }
                     onClick={() => router.push(stage.href)}
                     className={`relative flex flex-col items-start text-left px-3 pt-1 pb-2 border-l border-[var(--ui-border-hairline)] cursor-pointer transition-colors outline-none ${
-                      isSelected ? "pipeline-stage-active" : "hover:bg-black/[0.015] dark:hover:bg-white/[0.015]"
+                      isSelected
+                        ? "pipeline-stage-active"
+                        : "hover:bg-black/[0.015] dark:hover:bg-white/[0.015]"
                     }`}
                   >
                     <span
@@ -245,7 +250,9 @@ export function PaymentsFunnelCard({
             </div>
 
             {/* Sloped Hatched Bars + Translucent Connectors SVG */}
-            <div className={`relative w-full pointer-events-none select-none ${isCompact ? "h-[140px] -mt-[84px]" : "h-[186px] -mt-[106px]"}`}>
+            <div
+              className={`relative w-full pointer-events-none select-none ${isCompact ? "h-[140px] -mt-[84px]" : "h-[186px] -mt-[106px]"}`}
+            >
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
                 preserveAspectRatio="none"
@@ -254,14 +261,38 @@ export function PaymentsFunnelCard({
               >
                 <defs>
                   {/* Vertical fade gradient for hatched blue funnel bars */}
-                  <linearGradient id={`funnelFade-${uid}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--data-blue)" stopOpacity="0.96" />
-                    <stop offset="68%" stopColor="var(--data-blue)" stopOpacity="0.46" />
-                    <stop offset="100%" stopColor="var(--data-blue)" stopOpacity="0.12" />
+                  <linearGradient
+                    id={`funnelFade-${uid}`}
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop
+                      offset="0%"
+                      stopColor="var(--data-blue)"
+                      stopOpacity="0.96"
+                    />
+                    <stop
+                      offset="68%"
+                      stopColor="var(--data-blue)"
+                      stopOpacity="0.46"
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor="var(--data-blue)"
+                      stopOpacity="0.12"
+                    />
                   </linearGradient>
 
                   {/* Solid rich vertical cobalt-to-azure gradient for active/hovered bar */}
-                  <linearGradient id={`funnelActive-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient
+                    id={`funnelActive-${uid}`}
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
                     <stop offset="0%" stopColor="var(--data-blue-deep)" />
                     <stop offset="62%" stopColor="var(--data-blue)" />
                     <stop offset="100%" stopColor="#63a8ff" />
@@ -287,15 +318,29 @@ export function PaymentsFunnelCard({
                   </pattern>
 
                   {/* 3D Glossy Floating Sky-Blue Cap Pill Gradient */}
-                  <linearGradient id={`capGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient
+                    id={`capGrad-${uid}`}
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
                     <stop offset="0%" stopColor="#b8dcff" />
                     <stop offset="100%" stopColor="#3b82f6" />
                   </linearGradient>
                 </defs>
 
-                <line x1="12" x2={svgW} y1={barBaseY} y2={barBaseY}
-                  stroke="var(--ui-border-hairline)" strokeWidth="2" />
-                <text x="0" y={barBaseY + 4} fontSize="11" fill="currentColor">0</text>
+                <line
+                  x1="12"
+                  x2={svgW}
+                  y1={barBaseY}
+                  y2={barBaseY}
+                  stroke="var(--ui-border-hairline)"
+                  strokeWidth="2"
+                />
+                <text x="0" y={barBaseY + 4} fontSize="11" fill="currentColor">
+                  0
+                </text>
 
                 {/* Stage Bars + Hatching + Floating 3D Cap Pills */}
                 {barRects.map((rect, i) => {
@@ -314,9 +359,13 @@ export function PaymentsFunnelCard({
                         width={rect.w}
                         height={rect.h}
                         rx="2"
-                        fill={stages[i].value < 0
-                          ? "var(--data-pink-line)"
-                          : isSelected ? `url(#funnelActive-${uid})` : `url(#funnelFade-${uid})`}
+                        fill={
+                          stages[i].value < 0
+                            ? "var(--data-pink-line)"
+                            : isSelected
+                              ? `url(#funnelActive-${uid})`
+                              : `url(#funnelFade-${uid})`
+                        }
                       />
                       {!isSelected && stages[i].value > 0 && (
                         <>
@@ -358,8 +407,9 @@ export function PaymentsFunnelCard({
                       {formatCompactMoney(hoveredStage.value, currency)}
                     </strong>
                     <span className="text-content-neutral-300">|</span>
-                    <span className="text-content-neutral-500">{hoveredStage.sub}</span>
-
+                    <span className="text-content-neutral-500">
+                      {hoveredStage.sub}
+                    </span>
                   </div>
                 </div>
               )}
@@ -451,7 +501,11 @@ export function GrossVolumeCard({
   return (
     <div
       className={`ui-card flex flex-col justify-between h-full ${
-        !isDashboard ? (isCompact ? "p-4 min-h-[195px]" : "p-6 min-h-[248px]") : ""
+        !isDashboard
+          ? isCompact
+            ? "p-4 min-h-[195px]"
+            : "p-6 min-h-[248px]"
+          : ""
       }`}
     >
       <div>
@@ -462,7 +516,15 @@ export function GrossVolumeCard({
               label="Gross Volume options"
               actions={[
                 { label: "Open Invoices", onClick: onOpenInvoices },
-                ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+                ...(onRemove
+                  ? [
+                      {
+                        label: "Hide widget",
+                        onClick: onRemove,
+                        tone: "danger" as const,
+                      },
+                    ]
+                  : []),
               ]}
             />
           )}
@@ -481,7 +543,9 @@ export function GrossVolumeCard({
             <span
               aria-hidden="true"
               className={`text-[9px] leading-none ${
-                deltaPositive ? "text-[var(--data-green)]" : "text-content-rose-600"
+                deltaPositive
+                  ? "text-[var(--data-green)]"
+                  : "text-content-rose-600"
               }`}
             >
               {deltaPositive ? "▲" : "▼"}
@@ -507,7 +571,9 @@ export function GrossVolumeCard({
               <div className="data-track">
                 <div
                   className={`data-fill ${row.stripe} transition-[width] duration-500`}
-                  style={{ width: `${row.pct > 0 ? Math.max(4, row.pct) : 0}%` }}
+                  style={{
+                    width: `${row.pct > 0 ? Math.max(4, row.pct) : 0}%`,
+                  }}
                 />
               </div>
             </div>
@@ -572,12 +638,16 @@ export function SteppedPinstripeChart({
     .map((c, i) => {
       const x1 = c.x;
       const x2 = c.x + slotW;
-      if (i === 0) return `M ${x1.toFixed(1)} ${c.y.toFixed(1)} H ${x2.toFixed(1)}`;
+      if (i === 0)
+        return `M ${x1.toFixed(1)} ${c.y.toFixed(1)} H ${x2.toFixed(1)}`;
       return `V ${c.y.toFixed(1)} H ${x2.toFixed(1)}`;
     })
     .join(" ");
 
-  const safePeakIdx = Math.min(Math.max(0, peakIndex), Math.max(0, coords.length - 1));
+  const safePeakIdx = Math.min(
+    Math.max(0, peakIndex),
+    Math.max(0, coords.length - 1),
+  );
   const peak = coords[safePeakIdx];
   const peakPctX = peak ? ((peak.x + slotW * 0.5) / w) * 100 : 50;
 
@@ -698,7 +768,15 @@ export function RetentionSteppedCard({
           label={`${title} options`}
           actions={[
             { label: "Open Analytics", onClick: onOpenAnalytics },
-            ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+            ...(onRemove
+              ? [
+                  {
+                    label: "Hide widget",
+                    onClick: onRemove,
+                    tone: "danger" as const,
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
@@ -759,7 +837,15 @@ export function DotMatrixCard({
           label={`${title} options`}
           actions={[
             { label: `Open ${title}`, onClick: onOpen },
-            ...(onRemove ? [{ label: "Hide widget", onClick: onRemove, tone: "danger" as const }] : []),
+            ...(onRemove
+              ? [
+                  {
+                    label: "Hide widget",
+                    onClick: onRemove,
+                    tone: "danger" as const,
+                  },
+                ]
+              : []),
           ]}
         />
       </div>
@@ -772,44 +858,52 @@ export function DotMatrixCard({
 
         {/* Center: Floating Peak Pill + 12-Column Round Dot Matrix */}
         <div className="flex flex-col items-center gap-2.5 min-w-0 flex-1 max-w-[300px]">
-          <span className="zentra-pill-badge !py-1 !px-3 !text-[11.5px]">
-            <span className="text-content-neutral-500 font-normal">
-              {peakPrefix}:
+          {!peakLabel ? (
+            <span className="text-xs text-content-neutral-600">
+              No activity yet
             </span>
-            <strong className="font-semibold text-content-neutral-950">
-              {peakLabel}
-            </strong>
-          </span>
+          ) : (
+            <>
+              <span className="zentra-pill-badge !py-1 !px-3 !text-[11.5px]">
+                <span className="text-content-neutral-500 font-normal">
+                  {peakPrefix}:
+                </span>
+                <strong className="font-semibold text-content-neutral-950">
+                  {peakLabel}
+                </strong>
+              </span>
 
-          <div
-            className="flex items-end justify-center gap-[7px] h-[48px]"
-            aria-label={`${title} activity dot equalizer, ${peakPrefix} ${peakLabel}`}
-          >
-            {buckets.map((bucket) => (
               <div
-                key={bucket.key}
-                title={`${bucket.label}: ${bucket.count}`}
-                className="flex flex-col-reverse items-center gap-[4px]"
+                className="flex items-end justify-center gap-[7px] h-[48px]"
+                role="img"
+                aria-label={`${title} activity, ${peakPrefix} ${peakLabel}`}
               >
-                {Array.from({ length: bucket.dots }, (_, idx) => (
-                  <span
-                    key={idx}
-                    className="w-[8px] h-[8px] rounded-full transition-colors"
-                    style={{
-                      backgroundColor: bucket.isPeak
-                        ? isGreen
-                          ? "var(--data-green)"
-                          : "var(--data-blue)"
-                        : isGreen
-                          ? "var(--data-green-muted)"
-                          : "var(--data-blue-muted)",
-                      opacity: bucket.count === 0 ? 0.55 : 1,
-                    }}
-                  />
+                {buckets.map((bucket) => (
+                  <div
+                    key={bucket.key}
+                    title={`${bucket.label}: ${bucket.count}`}
+                    className="flex flex-col-reverse items-center gap-[4px]"
+                  >
+                    {Array.from({ length: bucket.dots }, (_, idx) => (
+                      <span
+                        key={idx}
+                        className="w-[8px] h-[8px] rounded-full transition-colors"
+                        style={{
+                          backgroundColor: bucket.isPeak
+                            ? isGreen
+                              ? "var(--data-green)"
+                              : "var(--data-blue)"
+                            : isGreen
+                              ? "var(--data-green-muted)"
+                              : "var(--data-blue-muted)",
+                        }}
+                      />
+                    ))}
+                  </div>
                 ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
 
         {/* Right: Period Comparison Delta */}

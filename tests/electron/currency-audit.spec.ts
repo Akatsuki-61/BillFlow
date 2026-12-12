@@ -247,7 +247,7 @@ test("reports foreign records in profile currency and preserves privacy, documen
     .first()
     .click();
   await page
-    .getByPlaceholder("e.g. Apex Architecture Ltd")
+    .getByPlaceholder("e.g. Serendib Exports (Pvt) Ltd")
     .fill("Confidential draft");
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await expect

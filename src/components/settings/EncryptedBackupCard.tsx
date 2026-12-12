@@ -13,13 +13,13 @@ import {
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Workspace";
-import { useData, useSettings } from "@/lib/data/DataProvider";
+import { useDesktop, useSettings } from "@/lib/data/DataProvider";
 import { useToast } from "@/context/ToastContext";
 import type { RollingBackupStatus } from "@/types/settings";
 
 export function EncryptedBackupCard() {
   const { showToast } = useToast();
-  const { isElectron } = useData();
+  const { isElectron } = useDesktop();
   const { settings, refresh } = useSettings();
 
   const [rollingStatus, setRollingStatus] = useState<RollingBackupStatus | null>(

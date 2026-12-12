@@ -1,0 +1,203 @@
+/* Zentra Unified Bento & Data Graphic Primitives (Zero Conflicting Overrides) */
+.workspace-heading h1,
+.dashboard-page > header h1 {
+  font-size: 44px;
+  letter-spacing: -0.03em;
+  font-weight: 400;
+}
+.ui-card :is(h2, h3) {
+  font-size: 18.5px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+  line-height: 1.25;
+}
+
+.dashboard-widget {
+  container-type: inline-size;
+}
+.dashboard-grid .dashboard-widget > .ui-card {
+  --widget-padding: clamp(1.125rem, 4.5cqi, 1.5rem);
+  min-inline-size: 0;
+  padding: var(--widget-padding);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-card-rim);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-card-shadow);
+}
+.dashboard-widget[data-size="compact"] > .ui-card {
+  --widget-padding: 1rem;
+  border-radius: 20px;
+}
+.dashboard-widget:has(> .dashboard-widget-controls) > .ui-card {
+  padding-block-start: max(3.25rem, var(--widget-padding));
+}
+.dashboard-widget > .ui-card h3 {
+  font-size: 18.5px;
+  font-weight: 500;
+  letter-spacing: -0.022em;
+  line-height: 1.25;
+  color: var(--ui-text);
+}
+.dashboard-widget .dashboard-widget-value {
+  font-size: clamp(2rem, 11cqi, 3.25rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+.dashboard-widget[data-size="compact"] .dashboard-widget-value {
+  font-size: clamp(1.5rem, 10cqi, 2.1rem);
+}
+.dashboard-widget .dashboard-widget-footer {
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
+  border-color: var(--ui-border-hairline);
+}
+.dashboard-widget .dashboard-widget-footer a {
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+.dashboard-widget .dashboard-insight {
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-card-shadow);
+}
+
+.summary-value {
+  font-size: clamp(32px, 2.9vw, 46px);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+
+/* Signature Pure-White / Satin Pill Track for Hatched Progress Bars */
+.data-track {
+  height: 11px;
+  padding: 0;
+  background: var(--ui-surface-pure);
+  border: 1px solid var(--ui-border-hairline);
+  border-radius: 9999px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.03);
+}
+:root[data-theme="dark"] .data-track {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.data-fill {
+  height: 100%;
+  border-radius: 9999px;
+}
+
+.pipeline-bar-active {
+  background: linear-gradient(
+    180deg,
+    var(--data-blue-deep) 0%,
+    var(--data-blue) 56%,
+    color-mix(in srgb, var(--data-blue), #ffffff 28%) 100%
+  );
+  box-shadow: 0 -4px 20px rgba(34, 116, 245, 0.22);
+}
+.pipeline-stage-active {
+  background: linear-gradient(
+    180deg,
+    transparent 8%,
+    rgba(164, 206, 255, 0.26) 100%
+  );
+}
+:root[data-theme="dark"] .pipeline-stage-active {
+  background: linear-gradient(
+    180deg,
+    transparent 8%,
+    rgba(79, 148, 255, 0.16) 100%
+  );
+}
+
+/* Circular Dot-Matrix Equalizer */
+.data-dots {
+  margin: 14px 0 0;
+}
+.data-dots-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+.data-dots-column > div {
+  height: 64px;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 4px;
+}
+.data-dots-column span {
+  width: 8.5px;
+  height: 8.5px;
+  border-radius: 9999px;
+  background: var(--data-blue-muted);
+  flex-shrink: 0;
+  animation: page-arrive 320ms var(--motion-ease);
+}
+.data-dots-column[data-peak="true"] span {
+  background: var(--data-blue);
+}
+.data-dots--green .data-dots-column span {
+  background: var(--data-green-muted);
+}
+.data-dots--green .data-dots-column[data-peak="true"] span {
+  background: var(--data-green);
+}
+.data-dots-column small {
+  display: block;
+  text-align: center;
+  font-size: 10px;
+  color: var(--ui-muted);
+  margin-top: 6px;
+}
+.data-dots figcaption {
+  font-size: 10.5px;
+  color: var(--ui-muted);
+  line-height: 1.5;
+  margin-top: 8px;
+}
+
+@media (max-width: 800px) {
+  .workspace-heading h1,
+  .dashboard-page > header h1 {
+    font-size: 34px;
+  }
+  .workspace-page {
+    padding: 18px 20px 36px;
+  }
+}
+
+/* Iridescent / Accent-Harmonized Profile Avatar Ring (top right closeup) */
+.profile-iridescent-ring {
+  background: conic-gradient(
+    from 210deg,
+    #8b5cf6,
+    #ec4899,
+    #f97316,
+    #facc15,
+    #22c55e,
+    #38bdf8,
+    #8b5cf6
+  );
+}
+.profile-accent-ring {
+  background: conic-gradient(
+    from 180deg,
+    var(--theme-accent-solid),
+    color-mix(in srgb, var(--theme-accent-solid), #f97316 42%),
+    color-mix(in srgb, var(--theme-accent-solid), #ffffff 42%),
+    var(--theme-accent),
+    var(--theme-accent-solid)
+  );
+}
+
+@media (min-width: 1100px) {
+  .task-overview .data-breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
