@@ -669,53 +669,34 @@ export function importWorkspace(
       .all();
     if (mismatch.length)
       throw new Error("Payment currencies do not match their owner.");
-    const itemsByInvoice = new Map<
-      string,
-      (typeof payload.records.invoice_items)[number][]
-    >();
-    for (const item of payload.records.invoice_items) {
-      const key = String(item.invoice_id || "");
-      const list = itemsByInvoice.get(key) || [];
-      list.push(item);
-      itemsByInvoice.set(key, list);
-    }
-    for (const invoice of payload.records.invoices) {
-      const items = itemsByInvoice.get(String(invoice.id || "")) || [];
-      // Historical backups can predate itemized invoices; validate totals when itemization exists.
-      validateInvoiceAmounts({
-        amountCents: Number(invoice.amount_cents),
-        discountCents: Number(invoice.discount_cents),
-        taxCents: Number(invoice.tax_cents),
-        advanceCents: Number(invoice.advance_cents),
-        items: items.map((item) => ({
-          quantity: Number(item.quantity),
-          unitPriceCents: Number(item.unit_price_cents),
-        })),
-      });
-    }
-    const itemsByQuote = new Map<
-      string,
-      (typeof payload.records.quote_items)[number][]
-    >();
-    for (const item of payload.records.quote_items) {
-      const key = String(item.quote_id || "");
-      const list = itemsByQuote.get(key) || [];
-      list.push(item);
-      itemsByQuote.set(key, list);
-    }
-    for (const quote of payload.records.quotes) {
-      const items = itemsByQuote.get(String(quote.id || "")) || [];
-      validateInvoiceAmounts({
-        amountCents: Number(quote.amount_cents),
-        discountCents: Number(quote.discount_cents),
-        taxCents: Number(quote.tax_cents),
-        advanceCents: Number(quote.advance_cents),
-        items: items.map((item) => ({
-          quantity: Number(item.quantity),
-          unitPriceCents: Number(item.unit_price_cents),
-        })),
-      });
-    }
+    const validateGrouped = (
+      parents: Row[],
+      childRows: Row[],
+      fkColumn: string,
+    ) => {
+      const byParent = new Map<string, Row[]>();
+      for (const item of childRows) {
+        const key = String(item[fkColumn] || "");
+        const list = byParent.get(key) || [];
+        list.push(item);
+        byParent.set(key, list);
+      }
+      for (const parent of parents) {
+        const items = byParent.get(String(parent.id || "")) || [];
+        validateInvoiceAmounts({
+          amountCents: Number(parent.amount_cents),
+          discountCents: Number(parent.discount_cents),
+          taxCents: Number(parent.tax_cents),
+          advanceCents: Number(parent.advance_cents),
+          items: items.map((item) => ({
+            quantity: Number(item.quantity),
+            unitPriceCents: Number(item.unit_price_cents),
+          })),
+        });
+      }
+    };
+    validateGrouped(payload.records.invoices, payload.records.invoice_items, "invoice_id");
+    validateGrouped(payload.records.quotes, payload.records.quote_items, "quote_id");
     const brokenLinks = sandbox
       .prepare(
         `
@@ -735,6 +716,39 @@ export function importWorkspace(
     sandbox.close();
   }
 
+  const filterMergeRows = (
+    database: Database.Database,
+    table: (typeof backupTables)[number],
+    sourceRows: Row[],
+    onSkip?: () => void,
+  ): Row[] => {
+    if (!sourceRows.length) return sourceRows;
+    const key = (
+      database.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
+        name: string;
+        pk: number;
+      }>
+    ).find((column) => column.pk === 1)!.name;
+    const lookup = database.prepare(
+      `SELECT * FROM "${table}" WHERE "${key}" = ?`,
+    );
+    return sourceRows.filter((row) => {
+      const identity = row[key];
+      const existing = lookup.get(identity) as Row | undefined;
+      if (!existing) return true;
+      if (
+        Object.entries(row).some(
+          ([column, value]) => existing[column] !== value,
+        )
+      )
+        throw new Error(
+          `Backup merge conflict in ${table} for record ${identity}.`,
+        );
+      onSkip?.();
+      return false;
+    });
+  };
+
   if (mode === "merge" && validateOnly) {
     const preview = new Database(":memory:");
     migrateDatabase(preview);
@@ -749,28 +763,7 @@ export function importWorkspace(
         }
         for (const table of backupTables) {
           if (table === "settings") continue;
-          const key = (
-            preview.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
-              name: string;
-              pk: number;
-            }>
-          ).find((column) => column.pk === 1)!.name;
-          const lookup = preview.prepare(
-            `SELECT * FROM "${table}" WHERE "${key}" = ?`,
-          );
-          const additions = payload.records[table].filter((row) => {
-            const existing = lookup.get(row[key]) as Row | undefined;
-            if (!existing) return true;
-            if (
-              Object.entries(row).some(
-                ([column, value]) => existing[column] !== value,
-              )
-            )
-              throw new Error(
-                `Backup merge conflict in ${table} for record ${row[key]}.`,
-              );
-            return false;
-          });
+          const additions = filterMergeRows(preview, table, payload.records[table]);
           try {
             insertRows(preview, table, additions);
           } catch (error) {
@@ -819,33 +812,12 @@ export function importWorkspace(
       }
       for (const table of backupTables) {
         if (mode === "merge" && table === "settings") continue;
-        let rows = payload.records[table];
-        if (mode === "merge" && rows.length) {
-          const key = (
-            sqlite.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
-              name: string;
-              pk: number;
-            }>
-          ).find((column) => column.pk === 1)!.name;
-          const lookup = sqlite.prepare(
-            `SELECT * FROM "${table}" WHERE "${key}" = ?`,
-          );
-          rows = rows.filter((row) => {
-            const identity = row[key];
-            const existing = lookup.get(identity) as Row | undefined;
-            if (!existing) return true;
-            if (
-              Object.entries(row).some(
-                ([column, value]) => existing[column] !== value,
-              )
-            )
-              throw new Error(
-                `Backup merge conflict in ${table} for record ${identity}.`,
-              );
-            skipped++;
-            return false;
-          });
-        }
+        const rows =
+          mode === "merge"
+            ? filterMergeRows(sqlite, table, payload.records[table], () => {
+                skipped++;
+              })
+            : payload.records[table];
         try {
           insertRows(sqlite, table, rows);
         } catch (error) {

@@ -32,7 +32,8 @@ import {
   reviewWorkOrderSchema,
   recordWorkOrderPayoutSchema,
 } from "../validation";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
+import { purgeTableTrash } from "./shared";
 import { generateWorkOrderPdfBuffer } from "../pdf-generator";
 import { saveWorkOrderPdf, openWorkOrderPdf } from "./files";
 import { getOrCreateSettings } from "./settings";
@@ -779,21 +780,11 @@ export function setWorkOrderTrash(
 export function purgeTrashedWorkOrders(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  const deletedCount = getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(workOrders)
-        .where(eq(workOrders.id, id))
-        .get();
-      if (!existing) throw new AppError("NOT_FOUND", "Work order not found");
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move work orders to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash<typeof workOrders.$inferSelect>(workOrders, idsInput, {
+    notFoundMessage: "Work order not found",
+    notTrashedMessage:
+      "Move work orders to Trash before deleting them permanently.",
+    deleteInTx: (tx, id, existing) => {
       const payoutIds = tx
         .select({ id: vendorPayouts.id })
         .from(vendorPayouts)
@@ -810,11 +801,9 @@ export function purgeTrashedWorkOrders(
       }
       tx.delete(workOrders).where(eq(workOrders.id, id)).run();
       syncTaskOutsourceStateInTx(tx, existing.taskId);
-    }
-    return ids.length;
+    },
+    afterCommit: reclaimUnreferencedReceipts,
   });
-  reclaimUnreferencedReceipts();
-  return { success: true, deletedCount };
 }
 
 /**
@@ -945,141 +934,83 @@ const workOrderListFilterSchema = z
 export function registerWorkOrderHandlers(broadcastDataChanged: () => void) {
   ipcMain.handle(
     "workOrders:list",
-    async (
-      _event,
-      filter?: { vendorId?: string; taskId?: string; invoiceId?: string },
-    ) => {
-      try {
-        return listWorkOrders(workOrderListFilterSchema.parse(filter));
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, filter?: { vendorId?: string; taskId?: string; invoiceId?: string }) =>
+      listWorkOrders(workOrderListFilterSchema.parse(filter)),
   );
 
-  ipcMain.handle("workOrders:get", async (_event, id: string) => {
-    try {
-      const wo = getWorkOrder(recordId.parse(id));
-      if (!wo) throw new AppError("NOT_FOUND", "Work order not found");
-      return wo;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("workOrders:get", (_event, id: string) => {
+    const wo = getWorkOrder(recordId.parse(id));
+    if (!wo) throw new AppError("NOT_FOUND", "Work order not found");
+    return wo;
   });
 
-  ipcMain.handle(
-    "workOrders:create",
-    async (_event, input: NewWorkOrderInput) => {
-      try {
-        return createWorkOrder(input, broadcastDataChanged);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("workOrders:create", (_event, input: NewWorkOrderInput) =>
+    createWorkOrder(input, broadcastDataChanged),
   );
 
   ipcMain.handle(
     "workOrders:update",
-    async (_event, id: string, patch: WorkOrderPatchInput) => {
-      try {
-        return updateWorkOrder(recordId.parse(id), patch, broadcastDataChanged);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, id: string, patch: WorkOrderPatchInput) =>
+      updateWorkOrder(recordId.parse(id), patch, broadcastDataChanged),
   );
 
-  ipcMain.handle(
-    "workOrders:review",
-    async (_event, input: ReviewWorkOrderInput) => {
-      try {
-        return reviewWorkOrder(input, broadcastDataChanged);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("workOrders:review", (_event, input: ReviewWorkOrderInput) =>
+    reviewWorkOrder(input, broadcastDataChanged),
   );
 
   ipcMain.handle(
     "workOrders:recordPayout",
-    async (_event, input: RecordWorkOrderPayoutInput) => {
-      try {
-        return recordWorkOrderPayout(input, broadcastDataChanged);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, input: RecordWorkOrderPayoutInput) =>
+      recordWorkOrderPayout(input, broadcastDataChanged),
   );
 
   ipcMain.handle(
     "workOrders:removePayout",
-    async (_event, workOrderId: string, payoutId?: string) => {
-      try {
-        return removeWorkOrderPayout(
-          recordId.parse(workOrderId),
-          broadcastDataChanged,
-          payoutId === undefined ? undefined : recordId.parse(payoutId),
-        );
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, workOrderId: string, payoutId?: string) =>
+      removeWorkOrderPayout(
+        recordId.parse(workOrderId),
+        broadcastDataChanged,
+        payoutId === undefined ? undefined : recordId.parse(payoutId),
+      ),
   );
 
   ipcMain.handle(
     "workOrders:setPayoutStatus",
-    async (_event, id: string, status: "PENDING" | "PAID") => {
-      try {
-        return setWorkOrderPayoutStatus(
-          recordId.parse(id),
-          z.enum(["PENDING", "PAID"]).parse(status),
-          broadcastDataChanged,
-        );
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, id: string, status: "PENDING" | "PAID") =>
+      setWorkOrderPayoutStatus(
+        recordId.parse(id),
+        z.enum(["PENDING", "PAID"]).parse(status),
+        broadcastDataChanged,
+      ),
   );
 
-  ipcMain.handle("workOrders:remove", async (_event, id: string) => {
-    try {
-      return removeWorkOrder(recordId.parse(id), broadcastDataChanged);
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("workOrders:remove", (_event, id: string) =>
+    removeWorkOrder(recordId.parse(id), broadcastDataChanged),
+  );
 
   ipcMain.handle(
     "workOrders:exportPdf",
     async (_event, id: string, template?: string) => {
-      try {
-        const parsedTemplate = z
-          .string()
-          .trim()
-          .min(1)
-          .max(40)
-          .optional()
-          .parse(template);
-        const filePath = await exportWorkOrderPdf(
-          recordId.parse(id),
-          parsedTemplate,
-        );
-        return { success: true, filePath };
-      } catch (err) {
-        throw formatError(err);
-      }
+      const parsedTemplate = z
+        .string()
+        .trim()
+        .min(1)
+        .max(40)
+        .optional()
+        .parse(template);
+      const filePath = await exportWorkOrderPdf(
+        recordId.parse(id),
+        parsedTemplate,
+      );
+      return { success: true, filePath };
     },
   );
 
   ipcMain.handle(
     "workOrders:openPdf",
-    async (_event, filePath: string, reveal?: boolean) => {
-      try {
-        await openWorkOrderPdf(filePath, reveal);
-        return { success: true };
-      } catch (err) {
-        throw formatError(err);
-      }
+    async (_event, workOrderId: string, reveal?: boolean) => {
+      await openWorkOrderPdf(workOrderId, reveal);
+      return { success: true };
     },
   );
 }

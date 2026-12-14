@@ -7,6 +7,7 @@ import {
 } from "@/components/evilcharts/charts/echarts-line-chart";
 import { useTasks } from "@/lib/data/DataProvider";
 import { buildServiceTrendsData } from "@/lib/widgets/chartData";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const chartConfig = {
   web: {
@@ -36,9 +37,7 @@ export function ServiceTrendsLineChart() {
   return (
     <div className="flex h-full w-full min-h-[260px] flex-col">
       {!hasData && (
-        <div className="mb-2 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No completed deliverables recorded yet. Tasks marked Done appear here by month.
-        </div>
+        <ChartEmptyNotice message="No completed deliverables recorded yet. Tasks marked Done appear here by month." />
       )}
       <EChartsLineChart
         data={chartData}

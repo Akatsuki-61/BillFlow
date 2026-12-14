@@ -26,6 +26,13 @@ import { resolveCatalogPrice } from "./semantic-standard";
 import { withLocalTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers-loader";
 
 import { createEnhancedLifetime } from "./enhanced-lifetime";
+import {
+  buildExpenseSummary,
+  disposePipelinePromise,
+  dotProduct,
+  embedCatalogCandidates,
+  EXPENSE_CATEGORY_PROTOTYPES,
+} from "./shared";
 
 export { extractJsonObjectFromReply } from "./ollama";
 
@@ -47,23 +54,6 @@ const NLI_EXPENSE_LABELS: Record<AiExpenseCategory, string> = {
   MEALS: "food and restaurant meals",
   OFFICE: "office rent and supplies",
   HARDWARE: "computer hardware and electronics",
-};
-
-const BGE_EXPENSE_PROTOTYPES: Record<AiExpenseCategory, string> = {
-  SOFTWARE:
-    "Software license, SaaS subscription, Figma, Adobe Creative Cloud, JetBrains IDE, GitHub, Slack, Zoom, productivity tools",
-  "AI INFRASTRUCTURE":
-    "AI API usage, LLM tokens, OpenAI ChatGPT, Anthropic Claude API, Cursor AI, GPU compute, machine learning inference credits",
-  HOSTING:
-    "Cloud server hosting, AWS Amazon Web Services, Vercel, Netlify, DigitalOcean, Cloudflare, domain name renewal, DNS, database hosting",
-  TRAVEL:
-    "Flight ticket, Uber taxi ride, PickMe cab, hotel stay, fuel, airport transit, business travel expenses",
-  MEALS:
-    "Coffee shop, Starbucks, restaurant lunch dinner, client meeting food, cafe bakery meal receipt",
-  OFFICE:
-    "Office rent, coworking space, internet fiber broadband bill, stationery, desk supplies, utilities",
-  HARDWARE:
-    "Laptop MacBook computer, monitor display, mechanical keyboard, mouse, SSD storage, USB cable, dock, electronics hardware",
 };
 
 let bgePipelinePromise: Promise<FeatureExtractionPipeline> | null = null;
@@ -103,20 +93,8 @@ async function disposePipelines(): Promise<void> {
   bgeExpensePrototypesPromise = null;
 
   await Promise.all([
-    pendingBge
-      ? pendingBge
-          .then((pipe) =>
-            (pipe as unknown as { dispose?: () => Promise<void> }).dispose?.(),
-          )
-          .catch(() => {})
-      : Promise.resolve(),
-    pendingNli
-      ? pendingNli
-          .then((pipe) =>
-            (pipe as unknown as { dispose?: () => Promise<void> }).dispose?.(),
-          )
-          .catch(() => {})
-      : Promise.resolve(),
+    disposePipelinePromise(pendingBge),
+    disposePipelinePromise(pendingNli),
   ]);
 }
 
@@ -168,15 +146,6 @@ async function embedWithBge(
   return output.data as Float32Array;
 }
 
-function dotProduct(a: Float32Array, b: Float32Array): number {
-  const len = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < len; i += 1) {
-    sum += a[i] * b[i];
-  }
-  return sum;
-}
-
 interface NormalizedZeroShot {
   labels: string[];
   scores: number[];
@@ -218,17 +187,8 @@ export async function enrichDeliverablesWithEnhancedModel(
     return { items, usedEnhancedModel: false };
   }
 
-  const catalogVectors = await Promise.all(
-    catalogItems.map(async (cat) => {
-      const [titleVector, fullVector] = await Promise.all([
-        embedWithBge(cat.title, false),
-        embedWithBge(
-          `${cat.title}. ${cat.category}. ${cat.description || ""}`.trim(),
-          false,
-        ),
-      ]);
-      return { item: cat, titleVector, fullVector };
-    }),
+  const catalogVectors = await embedCatalogCandidates(catalogItems, (text) =>
+    embedWithBge(text, false),
   );
 
   const DELIVERABLE_LABEL =
@@ -429,7 +389,7 @@ export async function classifyCaptureIntentWithEnhancedModel(
 
 async function getBgeExpensePrototypes() {
   if (!bgeExpensePrototypesPromise) {
-    const entries = Object.entries(BGE_EXPENSE_PROTOTYPES) as Array<
+    const entries = Object.entries(EXPENSE_CATEGORY_PROTOTYPES) as Array<
       [AiExpenseCategory, string]
     >;
     bgeExpensePrototypesPromise = Promise.all(
@@ -465,13 +425,7 @@ export async function classifyExpenseCategoryWithEnhancedModel(input: {
     };
   }
 
-  const summary = [
-    input.merchant || "",
-    input.description || "",
-    input.ocrText.slice(0, 400),
-  ]
-    .filter(Boolean)
-    .join(". ");
+  const summary = buildExpenseSummary(input, 400);
 
   const entries = Object.entries(NLI_EXPENSE_LABELS) as Array<
     [AiExpenseCategory, string]

@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import https from "node:https";
 import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { app, BrowserWindow, shell } from "electron";
 import { version as packageVersion } from "../package.json";
 import { atomicWrite } from "./atomic-write";
+import { streamHttpsFile } from "./https-download";
 import { ipcMain } from "./security";
 import {
   formatDisplayVersion,
@@ -88,16 +88,17 @@ export function normalizeUpdateChannel(raw: unknown): AppUpdateChannel | null {
   return null;
 }
 
-function getUpdateChannelConfigPath(): string {
-  let root = os.tmpdir();
+function getUpdaterRootDir(): string {
   try {
-    if (app && typeof app.getPath === "function") {
-      root = app.getPath("userData");
-    }
+    if (app && typeof app.getPath === "function") return app.getPath("userData");
   } catch {
     // Fallback for test environments without Electron app.getPath
   }
-  return path.join(root, "update-channel.json");
+  return os.tmpdir();
+}
+
+function getUpdateChannelConfigPath(): string {
+  return path.join(getUpdaterRootDir(), "update-channel.json");
 }
 
 function readSavedUpdateChannel(): AppUpdateChannel | null {
@@ -264,15 +265,7 @@ export function selectReleaseAsset(
 }
 
 function getUpdatesDirectory(): string {
-  let root = os.tmpdir();
-  try {
-    if (app && typeof app.getPath === "function") {
-      root = app.getPath("userData");
-    }
-  } catch {
-    // fallback to tmpdir
-  }
-  return path.join(root, "updates");
+  return path.join(getUpdaterRootDir(), "updates");
 }
 
 function getCurrentMacAppBundlePath(): string | null {
@@ -368,11 +361,8 @@ fi
 `;
 }
 
-let updateStatus: AppUpdateStatus = {
-  state: "idle",
-  channel: readSavedUpdateChannel() ?? getDefaultUpdateChannel(),
+const RESET_STATUS_FIELDS = {
   isChannelSwitch: false,
-  currentVersion: getInstalledVersion(),
   latestVersion: null,
   releaseName: null,
   releaseNotes: null,
@@ -385,6 +375,13 @@ let updateStatus: AppUpdateStatus = {
   totalBytes: 0,
   message: "",
   error: null,
+} as const;
+
+let updateStatus: AppUpdateStatus = {
+  state: "idle",
+  channel: readSavedUpdateChannel() ?? getDefaultUpdateChannel(),
+  ...RESET_STATUS_FIELDS,
+  currentVersion: getInstalledVersion(),
   lastCheckedAt: null,
   canInstallInPlace: canInstallInPlaceNow(),
 };
@@ -427,21 +424,9 @@ export function setUpdateChannel(rawChannel: AppUpdateChannel): AppUpdateStatus 
     return getUpdateStatus();
   }
   return setStatus({
+    ...RESET_STATUS_FIELDS,
     state: "idle",
     channel,
-    isChannelSwitch: false,
-    latestVersion: null,
-    releaseName: null,
-    releaseNotes: null,
-    releaseUrl: GITHUB_RELEASES_PAGE_URL,
-    publishedAt: null,
-    asset: null,
-    downloadedFilePath: null,
-    downloadProgress: 0,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    message: "",
-    error: null,
   });
 }
 
@@ -529,21 +514,11 @@ export async function checkForUpdates(
     if (response.status === 404) {
       // Repository has no published (non-draft) GitHub release yet
       return setStatus({
+        ...RESET_STATUS_FIELDS,
         state: "up-to-date",
         channel,
-        isChannelSwitch: false,
         latestVersion: currentVersion,
-        releaseName: null,
-        releaseNotes: null,
-        releaseUrl: GITHUB_RELEASES_PAGE_URL,
-        publishedAt: null,
-        asset: null,
-        downloadedFilePath: null,
-        downloadProgress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
         message: "Your application is up to date.",
-        error: null,
         lastCheckedAt: checkedAt,
       });
     }
@@ -565,24 +540,14 @@ export async function checkForUpdates(
 
     if (!release) {
       return setStatus({
+        ...RESET_STATUS_FIELDS,
         state: "up-to-date",
         channel,
-        isChannelSwitch: false,
         latestVersion: currentVersion,
-        releaseName: null,
-        releaseNotes: null,
-        releaseUrl: GITHUB_RELEASES_PAGE_URL,
-        publishedAt: null,
-        asset: null,
-        downloadedFilePath: null,
-        downloadProgress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
         message:
           channel === "dev"
             ? "No UI-Rework Dev builds published yet — you are up to date."
             : "Your application is up to date.",
-        error: null,
         lastCheckedAt: checkedAt,
       });
     }
@@ -601,21 +566,15 @@ export async function checkForUpdates(
 
     if (!isUpdateAvailable) {
       return setStatus({
+        ...RESET_STATUS_FIELDS,
         state: "up-to-date",
         channel,
-        isChannelSwitch: false,
         latestVersion: latestVersion || currentVersion,
         releaseName: release.name || null,
         releaseNotes: release.body || null,
         releaseUrl,
         publishedAt: release.published_at || null,
-        asset: null,
-        downloadedFilePath: null,
-        downloadProgress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
         message: "Your application is up to date.",
-        error: null,
         lastCheckedAt: checkedAt,
       });
     }
@@ -694,134 +653,6 @@ export async function checkForUpdates(
   }
 }
 
-function streamHttpsDownload(
-  url: string,
-  destination: string,
-  signal: AbortSignal,
-  onChunk: (bytes: number, totalBytes: number | null) => void,
-  redirects = 0,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new Error("Download canceled."));
-      return;
-    }
-    if (redirects > 6) {
-      reject(new Error("Too many redirects while downloading update."));
-      return;
-    }
-
-    let safeUrl: string;
-    try {
-      safeUrl = validateGitHubAssetUrl(url);
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    const req = https.get(
-      safeUrl,
-      { headers: { "User-Agent": `BillFlow-Desktop/${getInstalledVersion()}` } },
-      (res) => {
-        if (
-          res.statusCode &&
-          res.statusCode >= 300 &&
-          res.statusCode < 400 &&
-          res.headers.location
-        ) {
-          res.resume();
-          const nextUrl = new URL(res.headers.location, safeUrl).toString();
-          resolve(
-            streamHttpsDownload(nextUrl, destination, signal, onChunk, redirects + 1),
-          );
-          return;
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(
-            new Error(
-              `Update server returned HTTP ${res.statusCode ?? "error"}. Please try again.`,
-            ),
-          );
-          return;
-        }
-
-        const totalBytes = res.headers["content-length"]
-          ? Number.parseInt(res.headers["content-length"], 10)
-          : null;
-
-        fs.mkdirSync(path.dirname(destination), { recursive: true });
-        const tempPath = `${destination}.tmp-${process.pid}`;
-        const out = fs.createWriteStream(tempPath);
-
-        const cleanupTemp = () => {
-          try {
-            if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-          } catch {
-            // ignore
-          }
-        };
-
-        const onAbort = () => {
-          req.destroy();
-          out.close(() => {
-            cleanupTemp();
-            reject(new Error("Download canceled."));
-          });
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-
-        res.on("data", (chunk: Buffer) => {
-          onChunk(chunk.length, totalBytes);
-        });
-        res.pipe(out);
-
-        out.on("finish", () => {
-          signal.removeEventListener("abort", onAbort);
-          out.close(() => {
-            if (signal.aborted) {
-              cleanupTemp();
-              reject(new Error("Download canceled."));
-              return;
-            }
-            try {
-              fs.renameSync(tempPath, destination);
-              resolve();
-            } catch (err) {
-              cleanupTemp();
-              reject(err);
-            }
-          });
-        });
-
-        const fail = (err: Error) => {
-          signal.removeEventListener("abort", onAbort);
-          out.close(() => {
-            cleanupTemp();
-            reject(err);
-          });
-        };
-
-        res.on("error", fail);
-        out.on("error", fail);
-      },
-    );
-
-    req.setTimeout(120_000, () => {
-      req.destroy(
-        new Error("Update download timed out. Check your internet connection."),
-      );
-    });
-    req.on("error", (err) => {
-      if (signal.aborted) {
-        reject(new Error("Download canceled."));
-      } else {
-        reject(err);
-      }
-    });
-  });
-}
-
 export async function downloadUpdate(): Promise<AppUpdateStatus> {
   if (updateStatus.state === "downloading" && activeDownloadAbort) {
     return getUpdateStatus();
@@ -871,11 +702,18 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
   });
 
   try {
-    await streamHttpsDownload(
-      asset.downloadUrl,
+    await streamHttpsFile({
+      url: asset.downloadUrl,
       destination,
-      controller.signal,
-      (chunkLen, contentLength) => {
+      signal: controller.signal,
+      userAgent: `BillFlow-Desktop/${getInstalledVersion()}`,
+      validateUrl: validateGitHubAssetUrl,
+      redirectError: "Too many redirects while downloading update.",
+      httpError: (code) =>
+        `Update server returned HTTP ${code ?? "error"}. Please try again.`,
+      timeoutError:
+        "Update download timed out. Check your internet connection.",
+      onChunk: (chunkLen, contentLength) => {
         downloadedBytes += chunkLen;
         if (contentLength && contentLength > 0) {
           totalBytes = contentLength;
@@ -898,22 +736,15 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
           message: `Downloading update (${mbDone} / ${mbTotal} MB)…`,
         });
       },
-    );
+    });
 
+    try {
+      await verifyDownloadedAssetIntegrity(destination, asset);
+    } catch (verifyErr) {
+      fs.rmSync(destination, { force: true });
+      throw verifyErr;
+    }
     const finalSize = fs.statSync(destination).size;
-    if (asset.sizeBytes > 0 && finalSize !== asset.sizeBytes) {
-      fs.unlinkSync(destination);
-      throw new Error("Downloaded installer was incomplete. Please try again.");
-    }
-    if (asset.sha256) {
-      const actualHash = await computeFileSha256(destination);
-      if (actualHash !== asset.sha256) {
-        fs.unlinkSync(destination);
-        throw new Error(
-          "Downloaded installer failed integrity verification. Please try downloading again.",
-        );
-      }
-    }
 
     return setStatus({
       state: "downloaded",
@@ -958,10 +789,6 @@ export function cancelUpdateDownload(): AppUpdateStatus {
 }
 
 let quitAppFn: () => void = () => app.quit();
-
-export function setQuitAppForTesting(fn: () => void): void {
-  quitAppFn = fn;
-}
 
 const runVerifier = promisify(execFile);
 const unverifiedMessage =
@@ -1153,10 +980,13 @@ export async function installDownloadedUpdate(): Promise<{
       ? await getMacTeamIdentifier(targetAppPath)
       : null;
 
-    if (team && targetAppPath) {
-      const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
-      await verifyMacSignature(targetAppPath, requirement);
-      await verifyMacSignature(filePath, requirement);
+    const teamRequirement = team
+      ? `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`
+      : null;
+
+    if (teamRequirement && targetAppPath) {
+      await verifyMacSignature(targetAppPath, teamRequirement);
+      await verifyMacSignature(filePath, teamRequirement);
     }
 
     mountPoint = fs.mkdtempSync(path.join(os.tmpdir(), "billflow-update-mnt-"));
@@ -1177,11 +1007,10 @@ export async function installDownloadedUpdate(): Promise<{
       throw new UserFacingUpdateError(unverifiedMessage);
     }
 
-    if (team) {
-      const requirement = `anchor apple generic and certificate leaf[subject.OU] = "${team}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
+    if (teamRequirement) {
       await verifyMacSignature(
         sourceAppPath,
-        `${requirement} and identifier "com.billflow.desktop"`,
+        `${teamRequirement} and identifier "com.billflow.desktop"`,
       );
       await runVerifier(
         "/usr/sbin/spctl",

@@ -1,4 +1,5 @@
 import type { InvoiceWithClient } from "@/types/billing";
+import { downloadBlobFile } from "@/lib/utils";
 import {
   localDateKey,
   remainingBalance,
@@ -7,29 +8,6 @@ import {
 
 export type ExportFileFormat = "csv" | "excel";
 export type ExportTemplateMode = "executive" | "flat";
-
-/**
- * Escapes a single CSV value following the RFC 4180 specification.
- * - Null or undefined values become empty strings.
- * - Wraps in double quotes if it contains commas, double quotes, or newlines.
- * - Escapes existing double quotes as `""`.
- */
-export function escapeCsvField(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  // Text from client records must remain text when opened by a spreadsheet.
-  const str = spreadsheetText(value);
-  if (
-    str.includes('"') ||
-    str.includes(",") ||
-    str.includes("\n") ||
-    str.includes("\r")
-  ) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 function spreadsheetText(value: unknown): string {
   const raw = String(value ?? "");
@@ -40,9 +18,14 @@ function spreadsheetText(value: unknown): string {
     : raw;
 }
 
-/**
- * Escapes special XML characters for Excel SpreadsheetML output.
- */
+export function escapeCsvField(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const str = spreadsheetText(value);
+  return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+const csvRow = (cells: unknown[]) => cells.map(escapeCsvField).join(",");
+
 export function escapeXml(value: unknown): string {
   if (value === null || value === undefined) return "";
   return String(value)
@@ -54,19 +37,10 @@ export function escapeXml(value: unknown): string {
     .replace(/'/g, "&apos;");
 }
 
-/**
- * Formats integer minor units (cents) to a 2-decimal string without currency symbols.
- * Example: 8000000 -> "80000.00"
- */
 export function centsToDecimalString(cents: number): string {
-  const amount = (cents || 0) / 100;
-  return amount.toFixed(2);
+  return ((cents || 0) / 100).toFixed(2);
 }
 
-/**
- * Calculates how many days an invoice is past its due date.
- * Returns 0 if dueDate is missing or if the invoice is not past due.
- */
 export function calculateDaysOverdue(
   dueDate?: string | null,
   referenceDate = new Date(),
@@ -74,20 +48,15 @@ export function calculateDaysOverdue(
   if (!dueDate) return 0;
   const due = new Date(`${dueDate.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(due.getTime())) return 0;
-
   const ref = new Date(
     referenceDate.getFullYear(),
     referenceDate.getMonth(),
     referenceDate.getDate(),
   );
   const diffMs = ref.getTime() - due.getTime();
-  if (diffMs <= 0) return 0;
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return diffMs <= 0 ? 0 : Math.floor(diffMs / 86_400_000);
 }
 
-/**
- * Categorizes elapsed overdue days into standard accounts receivable aging buckets.
- */
 export function getAgingBucket(
   daysOverdue: number,
 ): "Current" | "1-15 Days" | "16-30 Days" | "31-60 Days" | "60+ Days" {
@@ -98,28 +67,58 @@ export function getAgingBucket(
   return "60+ Days";
 }
 
-/**
- * Builds RFC 4180 CSV string for a general list of invoices.
- */
+function getSortedOverdue(
+  invoices: InvoiceWithClient[],
+  refDate: Date,
+): InvoiceWithClient[] {
+  const todayKey = localDateKey(refDate);
+  return invoices
+    .filter((inv) => isPastDue(inv, todayKey))
+    .sort(
+      (a, b) =>
+        calculateDaysOverdue(b.dueDate, refDate) -
+        calculateDaysOverdue(a.dueDate, refDate),
+    );
+}
+
+function sumInvoiceTotals(invoices: InvoiceWithClient[]) {
+  let billed = 0;
+  let paid = 0;
+  let balance = 0;
+  for (const inv of invoices) {
+    billed += inv.amountCents;
+    paid += inv.paidCents ?? 0;
+    balance += remainingBalance(inv);
+  }
+  return { billed, paid, balance };
+}
+
+function splitMultiCurrencyTable(
+  invoices: InvoiceWithClient[],
+  sep: string,
+  render: (subset: InvoiceWithClient[]) => string,
+): string | null {
+  const currencies = [...new Set(invoices.map((inv) => inv.currency))];
+  if (currencies.length <= 1) return null;
+  const blocks = currencies.map((c) =>
+    render(invoices.filter((inv) => inv.currency === c)),
+  );
+  return [
+    blocks[0],
+    ...blocks
+      .slice(1)
+      .map((block) => block.slice(block.indexOf(sep) + sep.length)),
+  ].join(sep);
+}
+
 export function generateInvoicesCsv(
   invoices: InvoiceWithClient[],
   options?: { referenceDate?: Date; includeSummaryRow?: boolean },
 ): string {
-  const currencies = [...new Set(invoices.map((invoice) => invoice.currency))];
-  if (currencies.length > 1) {
-    const blocks = currencies.map((currency) =>
-      generateInvoicesCsv(
-        invoices.filter((invoice) => invoice.currency === currency),
-        options,
-      ),
-    );
-    return [
-      blocks[0],
-      ...blocks
-        .slice(1)
-        .map((block) => block.slice(block.indexOf("\r\n") + "\r\n".length)),
-    ].join("\r\n");
-  }
+  const multi = splitMultiCurrencyTable(invoices, "\r\n", (subset) =>
+    generateInvoicesCsv(subset, options),
+  );
+  if (multi !== null) return multi;
 
   const refDate = options?.referenceDate || new Date();
   const headers = [
@@ -144,98 +143,66 @@ export function generateInvoicesCsv(
 
   const rows = invoices.map((inv) => {
     const daysOverdue = calculateDaysOverdue(inv.dueDate, refDate);
-    const agingBucket = getAgingBucket(daysOverdue);
-    const balanceCents = remainingBalance(inv);
-
-    return [
-      escapeCsvField(inv.code),
-      escapeCsvField(inv.clientName),
-      escapeCsvField(inv.clientContactPerson || ""),
-      escapeCsvField(inv.clientEmail || ""),
-      escapeCsvField(inv.clientPhone || ""),
-      escapeCsvField(inv.clientCategory || ""),
-      escapeCsvField(inv.issueDate || ""),
-      escapeCsvField(inv.dueDate || ""),
-      escapeCsvField(inv.status),
-      escapeCsvField(daysOverdue > 0 ? daysOverdue : 0),
-      escapeCsvField(agingBucket),
-      escapeCsvField(inv.currency),
-      escapeCsvField(centsToDecimalString(inv.amountCents)),
-      escapeCsvField(centsToDecimalString(inv.paidCents ?? 0)),
-      escapeCsvField(centsToDecimalString(balanceCents)),
-      escapeCsvField(inv.deliveryUrl || ""),
-      escapeCsvField(inv.notes || ""),
-    ].join(",");
+    return csvRow([
+      inv.code,
+      inv.clientName,
+      inv.clientContactPerson || "",
+      inv.clientEmail || "",
+      inv.clientPhone || "",
+      inv.clientCategory || "",
+      inv.issueDate || "",
+      inv.dueDate || "",
+      inv.status,
+      daysOverdue > 0 ? daysOverdue : 0,
+      getAgingBucket(daysOverdue),
+      inv.currency,
+      centsToDecimalString(inv.amountCents),
+      centsToDecimalString(inv.paidCents ?? 0),
+      centsToDecimalString(remainingBalance(inv)),
+      inv.deliveryUrl || "",
+      inv.notes || "",
+    ]);
   });
 
   if (options?.includeSummaryRow && invoices.length > 0) {
-    const totalBilled = invoices.reduce((sum, i) => sum + i.amountCents, 0);
-    const totalPaid = invoices.reduce((sum, i) => sum + (i.paidCents ?? 0), 0);
-    const totalBalance = invoices.reduce(
-      (sum, i) => sum + remainingBalance(i),
-      0,
+    const totals = sumInvoiceTotals(invoices);
+    rows.push(
+      csvRow([
+        "TOTALS",
+        `${invoices.length} invoices`,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        invoices[0]?.currency || "USD",
+        centsToDecimalString(totals.billed),
+        centsToDecimalString(totals.paid),
+        centsToDecimalString(totals.balance),
+        "",
+        "",
+      ]),
     );
-    const currency = invoices[0]?.currency || "USD";
-
-    const summaryRow = [
-      escapeCsvField("TOTALS"),
-      escapeCsvField(`${invoices.length} invoices`),
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      escapeCsvField(currency),
-      escapeCsvField(centsToDecimalString(totalBilled)),
-      escapeCsvField(centsToDecimalString(totalPaid)),
-      escapeCsvField(centsToDecimalString(totalBalance)),
-      "",
-      "",
-    ].join(",");
-    rows.push(summaryRow);
   }
 
   return [headers.join(","), ...rows].join("\r\n");
 }
 
-/**
- * Builds RFC 4180 CSV string specialized for accounts receivable overdue summary and aging report.
- */
 export function generateOverdueSummaryCsv(
   invoices: InvoiceWithClient[],
   options?: { referenceDate?: Date },
 ): string {
-  const currencies = [...new Set(invoices.map((invoice) => invoice.currency))];
-  if (currencies.length > 1) {
-    const blocks = currencies.map((currency) =>
-      generateOverdueSummaryCsv(
-        invoices.filter((invoice) => invoice.currency === currency),
-        options,
-      ),
-    );
-    return [
-      blocks[0],
-      ...blocks
-        .slice(1)
-        .map((block) => block.slice(block.indexOf("\r\n") + "\r\n".length)),
-    ].join("\r\n");
-  }
+  const multi = splitMultiCurrencyTable(invoices, "\r\n", (subset) =>
+    generateOverdueSummaryCsv(subset, options),
+  );
+  if (multi !== null) return multi;
 
   const refDate = options?.referenceDate || new Date();
-  const todayKey = localDateKey(refDate);
-
-  // Filter only genuinely overdue invoices with remaining balance
-  const overdueList = invoices
-    .filter((inv) => isPastDue(inv, todayKey))
-    .sort((a, b) => {
-      const daysA = calculateDaysOverdue(a.dueDate, refDate);
-      const daysB = calculateDaysOverdue(b.dueDate, refDate);
-      return daysB - daysA; // Most delinquent first
-    });
+  const overdueList = getSortedOverdue(invoices, refDate);
 
   const headers = [
     "Invoice Number",
@@ -257,58 +224,46 @@ export function generateOverdueSummaryCsv(
 
   const rows = overdueList.map((inv) => {
     const daysOverdue = calculateDaysOverdue(inv.dueDate, refDate);
-    const agingBucket = getAgingBucket(daysOverdue);
-    const overdueBalanceCents = remainingBalance(inv);
-
-    return [
-      escapeCsvField(inv.code),
-      escapeCsvField(inv.clientName),
-      escapeCsvField(inv.clientContactPerson || ""),
-      escapeCsvField(inv.clientEmail || ""),
-      escapeCsvField(inv.clientPhone || ""),
-      escapeCsvField(inv.issueDate || ""),
-      escapeCsvField(inv.dueDate || ""),
-      escapeCsvField(daysOverdue),
-      escapeCsvField(agingBucket),
-      escapeCsvField(inv.currency),
-      escapeCsvField(centsToDecimalString(inv.amountCents)),
-      escapeCsvField(centsToDecimalString(inv.paidCents ?? 0)),
-      escapeCsvField(centsToDecimalString(overdueBalanceCents)),
-      escapeCsvField(inv.deliveryUrl || ""),
-      escapeCsvField(inv.notes || ""),
-    ].join(",");
+    return csvRow([
+      inv.code,
+      inv.clientName,
+      inv.clientContactPerson || "",
+      inv.clientEmail || "",
+      inv.clientPhone || "",
+      inv.issueDate || "",
+      inv.dueDate || "",
+      daysOverdue,
+      getAgingBucket(daysOverdue),
+      inv.currency,
+      centsToDecimalString(inv.amountCents),
+      centsToDecimalString(inv.paidCents ?? 0),
+      centsToDecimalString(remainingBalance(inv)),
+      inv.deliveryUrl || "",
+      inv.notes || "",
+    ]);
   });
 
   if (overdueList.length > 0) {
-    const totalBilled = overdueList.reduce((sum, i) => sum + i.amountCents, 0);
-    const totalPaid = overdueList.reduce(
-      (sum, i) => sum + (i.paidCents ?? 0),
-      0,
+    const totals = sumInvoiceTotals(overdueList);
+    rows.push(
+      csvRow([
+        "TOTAL OVERDUE SUMMARY",
+        `${overdueList.length} past-due invoices`,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        overdueList[0]?.currency || "USD",
+        centsToDecimalString(totals.billed),
+        centsToDecimalString(totals.paid),
+        centsToDecimalString(totals.balance),
+        "",
+        "",
+      ]),
     );
-    const totalOverdue = overdueList.reduce(
-      (sum, i) => sum + remainingBalance(i),
-      0,
-    );
-    const currency = overdueList[0]?.currency || "USD";
-
-    const summaryRow = [
-      escapeCsvField("TOTAL OVERDUE SUMMARY"),
-      escapeCsvField(`${overdueList.length} past-due invoices`),
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      escapeCsvField(currency),
-      escapeCsvField(centsToDecimalString(totalBilled)),
-      escapeCsvField(centsToDecimalString(totalPaid)),
-      escapeCsvField(centsToDecimalString(totalOverdue)),
-      "",
-      "",
-    ].join(",");
-    rows.push(summaryRow);
   }
 
   return [headers.join(","), ...rows].join("\r\n");
@@ -325,25 +280,25 @@ export interface ClientOverdueSummaryRow {
   oldestDueDate: string;
   maxDaysOverdue: number;
   agingBucket:
-    "Current" | "1-15 Days" | "16-30 Days" | "31-60 Days" | "60+ Days";
+    | "Current"
+    | "1-15 Days"
+    | "16-30 Days"
+    | "31-60 Days"
+    | "60+ Days";
   totalBilledCents: number;
   totalPaidCents: number;
   totalOverdueCents: number;
 }
 
-/**
- * Consolidates past-due invoices by client account for executive summary reporting.
- */
 export function consolidateOverdueByClient(
   invoices: InvoiceWithClient[],
   referenceDate = new Date(),
 ): ClientOverdueSummaryRow[] {
   const todayKey = localDateKey(referenceDate);
-  const overdueList = invoices.filter((inv) => isPastDue(inv, todayKey));
-
   const map = new Map<string, ClientOverdueSummaryRow>();
 
-  for (const inv of overdueList) {
+  for (const inv of invoices) {
+    if (!isPastDue(inv, todayKey)) continue;
     const key = `${inv.clientId || inv.clientName.trim().toLowerCase()}__${inv.currency}`;
     const days = calculateDaysOverdue(inv.dueDate, referenceDate);
     const balance = remainingBalance(inv);
@@ -368,15 +323,9 @@ export function consolidateOverdueByClient(
     } else {
       existing.invoicesCount += 1;
       existing.invoiceCodes.push(inv.code);
-      if (!existing.contactPerson && inv.clientContactPerson) {
-        existing.contactPerson = inv.clientContactPerson;
-      }
-      if (!existing.email && inv.clientEmail) {
-        existing.email = inv.clientEmail;
-      }
-      if (!existing.phone && inv.clientPhone) {
-        existing.phone = inv.clientPhone;
-      }
+      existing.contactPerson ||= inv.clientContactPerson || "";
+      existing.email ||= inv.clientEmail || "";
+      existing.phone ||= inv.clientPhone || "";
       if (
         inv.dueDate &&
         (!existing.oldestDueDate || inv.dueDate < existing.oldestDueDate)
@@ -398,10 +347,33 @@ export function consolidateOverdueByClient(
   );
 }
 
-/**
- * Generates a structured multi-block Executive Accounting Template CSV
- * suitable for Microsoft Excel, Google Sheets, and formal client audit statements.
- */
+const AGING_BUCKETS: Array<{
+  id: "1-15 Days" | "16-30 Days" | "31-60 Days" | "60+ Days";
+  label: string;
+  statusNote: string;
+}> = [
+  {
+    id: "1-15 Days",
+    label: "1 - 15 Days Past Due",
+    statusNote: "Recent Past Due (Grace / Courteous Reminder)",
+  },
+  {
+    id: "16-30 Days",
+    label: "16 - 30 Days Past Due",
+    statusNote: "Moderate Delay (Follow-up Required)",
+  },
+  {
+    id: "31-60 Days",
+    label: "31 - 60 Days Past Due",
+    statusNote: "Urgent Attention (Escalated Collection)",
+  },
+  {
+    id: "60+ Days",
+    label: "60+ Days Past Due",
+    statusNote: "Critical Delinquency (Final Notice)",
+  },
+];
+
 export function generateProfessionalOverdueTemplateCsv(
   invoices: InvoiceWithClient[],
   options?: {
@@ -410,41 +382,30 @@ export function generateProfessionalOverdueTemplateCsv(
     primaryCurrency?: string;
   },
 ): string {
-  if (options?.primaryCurrency)
+  if (options?.primaryCurrency) {
     invoices = invoices.filter(
-      (invoice) => invoice.currency === options.primaryCurrency,
+      (inv) => inv.currency === options.primaryCurrency,
     );
-  const currencies = [...new Set(invoices.map((invoice) => invoice.currency))];
-  if (currencies.length > 1)
+  }
+  const currencies = [...new Set(invoices.map((inv) => inv.currency))];
+  if (currencies.length > 1) {
     return currencies
       .map((currency) =>
         generateProfessionalOverdueTemplateCsv(
-          invoices.filter((invoice) => invoice.currency === currency),
+          invoices.filter((inv) => inv.currency === currency),
           { ...options, primaryCurrency: currency },
         ),
       )
       .join("\r\n\r\n");
+  }
 
   const refDate = options?.referenceDate || new Date();
   const todayKey = localDateKey(refDate);
   const businessName = options?.businessName || "BillFlow Freelance Studio";
-
-  const overdueList = invoices
-    .filter((inv) => isPastDue(inv, todayKey))
-    .sort(
-      (a, b) =>
-        calculateDaysOverdue(b.dueDate, refDate) -
-        calculateDaysOverdue(a.dueDate, refDate),
-    );
-
+  const overdueList = getSortedOverdue(invoices, refDate);
   const currency =
     options?.primaryCurrency || overdueList[0]?.currency || "LKR";
-  const totalBilled = overdueList.reduce((sum, i) => sum + i.amountCents, 0);
-  const totalPaid = overdueList.reduce((sum, i) => sum + (i.paidCents ?? 0), 0);
-  const totalOverdue = overdueList.reduce(
-    (sum, i) => sum + remainingBalance(i),
-    0,
-  );
+  const totals = sumInvoiceTotals(overdueList);
   const clientGroups = consolidateOverdueByClient(overdueList, refDate);
   const maxDays =
     overdueList.length > 0
@@ -453,261 +414,178 @@ export function generateProfessionalOverdueTemplateCsv(
         )
       : 0;
 
-  const bucketDefs: Array<{
-    id: "1-15 Days" | "16-30 Days" | "31-60 Days" | "60+ Days";
-    label: string;
-    statusNote: string;
-  }> = [
-    {
-      id: "1-15 Days",
-      label: "1 - 15 Days Past Due",
-      statusNote: "Recent Past Due (Grace / Courteous Reminder)",
-    },
-    {
-      id: "16-30 Days",
-      label: "16 - 30 Days Past Due",
-      statusNote: "Moderate Delay (Follow-up Required)",
-    },
-    {
-      id: "31-60 Days",
-      label: "31 - 60 Days Past Due",
-      statusNote: "Urgent Attention (Escalated Collection)",
-    },
-    {
-      id: "60+ Days",
-      label: "60+ Days Past Due",
-      statusNote: "Critical Delinquency (Final Notice)",
-    },
+  const lines: string[] = [
+    csvRow([
+      "STATEMENT TITLE",
+      "OVERDUE INVOICES & ACCOUNTS RECEIVABLE AGING STATEMENT",
+    ]),
+    csvRow(["PREPARED BY", businessName]),
+    csvRow(["STATEMENT DATE", todayKey]),
+    csvRow(["REPORTING CURRENCY", currency]),
+    "",
+    csvRow(["EXECUTIVE KPI METRIC", "VALUE", "CURRENCY / UNIT", "AUDIT NOTE"]),
+    csvRow([
+      "Total Overdue Invoices",
+      overdueList.length,
+      "Invoices",
+      "Open invoices past their payment due date",
+    ]),
+    csvRow([
+      "Delinquent Client Accounts",
+      clientGroups.length,
+      "Clients",
+      "Distinct client accounts with unpaid overdue balances",
+    ]),
+    csvRow([
+      "Maximum Delinquency",
+      maxDays,
+      "Days",
+      "Longest elapsed days past due date",
+    ]),
+    csvRow([
+      "Total Contract Billed",
+      centsToDecimalString(totals.billed),
+      currency,
+      "Gross billed value of overdue invoices",
+    ]),
+    csvRow([
+      "Total Advance / Partial Collected",
+      centsToDecimalString(totals.paid),
+      currency,
+      "Payments already received against these invoices",
+    ]),
+    csvRow([
+      "Total Overdue Balance Due",
+      centsToDecimalString(totals.balance),
+      currency,
+      "Net outstanding balance requiring immediate settlement",
+    ]),
+    "",
+    csvRow([
+      "AGING BUCKET TIER",
+      "INVOICE COUNT",
+      "OVERDUE BALANCE",
+      "SHARE OF PAST DUE (%)",
+      "COLLECTION PRIORITY",
+    ]),
   ];
 
-  const lines: string[] = [];
-
-  // SECTION 1: REPORT STATEMENT HEADER
-  lines.push(
-    [
-      escapeCsvField("STATEMENT TITLE"),
-      escapeCsvField("OVERDUE INVOICES & ACCOUNTS RECEIVABLE AGING STATEMENT"),
-    ].join(","),
-  );
-  lines.push(
-    [escapeCsvField("PREPARED BY"), escapeCsvField(businessName)].join(","),
-  );
-  lines.push(
-    [escapeCsvField("STATEMENT DATE"), escapeCsvField(todayKey)].join(","),
-  );
-  lines.push(
-    [escapeCsvField("REPORTING CURRENCY"), escapeCsvField(currency)].join(","),
-  );
-  lines.push("");
-
-  // SECTION 2: EXECUTIVE KPI SUMMARY TABLE
-  lines.push(
-    [
-      escapeCsvField("EXECUTIVE KPI METRIC"),
-      escapeCsvField("VALUE"),
-      escapeCsvField("CURRENCY / UNIT"),
-      escapeCsvField("AUDIT NOTE"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Total Overdue Invoices"),
-      escapeCsvField(overdueList.length),
-      escapeCsvField("Invoices"),
-      escapeCsvField("Open invoices past their payment due date"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Delinquent Client Accounts"),
-      escapeCsvField(clientGroups.length),
-      escapeCsvField("Clients"),
-      escapeCsvField("Distinct client accounts with unpaid overdue balances"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Maximum Delinquency"),
-      escapeCsvField(maxDays),
-      escapeCsvField("Days"),
-      escapeCsvField("Longest elapsed days past due date"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Total Contract Billed"),
-      escapeCsvField(centsToDecimalString(totalBilled)),
-      escapeCsvField(currency),
-      escapeCsvField("Gross billed value of overdue invoices"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Total Advance / Partial Collected"),
-      escapeCsvField(centsToDecimalString(totalPaid)),
-      escapeCsvField(currency),
-      escapeCsvField("Payments already received against these invoices"),
-    ].join(","),
-  );
-  lines.push(
-    [
-      escapeCsvField("Total Overdue Balance Due"),
-      escapeCsvField(centsToDecimalString(totalOverdue)),
-      escapeCsvField(currency),
-      escapeCsvField("Net outstanding balance requiring immediate settlement"),
-    ].join(","),
-  );
-  lines.push("");
-
-  // SECTION 3: AGING BUCKET BREAKDOWN MATRIX
-  lines.push(
-    [
-      escapeCsvField("AGING BUCKET TIER"),
-      escapeCsvField("INVOICE COUNT"),
-      escapeCsvField("OVERDUE BALANCE"),
-      escapeCsvField("SHARE OF PAST DUE (%)"),
-      escapeCsvField("COLLECTION PRIORITY"),
-    ].join(","),
-  );
-  for (const b of bucketDefs) {
+  for (const b of AGING_BUCKETS) {
     const matching = overdueList.filter(
       (i) => getAgingBucket(calculateDaysOverdue(i.dueDate, refDate)) === b.id,
     );
     const sumCents = matching.reduce((s, i) => s + remainingBalance(i), 0);
     const sharePct =
-      totalOverdue > 0 ? ((sumCents / totalOverdue) * 100).toFixed(1) : "0.0";
+      totals.balance > 0
+        ? ((sumCents / totals.balance) * 100).toFixed(1)
+        : "0.0";
     lines.push(
-      [
-        escapeCsvField(b.label),
-        escapeCsvField(matching.length),
-        escapeCsvField(centsToDecimalString(sumCents)),
-        escapeCsvField(`${sharePct}%`),
-        escapeCsvField(b.statusNote),
-      ].join(","),
+      csvRow([
+        b.label,
+        matching.length,
+        centsToDecimalString(sumCents),
+        `${sharePct}%`,
+        b.statusNote,
+      ]),
     );
   }
-  lines.push("");
 
-  // SECTION 4: ITEMIZED OVERDUE INVOICES LEDGER
-  const ledgerHeaders = [
-    "Row #",
-    "Invoice Number",
-    "Client Name",
-    "Contact Person",
-    "Client Email",
-    "Client Phone",
-    "Issue Date",
-    "Due Date",
-    "Days Overdue",
-    "Aging Bucket",
-    "Status",
-    "Currency",
-    "Billed Amount",
-    "Paid Amount",
-    "Overdue Balance Due",
-    "Collection Progress (%)",
-    "Delivery URL",
-    "Notes",
-  ];
-  lines.push(ledgerHeaders.map(escapeCsvField).join(","));
+  lines.push(
+    "",
+    csvRow([
+      "Row #",
+      "Invoice Number",
+      "Client Name",
+      "Contact Person",
+      "Client Email",
+      "Client Phone",
+      "Issue Date",
+      "Due Date",
+      "Days Overdue",
+      "Aging Bucket",
+      "Status",
+      "Currency",
+      "Billed Amount",
+      "Paid Amount",
+      "Overdue Balance Due",
+      "Collection Progress (%)",
+      "Delivery URL",
+      "Notes",
+    ]),
+  );
 
   overdueList.forEach((inv, idx) => {
     const daysOverdue = calculateDaysOverdue(inv.dueDate, refDate);
-    const agingBucket = getAgingBucket(daysOverdue);
-    const overdueBalanceCents = remainingBalance(inv);
     const paidPct =
       inv.amountCents > 0
         ? (((inv.paidCents ?? 0) / inv.amountCents) * 100).toFixed(1)
         : "0.0";
-
     lines.push(
-      [
-        escapeCsvField(String(idx + 1).padStart(2, "0")),
-        escapeCsvField(inv.code),
-        escapeCsvField(inv.clientName),
-        escapeCsvField(inv.clientContactPerson || ""),
-        escapeCsvField(inv.clientEmail || ""),
-        escapeCsvField(inv.clientPhone || ""),
-        escapeCsvField(inv.issueDate || ""),
-        escapeCsvField(inv.dueDate || ""),
-        escapeCsvField(daysOverdue),
-        escapeCsvField(agingBucket),
-        escapeCsvField(inv.status),
-        escapeCsvField(inv.currency),
-        escapeCsvField(centsToDecimalString(inv.amountCents)),
-        escapeCsvField(centsToDecimalString(inv.paidCents ?? 0)),
-        escapeCsvField(centsToDecimalString(overdueBalanceCents)),
-        escapeCsvField(`${paidPct}%`),
-        escapeCsvField(inv.deliveryUrl || ""),
-        escapeCsvField(inv.notes || ""),
-      ].join(","),
+      csvRow([
+        String(idx + 1).padStart(2, "0"),
+        inv.code,
+        inv.clientName,
+        inv.clientContactPerson || "",
+        inv.clientEmail || "",
+        inv.clientPhone || "",
+        inv.issueDate || "",
+        inv.dueDate || "",
+        daysOverdue,
+        getAgingBucket(daysOverdue),
+        inv.status,
+        inv.currency,
+        centsToDecimalString(inv.amountCents),
+        centsToDecimalString(inv.paidCents ?? 0),
+        centsToDecimalString(remainingBalance(inv)),
+        `${paidPct}%`,
+        inv.deliveryUrl || "",
+        inv.notes || "",
+      ]),
     );
   });
 
   if (overdueList.length > 0) {
     const overallPaidPct =
-      totalBilled > 0 ? ((totalPaid / totalBilled) * 100).toFixed(1) : "0.0";
+      totals.billed > 0
+        ? ((totals.paid / totals.billed) * 100).toFixed(1)
+        : "0.0";
     lines.push(
-      [
-        escapeCsvField("TOTAL"),
-        escapeCsvField("GRAND TOTAL SUMMARY"),
-        escapeCsvField(
-          `${overdueList.length} invoices (${clientGroups.length} clients)`,
-        ),
+      csvRow([
+        "TOTAL",
+        "GRAND TOTAL SUMMARY",
+        `${overdueList.length} invoices (${clientGroups.length} clients)`,
         "",
         "",
         "",
         "",
         "",
-        escapeCsvField(`Max ${maxDays}d`),
+        `Max ${maxDays}d`,
         "",
         "",
-        escapeCsvField(currency),
-        escapeCsvField(centsToDecimalString(totalBilled)),
-        escapeCsvField(centsToDecimalString(totalPaid)),
-        escapeCsvField(centsToDecimalString(totalOverdue)),
-        escapeCsvField(`${overallPaidPct}%`),
+        currency,
+        centsToDecimalString(totals.billed),
+        centsToDecimalString(totals.paid),
+        centsToDecimalString(totals.balance),
+        `${overallPaidPct}%`,
         "",
         "",
-      ].join(","),
+      ]),
     );
   }
 
   return lines.join("\r\n");
 }
 
-/**
- * Generates Tab-Separated Values (TSV) for 1-click copy-pasting directly into Excel, Google Sheets, or Notion tables.
- */
 export function generateOverdueTsvForClipboard(
   invoices: InvoiceWithClient[],
   referenceDate = new Date(),
 ): string {
-  const currencies = [...new Set(invoices.map((invoice) => invoice.currency))];
-  if (currencies.length > 1) {
-    const blocks = currencies.map((currency) =>
-      generateOverdueTsvForClipboard(
-        invoices.filter((invoice) => invoice.currency === currency),
-        referenceDate,
-      ),
-    );
-    return [
-      blocks[0],
-      ...blocks
-        .slice(1)
-        .map((block) => block.slice(block.indexOf("\n") + "\n".length)),
-    ].join("\n");
-  }
+  const multi = splitMultiCurrencyTable(invoices, "\n", (subset) =>
+    generateOverdueTsvForClipboard(subset, referenceDate),
+  );
+  if (multi !== null) return multi;
 
-  const todayKey = localDateKey(referenceDate);
-  const overdueList = invoices
-    .filter((inv) => isPastDue(inv, todayKey))
-    .sort(
-      (a, b) =>
-        calculateDaysOverdue(b.dueDate, referenceDate) -
-        calculateDaysOverdue(a.dueDate, referenceDate),
-    );
-
+  const overdueList = getSortedOverdue(invoices, referenceDate);
   const headers = [
     "#",
     "Invoice Number",
@@ -724,7 +602,6 @@ export function generateOverdueTsvForClipboard(
     "Paid Amount",
     "Overdue Balance Due",
   ];
-
   const cleanTab = (v: unknown) =>
     spreadsheetText(v)
       .replace(/[\t\r\n]+/g, " ")
@@ -732,8 +609,6 @@ export function generateOverdueTsvForClipboard(
 
   const rows = overdueList.map((inv, idx) => {
     const days = calculateDaysOverdue(inv.dueDate, referenceDate);
-    const bucket = getAgingBucket(days);
-    const bal = remainingBalance(inv);
     return [
       String(idx + 1).padStart(2, "0"),
       cleanTab(inv.code),
@@ -744,22 +619,16 @@ export function generateOverdueTsvForClipboard(
       cleanTab(inv.issueDate || "-"),
       cleanTab(inv.dueDate || "-"),
       String(days),
-      cleanTab(bucket),
+      cleanTab(getAgingBucket(days)),
       cleanTab(inv.currency),
       centsToDecimalString(inv.amountCents),
       centsToDecimalString(inv.paidCents ?? 0),
-      centsToDecimalString(bal),
+      centsToDecimalString(remainingBalance(inv)),
     ].join("\t");
   });
 
   if (overdueList.length > 0) {
-    const totalBilled = overdueList.reduce((s, i) => s + i.amountCents, 0);
-    const totalPaid = overdueList.reduce((s, i) => s + (i.paidCents ?? 0), 0);
-    const totalOverdue = overdueList.reduce(
-      (s, i) => s + remainingBalance(i),
-      0,
-    );
-    const currency = overdueList[0]?.currency || "LKR";
+    const totals = sumInvoiceTotals(overdueList);
     rows.push(
       [
         "TOTAL",
@@ -772,10 +641,10 @@ export function generateOverdueTsvForClipboard(
         "",
         "",
         "",
-        currency,
-        centsToDecimalString(totalBilled),
-        centsToDecimalString(totalPaid),
-        centsToDecimalString(totalOverdue),
+        overdueList[0]?.currency || "LKR",
+        centsToDecimalString(totals.billed),
+        centsToDecimalString(totals.paid),
+        centsToDecimalString(totals.balance),
       ].join("\t"),
     );
   }
@@ -783,58 +652,79 @@ export function generateOverdueTsvForClipboard(
   return [headers.join("\t"), ...rows].join("\n");
 }
 
-/**
- * Parses an RFC 4180 CSV string into a 2D array of rows and cell values.
- * Used by the CSV <-> Excel Conversion Engine.
- */
-export function parseRfc4180Csv(csvText: string): string[][] {
+export function parseCsvMatrix(
+  raw: string,
+  options?: {
+    strictQuotes?: boolean;
+    trimCells?: boolean;
+    skipBlankRows?: boolean;
+  },
+): string[][] {
+  const strict = options?.strictQuotes ?? false;
+  const trim = options?.trimCells ?? false;
+  const skipBlank = options?.skipBlankRows ?? false;
+  const text = raw.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
+  let closed = false;
 
-  for (let i = 0; i < csvText.length; i++) {
-    const char = csvText[i];
-    const next = csvText[i + 1];
+  const pushCell = () => {
+    row.push(trim ? field.trim() : field);
+    field = "";
+    closed = false;
+  };
+  const pushRow = () => {
+    if (!skipBlank || row.some((cell) => cell !== "")) rows.push(row);
+    row = [];
+  };
 
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     if (inQuotes) {
-      if (char === '"' && next === '"') {
-        field += '"';
-        i++;
-      } else if (char === '"') {
-        inQuotes = false;
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+          closed = true;
+        }
       } else {
-        field += char;
+        field += ch;
       }
+    } else if (ch === "," || ch === "\n" || ch === "\r") {
+      pushCell();
+      if (ch !== ",") {
+        pushRow();
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+      }
+    } else if (ch === '"') {
+      if (strict && (field.trim() || closed)) {
+        throw new Error("CSV contains an unexpected quote.");
+      }
+      inQuotes = true;
     } else {
-      if (char === '"') {
-        inQuotes = true;
-      } else if (char === ",") {
-        row.push(field);
-        field = "";
-      } else if (char === "\r" && next === "\n") {
-        row.push(field);
-        rows.push(row);
-        row = [];
-        field = "";
-        i++;
-      } else if (char === "\n" || char === "\r") {
-        row.push(field);
-        rows.push(row);
-        row = [];
-        field = "";
-      } else {
-        field += char;
+      if (strict && closed && ch.trim()) {
+        throw new Error("CSV contains text after a closing quote.");
       }
+      field += ch;
     }
   }
 
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
+  if (strict && inQuotes) {
+    throw new Error("CSV has an unclosed quoted field.");
   }
-
+  if (field.length > 0 || row.length > 0) {
+    pushCell();
+    pushRow();
+  }
   return rows;
+}
+
+export function parseRfc4180Csv(csvText: string): string[][] {
+  return parseCsvMatrix(csvText);
 }
 
 const EXCEL_WORKBOOK_STYLES = `
@@ -932,10 +822,15 @@ const EXCEL_WORKBOOK_STYLES = `
   </Styles>
 `;
 
-/**
- * Conversion Engine: Converts any RFC 4180 CSV string into a styled Excel XML Workbook (.xls).
- * Automatically detects numeric decimals, headers, and summary rows.
- */
+const xmlCell = (
+  styleId: string,
+  type: "String" | "Number",
+  value?: string | number,
+) =>
+  value === undefined
+    ? `<Cell ss:StyleID="${styleId}"><Data ss:Type="${type}"/></Cell>`
+    : `<Cell ss:StyleID="${styleId}"><Data ss:Type="${type}">${escapeXml(value)}</Data></Cell>`;
+
 export function convertCsvToExcelWorkbook(
   csvText: string,
   options?: { sheetName?: string },
@@ -944,7 +839,6 @@ export function convertCsvToExcelWorkbook(
   const sheetName = escapeXml(
     (options?.sheetName || "BillFlow Export").slice(0, 31),
   );
-
   const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 0);
   const colDefs = Array.from(
     { length: maxCols },
@@ -952,27 +846,29 @@ export function convertCsvToExcelWorkbook(
       `<Column ss:Index="${idx + 1}" ss:AutoFitWidth="1" ss:Width="${idx <= 2 ? 150 : 110}"/>`,
   ).join("\n      ");
 
+  const headerFirstCells = new Set([
+    "INVOICE NUMBER",
+    "ROW #",
+    "EXECUTIVE KPI METRIC",
+    "AGING BUCKET TIER",
+  ]);
+  const metaFirstCells = new Set([
+    "STATEMENT TITLE",
+    "PREPARED BY",
+    "STATEMENT DATE",
+    "REPORTING CURRENCY",
+  ]);
+
   const xmlRows = rows
     .map((cells, rowIdx) => {
       if (cells.length === 0 || (cells.length === 1 && cells[0] === "")) {
         return `<Row ss:Height="14"/>`;
       }
-
       const firstCell = (cells[0] || "").toUpperCase();
-      const isHeader =
-        rowIdx === 0 ||
-        firstCell === "INVOICE NUMBER" ||
-        firstCell === "ROW #" ||
-        firstCell === "EXECUTIVE KPI METRIC" ||
-        firstCell === "AGING BUCKET TIER";
+      const isHeader = rowIdx === 0 || headerFirstCells.has(firstCell);
       const isTotalRow =
         firstCell.includes("TOTAL") || firstCell === "GRAND TOTAL SUMMARY";
-      const isMetaRow =
-        firstCell === "STATEMENT TITLE" ||
-        firstCell === "PREPARED BY" ||
-        firstCell === "STATEMENT DATE" ||
-        firstCell === "REPORTING CURRENCY";
-
+      const isMetaRow = metaFirstCells.has(firstCell);
       const rowHeight = isHeader ? 24 : isTotalRow ? 22 : 18;
 
       const xmlCells = cells
@@ -999,9 +895,9 @@ export function convertCsvToExcelWorkbook(
             !isMetaRow &&
             (isNumericDecimal || (isInteger && colIdx > 0))
           ) {
-            return `<Cell ss:StyleID="${styleId}"><Data ss:Type="Number">${escapeXml(trimmed)}</Data></Cell>`;
+            return xmlCell(styleId, "Number", trimmed);
           }
-          return `<Cell ss:StyleID="${styleId}"><Data ss:Type="String">${escapeXml(val)}</Data></Cell>`;
+          return xmlCell(styleId, "String", val);
         })
         .join("");
 
@@ -1027,11 +923,10 @@ export function convertCsvToExcelWorkbook(
   ].join("\n");
 }
 
-/**
- * Generates a dedicated multi-worksheet Excel Workbook (.xls) for Overdue Invoices:
- * - Worksheet 1: "Overdue Aging Ledger" (Executive KPIs + Aging Matrix + Itemized Overdue Table)
- * - Worksheet 2: "Client Consolidation" (Grouped by Client Account)
- */
+const CLIENT_SHEET_COLS = [
+  55, 170, 130, 160, 115, 120, 150, 100, 110, 100, 75, 120, 120, 150,
+];
+
 export function generateOverdueExcelWorkbook(
   invoices: InvoiceWithClient[],
   options?: {
@@ -1041,15 +936,16 @@ export function generateOverdueExcelWorkbook(
     includeClientRollup?: boolean;
   },
 ): string {
-  if (options?.primaryCurrency)
+  if (options?.primaryCurrency) {
     invoices = invoices.filter(
-      (invoice) => invoice.currency === options.primaryCurrency,
+      (inv) => inv.currency === options.primaryCurrency,
     );
-  const currencies = [...new Set(invoices.map((invoice) => invoice.currency))];
+  }
+  const currencies = [...new Set(invoices.map((inv) => inv.currency))];
   if (currencies.length > 1) {
     const workbooks = currencies.map((currency) =>
       generateOverdueExcelWorkbook(
-        invoices.filter((invoice) => invoice.currency === currency),
+        invoices.filter((inv) => inv.currency === currency),
         { ...options, primaryCurrency: currency },
       ).replace(
         /ss:Name="([^"]+)"/g,
@@ -1071,16 +967,11 @@ export function generateOverdueExcelWorkbook(
   const currency =
     options?.primaryCurrency || clientGroups[0]?.currency || "LKR";
 
-  // Build Worksheet 1 rows from Executive Template CSV via conversion engine
   const sheet1Workbook = convertCsvToExcelWorkbook(execCsv, {
     sheetName: "Overdue Aging Ledger",
   });
+  if (options?.includeClientRollup === false) return sheet1Workbook;
 
-  if (options?.includeClientRollup === false) {
-    return sheet1Workbook;
-  }
-
-  // Build Worksheet 2 for Client Consolidation
   const clientHeaders = [
     "Rank",
     "Client Name",
@@ -1097,35 +988,38 @@ export function generateOverdueExcelWorkbook(
     "Total Paid",
     "Consolidated Overdue Balance",
   ];
-
   const clientHeaderXml = `<Row ss:Height="24">${clientHeaders
-    .map(
-      (h) =>
-        `<Cell ss:StyleID="TableHeader"><Data ss:Type="String">${escapeXml(h)}</Data></Cell>`,
-    )
+    .map((h) => xmlCell("TableHeader", "String", h))
     .join("")}</Row>`;
 
   const clientRowsXml = clientGroups
-    .map((c, idx) => {
-      return [
-        `<Row ss:Height="19">`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="Number">${idx + 1}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(spreadsheetText(c.clientName))}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(c.contactPerson ? spreadsheetText(c.contactPerson) : "-")}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(c.email ? spreadsheetText(c.email) : "-")}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(c.phone ? spreadsheetText(c.phone) : "-")}</Data></Cell>`,
-        `<Cell ss:StyleID="DaysOverdueCell"><Data ss:Type="Number">${c.invoicesCount}</Data></Cell>`,
-        `<Cell ss:StyleID="CodeCell"><Data ss:Type="String">${escapeXml(spreadsheetText(c.invoiceCodes.join(", ")))}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(spreadsheetText(c.oldestDueDate))}</Data></Cell>`,
-        `<Cell ss:StyleID="DaysOverdueCell"><Data ss:Type="Number">${c.maxDaysOverdue}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(spreadsheetText(c.agingBucket))}</Data></Cell>`,
-        `<Cell ss:StyleID="DataCell"><Data ss:Type="String">${escapeXml(spreadsheetText(c.currency))}</Data></Cell>`,
-        `<Cell ss:StyleID="CurrencyCell"><Data ss:Type="Number">${centsToDecimalString(c.totalBilledCents)}</Data></Cell>`,
-        `<Cell ss:StyleID="CurrencyCell"><Data ss:Type="Number">${centsToDecimalString(c.totalPaidCents)}</Data></Cell>`,
-        `<Cell ss:StyleID="OverdueCurrencyCell"><Data ss:Type="Number">${centsToDecimalString(c.totalOverdueCents)}</Data></Cell>`,
-        `</Row>`,
-      ].join("");
-    })
+    .map(
+      (c, idx) =>
+        `<Row ss:Height="19">${[
+          xmlCell("DataCell", "Number", idx + 1),
+          xmlCell("DataCell", "String", spreadsheetText(c.clientName)),
+          xmlCell(
+            "DataCell",
+            "String",
+            c.contactPerson ? spreadsheetText(c.contactPerson) : "-",
+          ),
+          xmlCell("DataCell", "String", c.email ? spreadsheetText(c.email) : "-"),
+          xmlCell("DataCell", "String", c.phone ? spreadsheetText(c.phone) : "-"),
+          xmlCell("DaysOverdueCell", "Number", c.invoicesCount),
+          xmlCell("CodeCell", "String", spreadsheetText(c.invoiceCodes.join(", "))),
+          xmlCell("DataCell", "String", spreadsheetText(c.oldestDueDate)),
+          xmlCell("DaysOverdueCell", "Number", c.maxDaysOverdue),
+          xmlCell("DataCell", "String", spreadsheetText(c.agingBucket)),
+          xmlCell("DataCell", "String", spreadsheetText(c.currency)),
+          xmlCell("CurrencyCell", "Number", centsToDecimalString(c.totalBilledCents)),
+          xmlCell("CurrencyCell", "Number", centsToDecimalString(c.totalPaidCents)),
+          xmlCell(
+            "OverdueCurrencyCell",
+            "Number",
+            centsToDecimalString(c.totalOverdueCents),
+          ),
+        ].join("")}</Row>`,
+    )
     .join("\n        ");
 
   const grandBilled = clientGroups.reduce((s, c) => s + c.totalBilledCents, 0);
@@ -1138,46 +1032,37 @@ export function generateOverdueExcelWorkbook(
     (s, c) => s + c.invoicesCount,
     0,
   );
-
+  const emptyTotal = xmlCell("TotalRowLabel", "String");
   const clientTotalXml =
     clientGroups.length > 0
-      ? [
-          `<Row ss:Height="22">`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String">TOTAL</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String">${clientGroups.length} Delinquent Clients</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="Number">${totalInvoicesCount}</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String"/></Cell>`,
-          `<Cell ss:StyleID="TotalRowLabel"><Data ss:Type="String">${escapeXml(currency)}</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowAmount"><Data ss:Type="Number">${centsToDecimalString(grandBilled)}</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowAmount"><Data ss:Type="Number">${centsToDecimalString(grandPaid)}</Data></Cell>`,
-          `<Cell ss:StyleID="TotalRowAmount"><Data ss:Type="Number">${centsToDecimalString(grandOverdue)}</Data></Cell>`,
-          `</Row>`,
-        ].join("")
+      ? `<Row ss:Height="22">${[
+          xmlCell("TotalRowLabel", "String", "TOTAL"),
+          xmlCell(
+            "TotalRowLabel",
+            "String",
+            `${clientGroups.length} Delinquent Clients`,
+          ),
+          emptyTotal,
+          emptyTotal,
+          emptyTotal,
+          xmlCell("TotalRowLabel", "Number", totalInvoicesCount),
+          emptyTotal,
+          emptyTotal,
+          emptyTotal,
+          emptyTotal,
+          xmlCell("TotalRowLabel", "String", currency),
+          xmlCell("TotalRowAmount", "Number", centsToDecimalString(grandBilled)),
+          xmlCell("TotalRowAmount", "Number", centsToDecimalString(grandPaid)),
+          xmlCell("TotalRowAmount", "Number", centsToDecimalString(grandOverdue)),
+        ].join("")}</Row>`
       : "";
 
   const sheet2Xml = [
     `  <Worksheet ss:Name="Client Consolidation">`,
     `    <Table>`,
-    `      <Column ss:Index="1" ss:Width="55"/>`,
-    `      <Column ss:Index="2" ss:Width="170"/>`,
-    `      <Column ss:Index="3" ss:Width="130"/>`,
-    `      <Column ss:Index="4" ss:Width="160"/>`,
-    `      <Column ss:Index="5" ss:Width="115"/>`,
-    `      <Column ss:Index="6" ss:Width="120"/>`,
-    `      <Column ss:Index="7" ss:Width="150"/>`,
-    `      <Column ss:Index="8" ss:Width="100"/>`,
-    `      <Column ss:Index="9" ss:Width="110"/>`,
-    `      <Column ss:Index="10" ss:Width="100"/>`,
-    `      <Column ss:Index="11" ss:Width="75"/>`,
-    `      <Column ss:Index="12" ss:Width="120"/>`,
-    `      <Column ss:Index="13" ss:Width="120"/>`,
-    `      <Column ss:Index="14" ss:Width="150"/>`,
+    ...CLIENT_SHEET_COLS.map(
+      (width, i) => `      <Column ss:Index="${i + 1}" ss:Width="${width}"/>`,
+    ),
     `      ${clientHeaderXml}`,
     `      ${clientRowsXml}`,
     `      ${clientTotalXml}`,
@@ -1188,9 +1073,6 @@ export function generateOverdueExcelWorkbook(
   return sheet1Workbook.replace("</Workbook>", () => `${sheet2Xml}\n</Workbook>`);
 }
 
-/**
- * Generates an Excel Workbook (.xls) for a general list of invoices via the CSV->Excel conversion engine.
- */
 export function generateInvoicesExcelWorkbook(
   invoices: InvoiceWithClient[],
   options?: {
@@ -1208,44 +1090,20 @@ export function generateInvoicesExcelWorkbook(
   });
 }
 
-/**
- * Initiates download of a CSV file in the user's browser or Electron desktop environment.
- */
 export function downloadCsvFile(filename: string, csvContent: string): void {
-  if (typeof window === "undefined") return;
   const normalizedName = filename.toLowerCase().endsWith(".csv")
     ? filename
     : `${filename}.csv`;
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", normalizedName);
-  link.style.visibility = "hidden";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadBlobFile(normalizedName, csvContent, "text/csv;charset=utf-8;");
 }
 
-/**
- * Initiates download of a styled Excel SpreadsheetML Workbook (.xls) in browser or Electron.
- */
 export function downloadExcelFile(filename: string, workbookXml: string): void {
-  if (typeof window === "undefined") return;
   const normalizedName = filename.toLowerCase().endsWith(".xls")
     ? filename
     : `${filename.replace(/\.csv$/i, "")}.xls`;
-  const blob = new Blob([workbookXml], {
-    type: "application/vnd.ms-excel;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", normalizedName);
-  link.style.visibility = "hidden";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadBlobFile(
+    normalizedName,
+    workbookXml,
+    "application/vnd.ms-excel;charset=utf-8;",
+  );
 }

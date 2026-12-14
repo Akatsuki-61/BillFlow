@@ -40,8 +40,16 @@ import {
   promoteInvoiceClientSchema,
 } from "../validation";
 import { getOrCreateSettings } from "./settings";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
 import { saveInvoicePdf } from "./files";
+import {
+  buildClientSnapshot,
+  chunkArray,
+  parseBusinessSnapshot,
+  parseClientSnapshot,
+  purgeTableTrash,
+  setTableTrash,
+} from "./shared";
 import { generateInvoiceHtmlPdfBuffer } from "../pdf-generator";
 import {
   InvoiceWithClient,
@@ -102,13 +110,6 @@ export function getNextInvoiceCode(): string {
   return `${activePrefix}${padded}`;
 }
 
-function chunks<T>(values: T[], size = 500): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < values.length; i += size)
-    result.push(values.slice(i, i + size));
-  return result;
-}
-
 const invoiceWithClientSelect = {
   invoice: invoices,
   clientName: clients.name,
@@ -138,7 +139,7 @@ function hydrateInvoices(
   if (allInvoices.length === 0) return [];
 
   const ids = allInvoices.map((row) => row.invoice.id);
-  const allItems = chunks(ids).flatMap((batch) =>
+  const allItems = chunkArray(ids).flatMap((batch) =>
     db
       .select()
       .from(invoiceItems)
@@ -162,23 +163,7 @@ function hydrateInvoices(
   return allInvoices.map((r) => {
     const items = itemMap.get(r.invoice.id) || [];
     const payments = paymentMap.get(r.invoice.id) || [];
-
-    let snapshot: {
-      name?: string;
-      email?: string;
-      phone?: string;
-      whatsappPhone?: string;
-      billingAddress?: string;
-      contactPerson?: string;
-      category?: string;
-    } | null = null;
-    if (r.invoice.clientSnapshot) {
-      try {
-        snapshot = JSON.parse(r.invoice.clientSnapshot);
-      } catch {
-        snapshot = null;
-      }
-    }
+    const snapshot = parseClientSnapshot(r.invoice.clientSnapshot);
 
     return {
       ...r.invoice,
@@ -367,53 +352,20 @@ export async function buildInvoicePdfPayloadAndBuffer(
   const client = invoice.clientId
     ? db.select().from(clients).where(eq(clients.id, invoice.clientId)).get()
     : undefined;
-  let clientSnapshot: {
-    billingAddress?: string | null;
-    name: string;
-    email?: string;
-    contactPerson?: string;
-    phone?: string;
-  } = {
-    name: client?.name || "Client",
+  const parsedClientSnap = parseClientSnapshot(invoice.clientSnapshot);
+  const clientSnapshot = {
     contactPerson: client?.contactPerson,
     billingAddress: client?.billingAddress,
     email: client?.email,
     phone: client?.phone || undefined,
+    ...(parsedClientSnap ?? {}),
+    name: parsedClientSnap?.name?.trim() || client?.name || "Client",
   };
-  if (invoice.clientSnapshot) {
-    try {
-      const parsed = JSON.parse(invoice.clientSnapshot) as Record<
-        string,
-        unknown
-      >;
-      if (parsed && typeof parsed === "object") {
-        clientSnapshot = {
-          ...(parsed as Partial<typeof clientSnapshot>),
-          name:
-            typeof parsed.name === "string" && parsed.name.trim()
-              ? parsed.name
-              : clientSnapshot.name,
-        };
-      }
-    } catch {
-      // Fall back to live client record if legacy snapshot JSON is malformed.
-    }
-  }
 
-  let businessSnapshot = profile;
-  if (invoice.businessSnapshot) {
-    try {
-      const parsed = JSON.parse(invoice.businessSnapshot);
-      if (parsed && typeof parsed === "object") {
-        businessSnapshot = {
-          ...parsed,
-          signatureData: profile.signatureData,
-        };
-      }
-    } catch {
-      // Fall back to live profile if legacy business snapshot JSON is malformed.
-    }
-  }
+  const businessSnapshot = parseBusinessSnapshot(
+    invoice.businessSnapshot,
+    profile,
+  );
 
   const items = db
     .select()
@@ -721,20 +673,6 @@ export async function saveInvoicePdfAs(
   }
 
   return { success: true, canceled: false, filePath: chosenPath };
-}
-
-function buildClientSnapshot(client: typeof clients.$inferSelect): string {
-  return JSON.stringify({
-    name: client.name,
-    email: client.email,
-    contactPerson: client.contactPerson,
-    phone: client.phone,
-    whatsappPhone: client.whatsappPhone,
-    billingAddress: client.billingAddress,
-    driveUrl: client.driveUrl,
-    category: client.category,
-    currency: client.currency,
-  });
 }
 
 export function createInvoiceInTx(
@@ -1112,7 +1050,7 @@ export function recordPayment(input: RecordPaymentInput): {
 }
 
 function readPayments(invoiceIds: string[]): InvoicePayment[] {
-  return chunks(invoiceIds).flatMap((batch) =>
+  return chunkArray(invoiceIds).flatMap((batch) =>
     getDb()
       .select({
         payment: invoicePayments,
@@ -1344,24 +1282,7 @@ export function setInvoiceTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const invoice = tx
-        .select()
-        .from(invoices)
-        .where(eq(invoices.id, id))
-        .get();
-      if (!invoice) throw new AppError("NOT_FOUND", "Invoice not found.");
-      if (Boolean(invoice.trashedAt) === trash) continue;
-      tx.update(invoices)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(invoices.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(invoices, idsInput, trash, "Invoice not found.");
 }
 
 export function removeInvoice(id: string) {
@@ -1371,21 +1292,12 @@ export function removeInvoice(id: string) {
 export function purgeTrashedInvoices(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  const deletedCount = getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const invoice = tx
-        .select()
-        .from(invoices)
-        .where(eq(invoices.id, id))
-        .get();
-      if (!invoice) throw new AppError("NOT_FOUND", "Invoice not found.");
-      if (!invoice.trashedAt)
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move invoices to Trash before deleting them permanently.",
-        );
+  const now = new Date().toISOString();
+  return purgeTableTrash(invoices, idsInput, {
+    notFoundMessage: "Invoice not found.",
+    notTrashedMessage:
+      "Move invoices to Trash before deleting them permanently.",
+    deleteInTx: (tx, id) => {
       const paymentIds = tx
         .select({ id: invoicePayments.id })
         .from(invoicePayments)
@@ -1434,11 +1346,9 @@ export function purgeTrashedInvoices(
         .where(eq(expenses.invoiceId, id))
         .run();
       tx.delete(invoices).where(eq(invoices.id, id)).run();
-    }
-    return ids.length;
+    },
+    afterCommit: reclaimUnreferencedReceipts,
   });
-  reclaimUnreferencedReceipts();
-  return { success: true, deletedCount };
 }
 
 const invoiceStatusSchema = z.enum([
@@ -1564,364 +1474,311 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
     listInvoiceDetails(z.array(recordId).max(INVOICE_PAGE_SIZE).parse(ids)),
   );
 
-  ipcMain.handle(
-    "invoices:list",
-    async (_event, filter?: { clientId?: string }) => {
-      try {
-        const parsedFilter = invoiceListFilterSchema.parse(filter);
-        return listInvoicesWithClient(parsedFilter?.clientId);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("invoices:list", (_event, filter?: { clientId?: string }) =>
+    listInvoicesWithClient(invoiceListFilterSchema.parse(filter)?.clientId),
   );
 
-  ipcMain.handle(
-    "invoices:promoteClient",
-    async (_event, invoiceId: string) => {
-      try {
-        const validated = promoteInvoiceClientSchema.parse({ invoiceId });
-        const created = promoteInvoiceClient(validated.invoiceId);
-        broadcastDataChanged();
-        return created;
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
-  );
+  ipcMain.handle("invoices:promoteClient", (_event, invoiceId: string) => {
+    const validated = promoteInvoiceClientSchema.parse({ invoiceId });
+    const created = promoteInvoiceClient(validated.invoiceId);
+    broadcastDataChanged();
+    return created;
+  });
 
   ipcMain.handle("invoices:codeAvailable", (_event, input: unknown) => {
     const code = invoicePatchSchema.shape.code.unwrap().parse(input);
     return !getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.code, code)).get();
   });
 
-  ipcMain.handle("invoices:nextCode", async () => {
-    try {
-      return getNextInvoiceCode();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("invoices:nextCode", () => getNextInvoiceCode());
 
-  ipcMain.handle("invoices:create", async (_event, input: NewInvoiceInput) => {
-    try {
-      const created = createInvoice(input);
-      broadcastDataChanged();
-      return created;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("invoices:create", (_event, input: NewInvoiceInput) => {
+    const created = createInvoice(input);
+    broadcastDataChanged();
+    return created;
   });
 
   ipcMain.handle(
     "invoices:update",
     async (_event, idInput: string, patch: InvoicePatchInput) => {
-      try {
-        const id = recordId.parse(idInput);
-        const validated = invoicePatchSchema.parse(patch);
-        const db = getDb();
+      const id = recordId.parse(idInput);
+      const validated = invoicePatchSchema.parse(patch);
+      const db = getDb();
 
-        db.transaction((tx) => {
-          const existing = tx
-            .select()
-            .from(invoices)
-            .where(eq(invoices.id, id))
-            .get();
-          if (!existing || existing.trashedAt) {
-            throw new AppError("NOT_FOUND", "Active invoice not found.");
-          }
+      db.transaction((tx) => {
+        const existing = tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.id, id))
+          .get();
+        if (!existing || existing.trashedAt) {
+          throw new AppError("NOT_FOUND", "Active invoice not found.");
+        }
 
-          const paymentRows = tx
-            .select({
-              payment: invoicePayments,
-              correction: invoicePaymentCorrections,
-            })
-            .from(invoicePayments)
-            .leftJoin(
-              invoicePaymentCorrections,
-              eq(
-                invoicePaymentCorrections.originalPaymentId,
-                invoicePayments.id,
-              ),
-            )
-            .where(eq(invoicePayments.invoiceId, id))
-            .all();
-          const activePaidCents = paymentRows
-            .filter((row) => !row.correction)
-            .reduce((sum, row) => sum + row.payment.amountCents, 0);
+        const paymentRows = tx
+          .select({
+            payment: invoicePayments,
+            correction: invoicePaymentCorrections,
+          })
+          .from(invoicePayments)
+          .leftJoin(
+            invoicePaymentCorrections,
+            eq(
+              invoicePaymentCorrections.originalPaymentId,
+              invoicePayments.id,
+            ),
+          )
+          .where(eq(invoicePayments.invoiceId, id))
+          .all();
+        const activePaidCents = paymentRows
+          .filter((row) => !row.correction)
+          .reduce((sum, row) => sum + row.payment.amountCents, 0);
 
-          const newCurrency = validated.currency ?? existing.currency;
-          const newClientId = validated.clientId ?? existing.clientId;
-          if (newCurrency !== existing.currency && paymentRows.length)
-            throw new AppError(
-              "HAS_PAYMENTS",
-              "Currency cannot change after payments have been recorded.",
-            );
-          if (paymentRows.length && newClientId !== existing.clientId)
-            throw new AppError(
-              "HAS_PAYMENTS",
-              "Client cannot change after payments have been recorded.",
-            );
-          const linkedTasks = tx
-            .select()
-            .from(tasks)
-            .where(eq(tasks.invoiceId, id))
-            .all();
-
-          let nextClientSnapshot = existing.clientSnapshot;
-          let nextClientName: string | null = null;
-          if (newClientId !== existing.clientId && newClientId) {
-            const nextClient = tx
-              .select()
-              .from(clients)
-              .where(eq(clients.id, newClientId))
-              .get();
-            if (!nextClient) {
-              throw new AppError(
-                "CLIENT_NOT_FOUND",
-                "The specified client does not exist.",
-              );
-            }
-            if (nextClient.trashedAt) {
-              throw new AppError(
-                "CLIENT_TRASHED",
-                "Restore this client from Trash before assigning an invoice.",
-              );
-            }
-            if (nextClient.archivedAt) {
-              throw new AppError(
-                "CLIENT_ARCHIVED",
-                "Archived clients cannot be assigned to an invoice.",
-              );
-            }
-            nextClientSnapshot = buildClientSnapshot(nextClient);
-            nextClientName = nextClient.name;
-          }
-
-          const oldItems = tx
-            .select()
-            .from(invoiceItems)
-            .where(eq(invoiceItems.invoiceId, id))
-            .all();
-          const newAmount = validated.amountCents ?? existing.amountCents;
-          if (activePaidCents > newAmount)
-            throw new AppError(
-              "PAYMENT_EXCEEDS_BALANCE",
-              "The invoice total cannot be less than payments already recorded. Correct the payment first.",
-            );
-          validateInvoiceAmounts({
-            amountCents: newAmount,
-            discountCents: validated.discountCents ?? existing.discountCents,
-            taxCents: validated.taxCents ?? existing.taxCents,
-            advanceCents: validated.advanceCents ?? existing.advanceCents,
-            items: validated.items ?? oldItems,
-          });
-
-          tx.update(invoices)
-            .set({
-              code: validated.code ?? existing.code,
-              clientId: validated.clientId ?? existing.clientId,
-              clientSnapshot: nextClientSnapshot,
-              catalogItemId:
-                validated.catalogItemId !== undefined
-                  ? validated.catalogItemId
-                  : existing.catalogItemId,
-              title:
-                validated.title !== undefined
-                  ? validated.title
-                  : existing.title,
-              discountCents:
-                validated.discountCents !== undefined
-                  ? validated.discountCents
-                  : existing.discountCents,
-              taxCents:
-                validated.taxCents !== undefined
-                  ? validated.taxCents
-                  : existing.taxCents,
-              advanceCents:
-                validated.advanceCents !== undefined
-                  ? validated.advanceCents
-                  : existing.advanceCents,
-              deliveryUrl:
-                validated.deliveryUrl !== undefined
-                  ? validated.deliveryUrl
-                  : existing.deliveryUrl,
-              notes:
-                validated.notes !== undefined
-                  ? validated.notes
-                  : existing.notes,
-              amountCents: newAmount,
-              currency: validated.currency ?? existing.currency,
-              dueDate:
-                validated.dueDate !== undefined
-                  ? validated.dueDate
-                  : existing.dueDate,
-              workflowStage:
-                validated.workflowStage === undefined
-                  ? existing.workflowStage
-                  : validated.workflowStage,
-              paymentUrl:
-                validated.paymentUrl === undefined
-                  ? existing.paymentUrl
-                  : validated.paymentUrl,
-              status: existing.status,
-              paidCents: activePaidCents,
-              updatedAt: new Date().toISOString(),
-            })
-            .where(eq(invoices.id, id))
-            .run();
-
-          if (
-            linkedTasks.length &&
-            (newClientId !== existing.clientId ||
-              newCurrency !== existing.currency)
-          ) {
-            tx.update(tasks)
-              .set({
-                clientId: newClientId ?? null,
-                ...(nextClientName ? { clientName: nextClientName } : {}),
-                currency: newCurrency,
-                updatedAt: new Date().toISOString(),
-              })
-              .where(eq(tasks.invoiceId, id))
-              .run();
-          }
-
-          if (validated.items) {
-            const ids = validated.items.map(
-              (item) => item.id || crypto.randomUUID(),
-            );
-            if (new Set(ids).size !== ids.length)
-              throw new AppError(
-                "DUPLICATE_ITEM",
-                "Invoice item IDs must be unique.",
-              );
-            oldItems.forEach((item, index) =>
-              tx
-                .update(invoiceItems)
-                .set({ position: -index - 1 })
-                .where(eq(invoiceItems.id, item.id))
-                .run(),
-            );
-            for (const item of oldItems)
-              if (!ids.includes(item.id)) {
-                tx.update(tasks)
-                  .set({ invoiceItemId: null })
-                  .where(eq(tasks.invoiceItemId, item.id))
-                  .run();
-                tx.delete(invoiceItems)
-                  .where(eq(invoiceItems.id, item.id))
-                  .run();
-              }
-            validated.items.forEach((item, index) => {
-              const row = tx
-                .select()
-                .from(invoiceItems)
-                .where(eq(invoiceItems.id, ids[index]))
-                .get();
-              if (row && row.invoiceId !== id)
-                throw new AppError(
-                  "ITEM_OWNER",
-                  "Invoice item belongs to another invoice.",
-                );
-              if (
-                item.sourceTaskId &&
-                !linkedTasks.some((task) => task.id === item.sourceTaskId)
-              )
-                throw new AppError(
-                  "INVALID_TASKS",
-                  "Import completed tasks when creating an invoice.",
-                );
-              const validService = item.catalogId
-                ? tx
-                    .select()
-                    .from(catalogServices)
-                    .where(eq(catalogServices.id, item.catalogId))
-                    .get()
-                : undefined;
-              const fields = {
-                description: item.description,
-                quantity: item.quantity,
-                unitPriceCents: item.unitPriceCents,
-                catalogId: validService ? item.catalogId : null,
-                position: index,
-              };
-              if (row)
-                tx.update(invoiceItems)
-                  .set(fields)
-                  .where(eq(invoiceItems.id, row.id))
-                  .run();
-              else
-                tx.insert(invoiceItems)
-                  .values({ id: ids[index], invoiceId: id, ...fields })
-                  .run();
-            });
-          }
-          const statusExplicitlyChanged =
-            validated.status !== undefined &&
-            validated.status !== existing.status;
-          settleInvoiceStatus(
-            id,
-            (validated.status ?? existing.status) as InvoiceStatus,
-            statusExplicitlyChanged,
-            statusExplicitlyChanged,
+        const newCurrency = validated.currency ?? existing.currency;
+        const newClientId = validated.clientId ?? existing.clientId;
+        if (newCurrency !== existing.currency && paymentRows.length)
+          throw new AppError(
+            "HAS_PAYMENTS",
+            "Currency cannot change after payments have been recorded.",
           );
+        if (paymentRows.length && newClientId !== existing.clientId)
+          throw new AppError(
+            "HAS_PAYMENTS",
+            "Client cannot change after payments have been recorded.",
+          );
+        const linkedTasks = tx
+          .select()
+          .from(tasks)
+          .where(eq(tasks.invoiceId, id))
+          .all();
+
+        let nextClientSnapshot = existing.clientSnapshot;
+        let nextClientName: string | null = null;
+        if (newClientId !== existing.clientId && newClientId) {
+          const nextClient = tx
+            .select()
+            .from(clients)
+            .where(eq(clients.id, newClientId))
+            .get();
+          if (!nextClient) {
+            throw new AppError(
+              "CLIENT_NOT_FOUND",
+              "The specified client does not exist.",
+            );
+          }
+          if (nextClient.trashedAt) {
+            throw new AppError(
+              "CLIENT_TRASHED",
+              "Restore this client from Trash before assigning an invoice.",
+            );
+          }
+          if (nextClient.archivedAt) {
+            throw new AppError(
+              "CLIENT_ARCHIVED",
+              "Archived clients cannot be assigned to an invoice.",
+            );
+          }
+          nextClientSnapshot = buildClientSnapshot(nextClient);
+          nextClientName = nextClient.name;
+        }
+
+        const oldItems = tx
+          .select()
+          .from(invoiceItems)
+          .where(eq(invoiceItems.invoiceId, id))
+          .all();
+        const newAmount = validated.amountCents ?? existing.amountCents;
+        if (activePaidCents > newAmount)
+          throw new AppError(
+            "PAYMENT_EXCEEDS_BALANCE",
+            "The invoice total cannot be less than payments already recorded. Correct the payment first.",
+          );
+        validateInvoiceAmounts({
+          amountCents: newAmount,
+          discountCents: validated.discountCents ?? existing.discountCents,
+          taxCents: validated.taxCents ?? existing.taxCents,
+          advanceCents: validated.advanceCents ?? existing.advanceCents,
+          items: validated.items ?? oldItems,
         });
 
-        scheduleInvoiceExport(id);
+        tx.update(invoices)
+          .set({
+            code: validated.code ?? existing.code,
+            clientId: validated.clientId ?? existing.clientId,
+            clientSnapshot: nextClientSnapshot,
+            catalogItemId:
+              validated.catalogItemId !== undefined
+                ? validated.catalogItemId
+                : existing.catalogItemId,
+            title:
+              validated.title !== undefined ? validated.title : existing.title,
+            discountCents:
+              validated.discountCents !== undefined
+                ? validated.discountCents
+                : existing.discountCents,
+            taxCents:
+              validated.taxCents !== undefined
+                ? validated.taxCents
+                : existing.taxCents,
+            advanceCents:
+              validated.advanceCents !== undefined
+                ? validated.advanceCents
+                : existing.advanceCents,
+            deliveryUrl:
+              validated.deliveryUrl !== undefined
+                ? validated.deliveryUrl
+                : existing.deliveryUrl,
+            notes:
+              validated.notes !== undefined ? validated.notes : existing.notes,
+            amountCents: newAmount,
+            currency: validated.currency ?? existing.currency,
+            dueDate:
+              validated.dueDate !== undefined
+                ? validated.dueDate
+                : existing.dueDate,
+            workflowStage:
+              validated.workflowStage === undefined
+                ? existing.workflowStage
+                : validated.workflowStage,
+            paymentUrl:
+              validated.paymentUrl === undefined
+                ? existing.paymentUrl
+                : validated.paymentUrl,
+            status: existing.status,
+            paidCents: activePaidCents,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(invoices.id, id))
+          .run();
 
-        broadcastDataChanged();
-        return getInvoiceWithClient(id)!;
-      } catch (err) {
-        throw formatError(err);
-      }
+        if (
+          linkedTasks.length &&
+          (newClientId !== existing.clientId ||
+            newCurrency !== existing.currency)
+        ) {
+          tx.update(tasks)
+            .set({
+              clientId: newClientId ?? null,
+              ...(nextClientName ? { clientName: nextClientName } : {}),
+              currency: newCurrency,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(tasks.invoiceId, id))
+            .run();
+        }
+
+        if (validated.items) {
+          const ids = validated.items.map(
+            (item) => item.id || crypto.randomUUID(),
+          );
+          if (new Set(ids).size !== ids.length)
+            throw new AppError(
+              "DUPLICATE_ITEM",
+              "Invoice item IDs must be unique.",
+            );
+          oldItems.forEach((item, index) =>
+            tx
+              .update(invoiceItems)
+              .set({ position: -index - 1 })
+              .where(eq(invoiceItems.id, item.id))
+              .run(),
+          );
+          for (const item of oldItems)
+            if (!ids.includes(item.id)) {
+              tx.update(tasks)
+                .set({ invoiceItemId: null })
+                .where(eq(tasks.invoiceItemId, item.id))
+                .run();
+              tx.delete(invoiceItems)
+                .where(eq(invoiceItems.id, item.id))
+                .run();
+            }
+          validated.items.forEach((item, index) => {
+            const row = tx
+              .select()
+              .from(invoiceItems)
+              .where(eq(invoiceItems.id, ids[index]))
+              .get();
+            if (row && row.invoiceId !== id)
+              throw new AppError(
+                "ITEM_OWNER",
+                "Invoice item belongs to another invoice.",
+              );
+            if (
+              item.sourceTaskId &&
+              !linkedTasks.some((task) => task.id === item.sourceTaskId)
+            )
+              throw new AppError(
+                "INVALID_TASKS",
+                "Import completed tasks when creating an invoice.",
+              );
+            const validService = item.catalogId
+              ? tx
+                  .select()
+                  .from(catalogServices)
+                  .where(eq(catalogServices.id, item.catalogId))
+                  .get()
+              : undefined;
+            const fields = {
+              description: item.description,
+              quantity: item.quantity,
+              unitPriceCents: item.unitPriceCents,
+              catalogId: validService ? item.catalogId : null,
+              position: index,
+            };
+            if (row)
+              tx.update(invoiceItems)
+                .set(fields)
+                .where(eq(invoiceItems.id, row.id))
+                .run();
+            else
+              tx.insert(invoiceItems)
+                .values({ id: ids[index], invoiceId: id, ...fields })
+                .run();
+          });
+        }
+        const statusExplicitlyChanged =
+          validated.status !== undefined && validated.status !== existing.status;
+        settleInvoiceStatus(
+          id,
+          (validated.status ?? existing.status) as InvoiceStatus,
+          statusExplicitlyChanged,
+          statusExplicitlyChanged,
+        );
+      });
+
+      scheduleInvoiceExport(id);
+      broadcastDataChanged();
+      return getInvoiceWithClient(id)!;
     },
   );
 
   ipcMain.handle(
     "invoices:setStatuses",
     (_event, ids: string[], status: InvoiceStatus) => {
-      try {
-        const result = setInvoiceStatuses(ids, status);
-        broadcastDataChanged();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = setInvoiceStatuses(ids, status);
+      broadcastDataChanged();
+      return result;
     },
   );
 
   ipcMain.handle(
     "invoices:setStatus",
     async (_event, id: string, status: InvoiceStatus) => {
-      try {
-        settleInvoiceStatus(id, status, true, true);
-        scheduleInvoiceExport(id);
-
-        broadcastDataChanged();
-        return getInvoiceWithClient(id)!;
-      } catch (err) {
-        throw formatError(err);
-      }
+      settleInvoiceStatus(id, status, true, true);
+      scheduleInvoiceExport(id);
+      broadcastDataChanged();
+      return getInvoiceWithClient(id)!;
     },
   );
 
-  ipcMain.handle("invoices:exportBatch", async (_event, ids: string[]) => {
-    try {
-      return await exportInvoiceBatch(ids);
-    } catch (error) {
-      throw formatError(error);
-    }
-  });
+  ipcMain.handle("invoices:exportBatch", (_event, ids: string[]) =>
+    exportInvoiceBatch(ids),
+  );
   ipcMain.handle(
     "invoices:prepareShare",
-    async (_event, id: string, template?: string) => {
-      try {
-        return await prepareInvoiceShare(id, template);
-      } catch (error) {
-        throw formatError(error);
-      }
-    },
+    (_event, id: string, template?: string) =>
+      prepareInvoiceShare(id, template),
   );
 
   ipcMain.handle("invoices:trashList", () =>
@@ -1931,94 +1788,60 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
     ipcMain.handle(
       trash ? "invoices:trash" : "invoices:restore",
       (_event, ids: string[]) => {
-        try {
-          const result = setInvoiceTrash(ids, trash);
-          broadcastDataChanged();
-          return result;
-        } catch (error) {
-          throw formatError(error);
-        }
+        const result = setInvoiceTrash(ids, trash);
+        broadcastDataChanged();
+        return result;
       },
     );
   }
   ipcMain.handle("invoices:purgeTrash", (_event, ids: string[]) => {
-    try {
-      const result = purgeTrashedInvoices(ids);
-      broadcastDataChanged();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = purgeTrashedInvoices(ids);
+    broadcastDataChanged();
+    return result;
   });
   ipcMain.handle(
     "invoices:correctPayment",
     (_event, input: CorrectPaymentInput) => {
-      try {
-        const result = correctPayment(input);
-        broadcastDataChanged();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = correctPayment(input);
+      broadcastDataChanged();
+      return result;
     },
   );
 
-  ipcMain.handle("invoices:remove", async (_event, id: string) => {
-    try {
-      const result = removeInvoice(id);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("invoices:remove", (_event, id: string) => {
+    const result = removeInvoice(id);
+    broadcastDataChanged();
+    return result;
   });
 
   ipcMain.handle(
     "invoices:recordPayment",
-    async (_event, input: RecordPaymentInput) => {
-      try {
-        const result = recordPayment(input);
-        broadcastDataChanged();
-        return result;
-      } catch (err) {
-        throw formatError(err);
-      }
+    (_event, input: RecordPaymentInput) => {
+      const result = recordPayment(input);
+      broadcastDataChanged();
+      return result;
     },
   );
 
-  ipcMain.handle("invoices:listPayments", async (_event, invoiceId: string) => {
-    try {
-      return listPayments(invoiceId);
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("invoices:listPayments", (_event, invoiceId: string) =>
+    listPayments(invoiceId),
+  );
 
   ipcMain.handle(
     "invoices:exportPdf",
     async (_event, invoiceId: string, template?: string) => {
-      try {
-        const filePath = await exportInvoicePdf(invoiceId, template);
-        return { success: true, filePath };
-      } catch (err) {
-        throw formatError(err);
-      }
+      const filePath = await exportInvoicePdf(invoiceId, template);
+      return { success: true, filePath };
     },
   );
 
   ipcMain.handle(
     "invoices:savePdfAs",
-    async (
+    (
       _event,
       invoiceId: string,
       template?: string,
       draft?: NewInvoiceInput,
-    ) => {
-      try {
-        return await saveInvoicePdfAs(invoiceId, template, draft);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    ) => saveInvoicePdfAs(invoiceId, template, draft),
   );
 }

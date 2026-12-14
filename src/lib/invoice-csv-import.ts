@@ -1,6 +1,7 @@
+import { parseCsvMatrix } from "@/lib/csv-export";
 import type { ClientWithStats, Currency } from "@/types/billing";
 
-export const INVOICE_CSV_HEADERS = [
+const INVOICE_CSV_HEADERS = [
   "client_name",
   "client_email",
   "item_description",
@@ -76,48 +77,6 @@ function isValidIsoDate(value: string): boolean {
   );
 }
 
-function parseCsvMatrix(raw: string): string[][] {
-  const text = raw.replace(/^\uFEFF/, "");
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(field.trim());
-      field = "";
-    } else if (ch === "\r" || ch === "\n") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(field.trim());
-      if (row.some((cell) => cell.length > 0)) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += ch;
-    }
-  }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field.trim());
-    if (row.some((cell) => cell.length > 0)) rows.push(row);
-  }
-  return rows;
-}
-
 function normalizeHeader(name: string): string {
   return name.trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
@@ -139,7 +98,10 @@ export function parseInvoiceCsv(
   defaultCurrency: Currency = "USD",
   defaultDueDays = 7,
 ): ParseInvoiceCsvResult {
-  const matrix = parseCsvMatrix(rawText);
+  const matrix = parseCsvMatrix(rawText, {
+    trimCells: true,
+    skipBlankRows: true,
+  });
   if (matrix.length < 2) {
     return {
       invoices: [],

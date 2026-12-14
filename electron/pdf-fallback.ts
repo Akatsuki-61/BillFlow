@@ -1,9 +1,13 @@
 import fs from "fs";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import { formatMoney, getDocumentLabels, resolveBrandIcon } from "./pdf-templates";
 import type { InvoicePdfPayload, WorkOrderPdfPayload } from "./pdf-generator";
 
-// Color Palette adapted creativesly from the geometric EPS design template
+const A4_W = 595.28;
+const A4_H = 841.89;
+const PAGE_MARGIN = 40;
+
+// Color Palette adapted from the geometric EPS design template
 const cTeal = rgb(0.0, 0.66, 0.53); // Vibrant Bright Teal (#00A887)
 const cDarkTeal = rgb(0.0, 0.4, 0.34); // Deep Teal (#006758)
 const cSlate = rgb(0.35, 0.39, 0.46); // Mid Slate (#5A6577)
@@ -15,15 +19,127 @@ const cTextMuted = rgb(0.44, 0.5, 0.58); // Muted gray (#718096)
 const cLine = rgb(0.88, 0.91, 0.94); // Divider (#E2E8F0)
 const cLightBg = rgb(0.96, 0.98, 0.98); // Ultra light tinted background
 
+async function drawGeometricBanner(
+  doc: PDFDocument,
+  page: PDFPage,
+  fontBold: PDFFont,
+  businessName: string,
+  subtitle: string,
+) {
+  page.drawSvgPath("M 140 0 L 215 0 L 146 118 L 71 118 Z", { x: 0, y: A4_H, color: cSlateShadow });
+  page.drawSvgPath("M 0 0 L 42 0 L 0 71 Z", { x: 0, y: A4_H, color: cDarkSlate });
+  page.drawSvgPath("M 42 0 L 90 0 L 0 153 L 0 71 Z", { x: 0, y: A4_H, color: cDarkTeal });
+  page.drawSvgPath("M 90 0 L 142 0 L 0 241 L 0 153 Z", { x: 0, y: A4_H, color: cTeal });
+  page.drawSvgPath("M 0 52 L 280 52 L 242 118 L 0 118 Z", { x: 0, y: A4_H, color: cSlate });
+  page.drawSvgPath("M 0 52 L 258 52 L 220 118 L 0 118 Z", { x: 0, y: A4_H, color: cCharcoal });
+
+  const brandIcon = resolveBrandIcon();
+  if (brandIcon && fs.existsSync(brandIcon)) {
+    try {
+      const iconImg = await doc.embedPng(fs.readFileSync(brandIcon));
+      page.drawImage(iconImg, { x: 32, y: A4_H - 94, width: 22, height: 22 });
+    } catch {
+      // fallback
+    }
+  }
+
+  page.drawText(businessName.toUpperCase().slice(0, 26), {
+    x: 64,
+    y: A4_H - 78,
+    size: 11.5,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText(subtitle.toUpperCase().slice(0, 38), {
+    x: 64,
+    y: A4_H - 92,
+    size: 6.5,
+    font: fontBold,
+    color: rgb(0.65, 0.72, 0.78),
+  });
+}
+
+function drawMetaBlock(
+  page: PDFPage,
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  options: {
+    labelOffset: number;
+    rows: Array<[string, string]>;
+    statusText: string;
+  },
+) {
+  const rightX = A4_W - PAGE_MARGIN;
+  let metaY = A4_H - 100;
+  for (const [label, val] of options.rows) {
+    page.drawText(label, {
+      x: rightX - options.labelOffset,
+      y: metaY,
+      size: 8.5,
+      font: fontBold,
+      color: cTextPrimary,
+    });
+    const tw = fontRegular.widthOfTextAtSize(val, 8.5);
+    page.drawText(val, {
+      x: rightX - tw,
+      y: metaY,
+      size: 8.5,
+      font: fontRegular,
+      color: cTextPrimary,
+    });
+    metaY -= 13;
+  }
+  page.drawRectangle({
+    x: rightX - 82,
+    y: metaY - 3,
+    width: 82,
+    height: 15,
+    color: cLightBg,
+    borderColor: cTeal,
+    borderWidth: 0.8,
+  });
+  page.drawText(options.statusText, {
+    x: rightX - 76,
+    y: metaY,
+    size: 7.5,
+    font: fontBold,
+    color: cTeal,
+  });
+}
+
+function drawGeometricFooter(
+  page: PDFPage,
+  fontRegular: PDFFont,
+  fontBold: PDFFont,
+  heading: string,
+  termsLine: string,
+  signOff: string,
+) {
+  const footerY = 95;
+  page.drawText(heading, { x: PAGE_MARGIN, y: footerY + 20, size: 9, font: fontBold, color: cTeal });
+  page.drawText(termsLine, { x: PAGE_MARGIN, y: footerY + 8, size: 7.5, font: fontRegular, color: cTextMuted });
+  page.drawLine({
+    start: { x: PAGE_MARGIN, y: footerY - 2 },
+    end: { x: PAGE_MARGIN + 260, y: footerY - 2 },
+    thickness: 0.8,
+    color: cLine,
+  });
+  page.drawText(signOff, { x: PAGE_MARGIN, y: footerY - 16, size: 8.5, font: fontBold, color: cTextPrimary });
+
+  page.drawSvgPath("M 48 155 L 138 0 L 154 0 L 64 155 Z", { x: A4_W - 170, y: 155, color: cSlate });
+  page.drawSvgPath("M 64 155 L 154 0 L 170 0 L 170 32 L 90 155 Z", { x: A4_W - 170, y: 155, color: cDarkTeal });
+  page.drawSvgPath("M 90 155 L 170 32 L 170 155 Z", { x: A4_W - 170, y: 155, color: cTeal });
+}
+
 export async function generateInvoicePdfBufferFallback(
   data: InvoicePdfPayload,
 ): Promise<Buffer> {
   const labels = getDocumentLabels(data);
   const doc = await PDFDocument.create();
-  const page = doc.addPage([595.28, 841.89]); // Standard A4
-  const W = 595.28;
-  const H = 841.89;
-  const margin = 40;
+  const page = doc.addPage([A4_W, A4_H]); // Standard A4
+  const W = A4_W;
+  const H = A4_H;
+  const margin = PAGE_MARGIN;
 
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -36,73 +152,13 @@ export async function generateInvoicePdfBufferFallback(
       )
       .join("");
 
-  // 1. TOP-LEFT GEOMETRIC ARTWORK (Continuous diagonal ribbons with horizontal charcoal banner)
-  page.drawSvgPath("M 140 0 L 215 0 L 146 118 L 71 118 Z", {
-    x: 0,
-    y: H,
-    color: cSlateShadow,
-  });
-  page.drawSvgPath("M 0 0 L 42 0 L 0 71 Z", { x: 0, y: H, color: cDarkSlate });
-  page.drawSvgPath("M 42 0 L 90 0 L 0 153 L 0 71 Z", {
-    x: 0,
-    y: H,
-    color: cDarkTeal,
-  });
-  page.drawSvgPath("M 90 0 L 142 0 L 0 241 L 0 153 Z", {
-    x: 0,
-    y: H,
-    color: cTeal,
-  });
-  page.drawSvgPath("M 0 52 L 280 52 L 242 118 L 0 118 Z", {
-    x: 0,
-    y: H,
-    color: cSlate,
-  });
-  page.drawSvgPath("M 0 52 L 258 52 L 220 118 L 0 118 Z", {
-    x: 0,
-    y: H,
-    color: cCharcoal,
-  });
-
-  // BillFlow App Logo inside Banner
-  const brandIcon = resolveBrandIcon();
-  if (brandIcon && fs.existsSync(brandIcon)) {
-    try {
-      const iconBytes = fs.readFileSync(brandIcon);
-      const iconImg = await doc.embedPng(iconBytes);
-      page.drawImage(iconImg, {
-        x: 32,
-        y: H - 94,
-        width: 22,
-        height: 22,
-      });
-    } catch {
-      // fallback
-    }
-  }
-
-  // Business Name inside Banner
-  const businessName = (
-    data.business.businessName || "Your business"
-  ).toUpperCase();
-  page.drawText(businessName.slice(0, 26), {
-    x: 64,
-    y: H - 78,
-    size: 11.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-
-  const subtitle = (
-    data.business.professionalTitle || "SOFTWARE FREELANCING & CONSULTING"
-  ).toUpperCase();
-  page.drawText(subtitle.slice(0, 38), {
-    x: 64,
-    y: H - 92,
-    size: 6.5,
-    font: fontBold,
-    color: rgb(0.65, 0.72, 0.78),
-  });
+  await drawGeometricBanner(
+    doc,
+    page,
+    fontBold,
+    data.business.businessName || "Your business",
+    data.business.professionalTitle || "SOFTWARE FREELANCING & CONSULTING",
+  );
 
   // Contact info under banner
   const contactPieces = [data.business.email, data.business.phone]
@@ -128,47 +184,14 @@ export async function generateInvoicePdfBufferFallback(
     color: cTeal,
   });
 
-  let metaY = H - 100;
-  const drawMetaRow = (label: string, val: string) => {
-    page.drawText(label, {
-      x: rightX - 138,
-      y: metaY,
-      size: 8.5,
-      font: fontBold,
-      color: cTextPrimary,
-    });
-    const tw = fontRegular.widthOfTextAtSize(val, 8.5);
-    page.drawText(val, {
-      x: rightX - tw,
-      y: metaY,
-      size: 8.5,
-      font: fontRegular,
-      color: cTextPrimary,
-    });
-    metaY -= 13;
-  };
-
-  drawMetaRow(labels.codeLabel, data.code);
-  drawMetaRow("Date:", data.issueDate);
-  if (data.dueDate) drawMetaRow(labels.dueDateLabel, data.dueDate);
-
-  // Status Badge
-  const statusDisplay = data.status.replace("_", " ");
-  page.drawRectangle({
-    x: rightX - 82,
-    y: metaY - 3,
-    width: 82,
-    height: 15,
-    color: cLightBg,
-    borderColor: cTeal,
-    borderWidth: 0.8,
-  });
-  page.drawText(statusDisplay, {
-    x: rightX - 76,
-    y: metaY,
-    size: 7.5,
-    font: fontBold,
-    color: cTeal,
+  drawMetaBlock(page, fontRegular, fontBold, {
+    labelOffset: 138,
+    rows: [
+      [labels.codeLabel, data.code],
+      ["Date:", data.issueDate],
+      ...(data.dueDate ? [[labels.dueDateLabel, data.dueDate] as [string, string]] : []),
+    ],
+    statusText: data.status.replace("_", " "),
   });
 
   // 3. LINE ITEMS TABLE
@@ -456,137 +479,40 @@ export async function generateInvoicePdfBufferFallback(
   const remainingDue = Math.max(0, data.amountCents - paidCents);
   drawTotal("Balance Due:", remainingDue, true, false);
 
-  const footerY = 95;
-  page.drawText("Terms & Conditions", {
-    x: margin,
-    y: footerY + 20,
-    size: 9,
-    font: fontBold,
-    color: cTeal,
-  });
-
   const termsText =
     data.publicTerms ||
     "Payment is due within agreed terms. Delivery milestones proceed upon confirmation of the required advance.";
-  page.drawText(fontText(termsText, 95), {
-    x: margin,
-    y: footerY + 8,
-    size: 7.5,
-    font: fontRegular,
-    color: cTextMuted,
-  });
+  drawGeometricFooter(
+    page,
+    fontRegular,
+    fontBold,
+    "Terms & Conditions",
+    fontText(termsText, 95),
+    "Thank you for your business!",
+  );
 
-  page.drawLine({
-    start: { x: margin, y: footerY - 2 },
-    end: { x: margin + 260, y: footerY - 2 },
-    thickness: 0.8,
-    color: cLine,
-  });
-
-  page.drawText("Thank you for your business!", {
-    x: margin,
-    y: footerY - 16,
-    size: 8.5,
-    font: fontBold,
-    color: cTextPrimary,
-  });
-
-  page.drawSvgPath("M 48 155 L 138 0 L 154 0 L 64 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cSlate,
-  });
-  page.drawSvgPath("M 64 155 L 154 0 L 170 0 L 170 32 L 90 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cDarkTeal,
-  });
-  page.drawSvgPath("M 90 155 L 170 32 L 170 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cTeal,
-  });
-
-  const pdfBytes = await doc.save();
-  return Buffer.from(pdfBytes);
+  return Buffer.from(await doc.save());
 }
 
 export async function generateWorkOrderPdfFallback(
   data: WorkOrderPdfPayload,
 ): Promise<Buffer> {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([595.28, 841.89]);
-  const W = 595.28;
-  const H = 841.89;
-  const margin = 40;
+  const page = doc.addPage([A4_W, A4_H]);
+  const W = A4_W;
+  const H = A4_H;
+  const margin = PAGE_MARGIN;
 
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  page.drawSvgPath("M 140 0 L 215 0 L 146 118 L 71 118 Z", {
-    x: 0,
-    y: H,
-    color: cSlateShadow,
-  });
-  page.drawSvgPath("M 0 0 L 42 0 L 0 71 Z", { x: 0, y: H, color: cDarkSlate });
-  page.drawSvgPath("M 42 0 L 90 0 L 0 153 L 0 71 Z", {
-    x: 0,
-    y: H,
-    color: cDarkTeal,
-  });
-  page.drawSvgPath("M 90 0 L 142 0 L 0 241 L 0 153 Z", {
-    x: 0,
-    y: H,
-    color: cTeal,
-  });
-  page.drawSvgPath("M 0 52 L 280 52 L 242 118 L 0 118 Z", {
-    x: 0,
-    y: H,
-    color: cSlate,
-  });
-  page.drawSvgPath("M 0 52 L 258 52 L 220 118 L 0 118 Z", {
-    x: 0,
-    y: H,
-    color: cCharcoal,
-  });
-
-  const brandIcon = resolveBrandIcon();
-  if (brandIcon && fs.existsSync(brandIcon)) {
-    try {
-      const iconBytes = fs.readFileSync(brandIcon);
-      const iconImg = await doc.embedPng(iconBytes);
-      page.drawImage(iconImg, {
-        x: 32,
-        y: H - 94,
-        width: 22,
-        height: 22,
-      });
-    } catch {
-      // fallback
-    }
-  }
-
-  const businessName = (
-    data.business.businessName || "Your business"
-  ).toUpperCase();
-  page.drawText(businessName.slice(0, 26), {
-    x: 64,
-    y: H - 78,
-    size: 11.5,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-
-  const subtitle = (
-    data.business.professionalTitle || "OUTSOURCING & SUBCONTRACTOR VOUCHER"
-  ).toUpperCase();
-  page.drawText(subtitle.slice(0, 38), {
-    x: 64,
-    y: H - 92,
-    size: 6.5,
-    font: fontBold,
-    color: rgb(0.65, 0.72, 0.78),
-  });
+  await drawGeometricBanner(
+    doc,
+    page,
+    fontBold,
+    data.business.businessName || "Your business",
+    data.business.professionalTitle || "OUTSOURCING & SUBCONTRACTOR VOUCHER",
+  );
 
   const rightX = W - margin;
   page.drawText("WORK ORDER", {
@@ -597,44 +523,13 @@ export async function generateWorkOrderPdfFallback(
     color: cTeal,
   });
 
-  let metaY = H - 100;
-  const drawMetaRow = (label: string, val: string) => {
-    page.drawText(label, {
-      x: rightX - 145,
-      y: metaY,
-      size: 8.5,
-      font: fontBold,
-      color: cTextPrimary,
-    });
-    const tw = fontRegular.widthOfTextAtSize(val, 8.5);
-    page.drawText(val, {
-      x: rightX - tw,
-      y: metaY,
-      size: 8.5,
-      font: fontRegular,
-      color: cTextPrimary,
-    });
-    metaY -= 13;
-  };
-
-  drawMetaRow("Voucher No:", data.voucherNumber);
-  if (data.dueDate) drawMetaRow("Due Date:", data.dueDate);
-
-  page.drawRectangle({
-    x: rightX - 82,
-    y: metaY - 3,
-    width: 82,
-    height: 15,
-    color: cLightBg,
-    borderColor: cTeal,
-    borderWidth: 0.8,
-  });
-  page.drawText(data.payoutStatus || "PENDING", {
-    x: rightX - 76,
-    y: metaY,
-    size: 7.5,
-    font: fontBold,
-    color: cTeal,
+  drawMetaBlock(page, fontRegular, fontBold, {
+    labelOffset: 145,
+    rows: [
+      ["Voucher No:", data.voucherNumber],
+      ...(data.dueDate ? [["Due Date:", data.dueDate] as [string, string]] : []),
+    ],
+    statusText: data.payoutStatus || "PENDING",
   });
 
   let y = H - 195;
@@ -819,54 +714,14 @@ export async function generateWorkOrderPdfFallback(
     color: cTextPrimary,
   });
 
-  const footerY = 95;
-  page.drawText("Terms & Execution", {
-    x: margin,
-    y: footerY + 20,
-    size: 9,
-    font: fontBold,
-    color: cTeal,
-  });
-  page.drawText(
+  drawGeometricFooter(
+    page,
+    fontRegular,
+    fontBold,
+    "Terms & Execution",
     "Voucher confirms agreed subcontractor scope. Payout released upon approved delivery.",
-    {
-      x: margin,
-      y: footerY + 8,
-      size: 7.5,
-      font: fontRegular,
-      color: cTextMuted,
-    },
+    "Thank you for your partnership!",
   );
-  page.drawLine({
-    start: { x: margin, y: footerY - 2 },
-    end: { x: margin + 260, y: footerY - 2 },
-    thickness: 0.8,
-    color: cLine,
-  });
-  page.drawText("Thank you for your partnership!", {
-    x: margin,
-    y: footerY - 16,
-    size: 8.5,
-    font: fontBold,
-    color: cTextPrimary,
-  });
 
-  page.drawSvgPath("M 48 155 L 138 0 L 154 0 L 64 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cSlate,
-  });
-  page.drawSvgPath("M 64 155 L 154 0 L 170 0 L 170 32 L 90 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cDarkTeal,
-  });
-  page.drawSvgPath("M 90 155 L 170 32 L 170 155 Z", {
-    x: W - 170,
-    y: 155,
-    color: cTeal,
-  });
-
-  const pdfBytes = await doc.save();
-  return Buffer.from(pdfBytes);
+  return Buffer.from(await doc.save());
 }

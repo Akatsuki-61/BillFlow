@@ -22,6 +22,14 @@ import {
   type CatalogMatchCandidate,
 } from "./entity-parser";
 import { detectCaptureIntentHeuristically } from "./document-parsers";
+import {
+  buildExpenseSummary,
+  createIdleDisposer,
+  disposePipelinePromise,
+  dotProduct,
+  embedCatalogCandidates,
+  EXPENSE_CATEGORY_PROTOTYPES,
+} from "./shared";
 
 const IDLE_DISPOSE_MS = 5 * 60 * 1000;
 const CATALOG_MATCH_THRESHOLD = 0.48;
@@ -30,23 +38,6 @@ const DELIVERABLE_PROTOTYPE =
   "Build, design, develop, fix, integrate, update, or deliver a software feature, webpage, app, logo, or client service item";
 const CHITCHAT_PROTOTYPE =
   "Hello, good morning, hope you are doing well, thank you so much, best regards, have a nice day, talk soon";
-
-const EXPENSE_CATEGORY_PROTOTYPES: Record<AiExpenseCategory, string> = {
-  SOFTWARE:
-    "Software license, SaaS subscription, Figma, Adobe Creative Cloud, JetBrains IDE, GitHub, Slack, Zoom, productivity tools",
-  "AI INFRASTRUCTURE":
-    "AI API usage, LLM tokens, OpenAI ChatGPT, Anthropic Claude API, Cursor AI, GPU compute, machine learning inference credits",
-  HOSTING:
-    "Cloud server hosting, AWS Amazon Web Services, Vercel, Netlify, DigitalOcean, Cloudflare, domain name renewal, DNS, database hosting",
-  TRAVEL:
-    "Flight ticket, Uber taxi ride, PickMe cab, hotel stay, fuel, airport transit, business travel expenses",
-  MEALS:
-    "Coffee shop, Starbucks, restaurant lunch dinner, client meeting food, cafe bakery meal receipt",
-  OFFICE:
-    "Office rent, coworking space, internet fiber broadband bill, stationery, desk supplies, utilities",
-  HARDWARE:
-    "Laptop MacBook computer, monitor display, mechanical keyboard, mouse, SSD storage, USB cable, electronics hardware",
-};
 
 const INTENT_PROTOTYPES: Record<AiCaptureIntent, string> = {
   invoice:
@@ -58,7 +49,7 @@ const INTENT_PROTOTYPES: Record<AiCaptureIntent, string> = {
 };
 
 let extractorPromise: Promise<FeatureExtractionPipeline> | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+const idleDisposer = createIdleDisposer(IDLE_DISPOSE_MS, disposeStandardModel);
 let prototypeEmbeddings: Promise<{
   deliverable: Float32Array;
   chitchat: Float32Array;
@@ -70,32 +61,14 @@ let intentEmbeddings: Promise<
   Array<{ intent: AiCaptureIntent; vector: Float32Array }>
 > | null = null;
 
-function scheduleIdleDispose() {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    void disposeStandardModel();
-  }, IDLE_DISPOSE_MS);
-  idleTimer.unref?.();
-}
-
 export async function disposeStandardModel(): Promise<void> {
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
+  idleDisposer.clear();
   prototypeEmbeddings = null;
   expenseCategoryEmbeddings = null;
   intentEmbeddings = null;
   const pending = extractorPromise;
   extractorPromise = null;
-  if (!pending) return;
-  try {
-    const pipe = await pending;
-    await (pipe as unknown as { dispose?: () => Promise<void> }).dispose?.();
-  } catch {
-    // ignore dispose error
-  }
+  await disposePipelinePromise(pending);
 }
 
 async function getEmbeddingPipeline(): Promise<FeatureExtractionPipeline> {
@@ -111,7 +84,7 @@ async function getEmbeddingPipeline(): Promise<FeatureExtractionPipeline> {
       throw err;
     });
   }
-  scheduleIdleDispose();
+  idleDisposer.touch();
   return extractorPromise;
 }
 
@@ -119,15 +92,6 @@ async function embedText(text: string): Promise<Float32Array> {
   const pipe = await getEmbeddingPipeline();
   const output = await pipe(text, { pooling: "mean", normalize: true });
   return output.data as Float32Array;
-}
-
-function dotProduct(a: Float32Array, b: Float32Array): number {
-  const len = Math.min(a.length, b.length);
-  let sum = 0;
-  for (let i = 0; i < len; i += 1) {
-    sum += a[i] * b[i];
-  }
-  return sum;
 }
 
 async function getPrototypes() {
@@ -198,19 +162,7 @@ export async function enrichDeliverablesWithStandardModel(
     const prototypes = await getPrototypes();
 
     // Embed both the crisp catalog title and the full catalog description once for this pass
-    const catalogVectors = await Promise.all(
-      catalogItems.map(async (cat) => {
-        const [titleVector, fullVector] = await Promise.all([
-          embedText(cat.title),
-          embedText(`${cat.title}. ${cat.category}. ${cat.description || ""}`.trim()),
-        ]);
-        return {
-          item: cat,
-          titleVector,
-          fullVector,
-        };
-      }),
-    );
+    const catalogVectors = await embedCatalogCandidates(catalogItems, embedText);
 
     const results: AiExtractedDeliverable[] = [];
     for (const item of items) {
@@ -280,7 +232,7 @@ export async function enrichDeliverablesWithStandardModel(
       }
     }
 
-    scheduleIdleDispose();
+    idleDisposer.touch();
     const deduped = deduplicateDeliverables(results.length > 0 ? results : items);
     return {
       items: deduped,
@@ -356,13 +308,7 @@ export async function classifyExpenseCategoryWithStandardModel(input: {
   }
 
   try {
-    const summary = [
-      input.merchant || "",
-      input.description || "",
-      input.ocrText.slice(0, 320),
-    ]
-      .filter(Boolean)
-      .join(". ");
+    const summary = buildExpenseSummary(input, 320);
 
     const [vec, prototypes] = await Promise.all([
       embedText(summary),
@@ -379,7 +325,7 @@ export async function classifyExpenseCategoryWithStandardModel(input: {
       }
     }
 
-    scheduleIdleDispose();
+    idleDisposer.touch();
     if (bestScore >= 0.24) {
       return {
         category: bestCategory,
@@ -431,7 +377,7 @@ export async function classifyCaptureIntentWithStandardModel(
       .map((p) => ({ intent: p.intent, score: dotProduct(vec, p.vector) }))
       .sort((a, b) => b.score - a.score);
 
-    scheduleIdleDispose();
+    idleDisposer.touch();
     const top = scores[0];
     const second = scores[1];
     if (top && second && top.score - second.score >= 0.05 && top.score >= 0.24) {

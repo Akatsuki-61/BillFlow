@@ -1,3 +1,4 @@
+import { parseCsvMatrix } from "@/lib/csv-export";
 import type {
   CatalogCategory,
   CatalogIconType,
@@ -5,7 +6,7 @@ import type {
   NewCatalogItemInput,
 } from "@/types/billing";
 
-export const CATALOG_CSV_HEADERS = [
+const CATALOG_CSV_HEADERS = [
   "title",
   "category",
   "sku",
@@ -57,56 +58,6 @@ export interface ParseCatalogCsvResult {
   errors: BulkCatalogRowError[];
 }
 
-function parseCsvMatrix(raw: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  let closed = false;
-  const text = raw.replace(/^\uFEFF/, "");
-
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (quoted) {
-      if (char === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          quoted = false;
-          closed = true;
-        }
-      } else {
-        field += char;
-      }
-    } else if (char === "," || char === "\n" || char === "\r") {
-      row.push(field.trim());
-      field = "";
-      closed = false;
-      if (char !== ",") {
-        if (row.some((value) => value !== "")) rows.push(row);
-        row = [];
-        if (char === "\r" && text[i + 1] === "\n") i++;
-      }
-    } else if (char === '"') {
-      if (field.trim() || closed) {
-        throw new Error("CSV contains an unexpected quote.");
-      }
-      quoted = true;
-    } else {
-      if (closed && char.trim()) {
-        throw new Error("CSV contains text after a closing quote.");
-      }
-      field += char;
-    }
-  }
-
-  if (quoted) throw new Error("CSV has an unclosed quoted field.");
-  row.push(field.trim());
-  if (row.some((value) => value !== "")) rows.push(row);
-  return rows;
-}
-
 export function parseCatalogCsvPreview(
   raw: string,
   existingSkus: ReadonlySet<string> = new Set(),
@@ -114,7 +65,11 @@ export function parseCatalogCsvPreview(
 ): ParseCatalogCsvResult {
   let rows: string[][];
   try {
-    rows = parseCsvMatrix(raw);
+    rows = parseCsvMatrix(raw, {
+      strictQuotes: true,
+      trimCells: true,
+      skipBlankRows: true,
+    });
   } catch (err) {
     return {
       items: [],
@@ -279,35 +234,44 @@ export function parseCatalogCsvPreview(
   return { items, errors };
 }
 
-// RFC-style quoted CSV, including escaped quotes and multiline descriptions.
 export function parseCatalogCsv(text: string): NewCatalogItemInput[] {
-  const rows: string[][]=[]; let row:string[]=[]; let field=""; let quoted=false; let closed=false;
-  text=text.replace(/^\uFEFF/, "");
-  for(let i=0;i<text.length;i++) {
-    const char=text[i];
-    if(quoted) {
-      if(char==='"') {if(text[i+1]==='"'){field+='"';i++;}else {quoted=false;closed=true;}}
-      else field+=char;
-    } else if(char===',' || char==='\n' || char==='\r') {
-      row.push(field.trim()); field=""; closed=false;
-      if(char!==',') {if(row.some(value=>value!==""))rows.push(row);row=[];if(char==='\r' && text[i+1]==='\n')i++;}
-    } else if(char==='"') {
-      if(field.trim() || closed)throw new Error("CSV contains an unexpected quote."); quoted=true;
-    } else {
-      if(closed && char.trim()) throw new Error("CSV contains text after a closing quote.");
-      field+=char;
-    }
+  const rows = parseCsvMatrix(text, {
+    strictQuotes: true,
+    trimCells: true,
+    skipBlankRows: true,
+  });
+  if (rows.length < 2) {
+    throw new Error("CSV must contain headers and at least one item.");
   }
-  if(quoted)throw new Error("CSV has an unclosed quoted field.");
-  row.push(field.trim());if(row.some(value=>value!==""))rows.push(row);
-  if(rows.length<2)throw new Error("CSV must contain headers and at least one item.");
-  const headers=rows.shift()!.map(value=>value.toLowerCase());
-  const supported=['title','category','sku','price','currency','unit','description'];
-  if(new Set(headers).size!==headers.length || ['title','category','sku','price'].some(name=>!headers.includes(name)) || headers.some(name=>!supported.includes(name)))throw new Error("Use unique title, category, sku and price headers; optional headers are currency, unit and description.");
-  if(rows.length>5000)throw new Error("Import at most 5,000 items at once.");
-  return rows.map((values,index)=>{
-    if(values.length!==headers.length)throw new Error(`CSV row ${index+2} has the wrong number of columns.`);
-    const value=Object.fromEntries(headers.map((header,i)=>[header,values[i]]));
-    return {title:value.title,category:value.category as NewCatalogItemInput['category'],sku:value.sku,price:value.price,currency:(value.currency||'LKR') as NewCatalogItemInput['currency'],unit:value.unit||'/ Hourly',description:value.description||''};
+  const headers = rows.shift()!.map((value) => value.toLowerCase());
+  const supported = new Set<string>(CATALOG_CSV_HEADERS);
+  if (
+    new Set(headers).size !== headers.length ||
+    ["title", "category", "sku", "price"].some((name) => !headers.includes(name)) ||
+    headers.some((name) => !supported.has(name))
+  ) {
+    throw new Error(
+      "Use unique title, category, sku and price headers; optional headers are currency, unit and description.",
+    );
+  }
+  if (rows.length > 5000) {
+    throw new Error("Import at most 5,000 items at once.");
+  }
+  return rows.map((values, index) => {
+    if (values.length !== headers.length) {
+      throw new Error(`CSV row ${index + 2} has the wrong number of columns.`);
+    }
+    const value = Object.fromEntries(
+      headers.map((header, i) => [header, values[i]]),
+    );
+    return {
+      title: value.title,
+      category: value.category as NewCatalogItemInput["category"],
+      sku: value.sku,
+      price: value.price,
+      currency: (value.currency || "LKR") as NewCatalogItemInput["currency"],
+      unit: value.unit || "/ Hourly",
+      description: value.description || "",
+    };
   });
 }

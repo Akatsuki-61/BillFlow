@@ -2,7 +2,6 @@ import {
   createCipheriv,
   createDecipheriv,
   randomBytes,
-  randomUUID,
   scryptSync,
 } from "node:crypto";
 import fs from "node:fs";
@@ -26,7 +25,10 @@ import { restoreBackupArchive, writeBackupArchiveInBackground } from "./backup-a
 import { getOrCreateSettings, readBackupState, updateSettings } from "./ipc/settings";
 import { workspaceCheckpointPath } from "./backup";
 import { recordActivity } from "./workspace-activity";
-import { formatError } from "./ipc/errors";
+import {
+  createSenderTokenStore,
+  recordWorkspaceBackupRevision,
+} from "./ipc/shared";
 import { localDateKey } from "../src/lib/visual-metrics";
 import { MAX_BACKUP_BYTES } from "../src/lib/backup-limits";
 import type {
@@ -420,39 +422,21 @@ export async function runRollingEncryptedBackup(options?: {
     .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
     .get() as { revision: number } | undefined;
   if (stateRow) {
-    getSqlite()
-      .prepare(
-        "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
-      )
-      .run(changedWhileSaving ? revision : stateRow.revision, nowIso);
+    recordWorkspaceBackupRevision(
+      changedWhileSaving ? revision : stateRow.revision,
+      nowIso,
+    );
   }
 
   fs.rmSync(rollingBackupErrorPath(), { force: true });
   return { ran: true, filePath: destination, prunedCount };
 }
 
-interface EncryptedSelection {
-  sender: Electron.WebContents;
-  workspace: ReturnType<typeof captureWorkspace>;
-  filePath: string;
-  expires: number;
-}
-const encryptedSelections = new Map<string, EncryptedSelection>();
-const observedEncryptedSenders = new WeakSet<Electron.WebContents>();
-
-function expireEncryptedSelectionsOnNavigation(sender: Electron.WebContents) {
-  if (observedEncryptedSenders.has(sender)) return;
-  observedEncryptedSenders.add(sender);
-  const revoke = () => {
-    for (const [token, entry] of encryptedSelections) {
-      if (entry.sender === sender) encryptedSelections.delete(token);
-    }
-  };
-  sender.on("did-start-navigation", (event) => {
-    if (event.isMainFrame) revoke();
-  });
-  sender.once("destroyed", revoke);
-}
+const encryptedSelections = createSenderTokenStore<{ filePath: string }>({
+  maxSize: 8,
+  ttlMs: 10 * 60 * 1000,
+  expiredMessage: "Choose the encrypted backup file again before continuing.",
+});
 
 export function restoreEncryptedBackupFile(
   filePath: string, passphrase: string, mode: "replace" | "merge",
@@ -466,18 +450,7 @@ export function restoreEncryptedBackupFile(
   });
 }
 
-function resolveEncryptedSelection(
-  sender: Electron.WebContents,
-  tokenInput: string,
-): EncryptedSelection {
-  const token = z.string().uuid().parse(tokenInput);
-  const entry = encryptedSelections.get(token);
-  if (!entry || entry.sender !== sender || entry.expires < Date.now()) {
-    throw new Error("Choose the encrypted backup file again before continuing.");
-  }
-  entry.workspace.assertCurrent();
-  return entry;
-}
+const backupModeSchema = z.enum(["replace", "merge"]);
 
 const configureRollingBackupSchema = z.object({
   enabled: z.boolean().optional(),
@@ -499,157 +472,111 @@ export function registerEncryptedBackupHandlers(
   ipcMain.handle(
     "settings:saveEncryptedBackup",
     async (_event, passphrase: string) => {
-      try {
-        const parsedPassphrase = backupPassphraseSchema.parse(passphrase);
-        const workspace = captureWorkspace();
-        const result = await dialog.showSaveDialog({
-          title: "Save Encrypted Workspace Backup",
-          defaultPath: `billflow-backup-${localDateKey()}.bfbackup`,
-          filters: [
-            { name: "BillFlow Encrypted Backup", extensions: ["bfbackup"] },
-          ],
-        });
-        workspace.assertCurrent();
-        if (result.canceled || !result.filePath) {
-          return { success: false, canceled: true };
-        }
-        const revision = readBackupState().revision;
-        await writeBackupArchiveInBackground(result.filePath, parsedPassphrase);
-        workspace.assertCurrent();
-        const stateRow = getSqlite()
-          .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
-          .get() as { revision: number } | undefined;
-        if (stateRow) {
-          getSqlite()
-            .prepare(
-              "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
-            )
-            .run(revision, new Date().toISOString());
-        }
-        broadcastDataChanged();
-        return { success: true, filePath: result.filePath };
-      } catch (err) {
-        throw formatError(err);
+      const parsedPassphrase = backupPassphraseSchema.parse(passphrase);
+      const workspace = captureWorkspace();
+      const result = await dialog.showSaveDialog({
+        title: "Save Encrypted Workspace Backup",
+        defaultPath: `billflow-backup-${localDateKey()}.bfbackup`,
+        filters: [
+          { name: "BillFlow Encrypted Backup", extensions: ["bfbackup"] },
+        ],
+      });
+      workspace.assertCurrent();
+      if (result.canceled || !result.filePath) {
+        return { success: false, canceled: true };
       }
+      const revision = readBackupState().revision;
+      await writeBackupArchiveInBackground(result.filePath, parsedPassphrase);
+      workspace.assertCurrent();
+      const stateRow = getSqlite()
+        .prepare("SELECT revision FROM workspace_backup_state WHERE id = 1")
+        .get() as { revision: number } | undefined;
+      if (stateRow) recordWorkspaceBackupRevision(revision);
+      broadcastDataChanged();
+      return { success: true, filePath: result.filePath };
     },
   );
 
   ipcMain.handle("settings:chooseRollingBackupDirectory", async () => {
-    try {
-      const workspace = captureWorkspace();
-      const result = await dialog.showOpenDialog({
-        title: "Choose Rolling Encrypted Backup Folder",
-        properties: ["openDirectory", "createDirectory"],
-      });
-      workspace.assertCurrent();
-      if (result.canceled || !result.filePaths[0]) return null;
-      return assertValidBackupDirectory(result.filePaths[0]);
-    } catch (err) {
-      throw formatError(err);
-    }
+    const workspace = captureWorkspace();
+    const result = await dialog.showOpenDialog({
+      title: "Choose Rolling Encrypted Backup Folder",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    workspace.assertCurrent();
+    if (result.canceled || !result.filePaths[0]) return null;
+    return assertValidBackupDirectory(result.filePaths[0]);
   });
 
-  ipcMain.handle("settings:getRollingBackupStatus", () => {
-    try {
-      return getRollingBackupStatus();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("settings:getRollingBackupStatus", () =>
+    getRollingBackupStatus(),
+  );
 
   ipcMain.handle(
     "settings:configureRollingBackup",
     (_event, input: unknown) => {
-      try {
-        const parsed = configureRollingBackupSchema.parse(input);
-        if (parsed.directory) {
-          assertValidBackupDirectory(parsed.directory);
-        }
-        if (parsed.clearPassphrase) {
-          clearRollingBackupPassphrase();
-        }
-        if (parsed.passphrase) {
-          setRollingBackupPassphrase(parsed.passphrase);
-        }
-        const patch: Record<string, unknown> = {};
-        if (parsed.enabled !== undefined)
-          patch.rollingBackupEnabled = parsed.enabled;
-        if (parsed.directory !== undefined)
-          patch.rollingBackupDirectory = parsed.directory;
-        if (parsed.retention !== undefined)
-          patch.rollingBackupRetention = parsed.retention;
-        if (parsed.intervalHours !== undefined)
-          patch.rollingBackupIntervalHours = parsed.intervalHours;
-        if (Object.keys(patch).length > 0) {
-          updateSettings(patch);
-        }
-        broadcastDataChanged();
-        return getRollingBackupStatus();
-      } catch (err) {
-        throw formatError(err);
-      }
+      const parsed = configureRollingBackupSchema.parse(input);
+      if (parsed.directory) assertValidBackupDirectory(parsed.directory);
+      if (parsed.clearPassphrase) clearRollingBackupPassphrase();
+      if (parsed.passphrase) setRollingBackupPassphrase(parsed.passphrase);
+      const patch: Record<string, unknown> = {};
+      if (parsed.enabled !== undefined)
+        patch.rollingBackupEnabled = parsed.enabled;
+      if (parsed.directory !== undefined)
+        patch.rollingBackupDirectory = parsed.directory;
+      if (parsed.retention !== undefined)
+        patch.rollingBackupRetention = parsed.retention;
+      if (parsed.intervalHours !== undefined)
+        patch.rollingBackupIntervalHours = parsed.intervalHours;
+      if (Object.keys(patch).length > 0) updateSettings(patch);
+      broadcastDataChanged();
+      return getRollingBackupStatus();
     },
   );
 
   ipcMain.handle(
     "settings:runRollingBackupNow",
     async (_event, passphraseOverride?: string) => {
-      try {
-        const parsedPassphrase = passphraseOverride
-          ? backupPassphraseSchema.parse(passphraseOverride)
-          : undefined;
-        const result = await runRollingEncryptedBackup({
-          force: true,
-          passphraseOverride: parsedPassphrase,
-        });
-        broadcastDataChanged();
-        return { ...result, status: getRollingBackupStatus() };
-      } catch (err) {
-        throw formatError(err);
-      }
+      const parsedPassphrase = passphraseOverride
+        ? backupPassphraseSchema.parse(passphraseOverride)
+        : undefined;
+      const result = await runRollingEncryptedBackup({
+        force: true,
+        passphraseOverride: parsedPassphrase,
+      });
+      broadcastDataChanged();
+      return { ...result, status: getRollingBackupStatus() };
     },
   );
 
   ipcMain.handle("settings:chooseEncryptedBackupFile", async (event) => {
-    try {
-      const workspace = captureWorkspace();
-      expireEncryptedSelectionsOnNavigation(event.sender);
-      const result = await dialog.showOpenDialog({
-        title: "Choose Encrypted BillFlow Backup",
-        properties: ["openFile"],
-        filters: [
-          { name: "BillFlow Encrypted Backup", extensions: ["bfbackup"] },
-        ],
-      });
-      workspace.assertCurrent();
-      const filePath = result.filePaths[0];
-      if (result.canceled || !filePath) {
-        return { canceled: true as const };
-      }
-      const stat = fs.lstatSync(filePath);
-      if (!stat.isFile() || !stat.size) throw new Error("Choose a valid encrypted backup file.");
-      for (const [key, entry] of encryptedSelections) {
-        if (entry.expires < Date.now()) encryptedSelections.delete(key);
-      }
-      if (encryptedSelections.size >= 8) {
-        encryptedSelections.delete(encryptedSelections.keys().next().value!);
-      }
-      const token = randomUUID();
-      encryptedSelections.set(token, {
-        sender: event.sender,
-        workspace,
-        filePath,
-        expires: Date.now() + 10 * 60 * 1000,
-      });
-      return {
-        canceled: false as const,
-        token,
-        fileName: path.basename(filePath),
-        fileSize: stat.size,
-      };
-    } catch (err) {
-      throw formatError(err);
+    const workspace = captureWorkspace();
+    encryptedSelections.observe(event.sender);
+    const result = await dialog.showOpenDialog({
+      title: "Choose Encrypted BillFlow Backup",
+      properties: ["openFile"],
+      filters: [
+        { name: "BillFlow Encrypted Backup", extensions: ["bfbackup"] },
+      ],
+    });
+    workspace.assertCurrent();
+    const filePath = result.filePaths[0];
+    if (result.canceled || !filePath) {
+      return { canceled: true as const };
     }
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile() || !stat.size) {
+      throw new Error("Choose a valid encrypted backup file.");
+    }
+    const token = encryptedSelections.put(event.sender, workspace, {
+      filePath,
+    });
+    return {
+      canceled: false as const,
+      token,
+      fileName: path.basename(filePath),
+      fileSize: stat.size,
+    };
   });
 
   ipcMain.handle(
@@ -660,16 +587,15 @@ export function registerEncryptedBackupHandlers(
       passphrase: string,
       mode?: "replace" | "merge",
     ) => {
-      try {
-        const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
-        const selection = resolveEncryptedSelection(event.sender, token);
-        const preview = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode, { preview: true });
-        return {
-          ...preview,
-        };
-      } catch (err) {
-        throw formatError(err);
-      }
+      const parsedMode = backupModeSchema.parse(mode || "replace");
+      const selection = encryptedSelections.resolve(event.sender, token, {
+        validateUuid: true,
+      });
+      return {
+        ...restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode, {
+          preview: true,
+        }),
+      };
     },
   );
 
@@ -681,29 +607,36 @@ export function registerEncryptedBackupHandlers(
       passphrase: string,
       mode?: "replace" | "merge",
     ) => {
-      try {
-        const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
-        const parsedToken = z.string().uuid().parse(token);
-        const selection = resolveEncryptedSelection(event.sender, parsedToken);
-        let checkpointAlreadySaved = false;
-        if (parsedMode === "replace") {
-          const key = backupPassphraseSchema.parse(passphrase);
-          restoreEncryptedBackupFile(selection.filePath, key, "replace", { preview: true });
-          const revision = readBackupState().revision;
-          await writeBackupArchiveInBackground(workspaceCheckpointPath(true), key);
-          selection.workspace.assertCurrent();
-          if (readBackupState().revision !== revision) {
-            throw new Error("The workspace changed while making the safety backup. Try restoring again.");
-          }
-          checkpointAlreadySaved = true;
+      const parsedMode = backupModeSchema.parse(mode || "replace");
+      const parsedToken = z.string().uuid().parse(token);
+      const selection = encryptedSelections.resolve(event.sender, parsedToken, {
+        validateUuid: true,
+      });
+      let checkpointAlreadySaved = false;
+      if (parsedMode === "replace") {
+        const key = backupPassphraseSchema.parse(passphrase);
+        restoreEncryptedBackupFile(selection.filePath, key, "replace", {
+          preview: true,
+        });
+        const revision = readBackupState().revision;
+        await writeBackupArchiveInBackground(workspaceCheckpointPath(true), key);
+        selection.workspace.assertCurrent();
+        if (readBackupState().revision !== revision) {
+          throw new Error(
+            "The workspace changed while making the safety backup. Try restoring again.",
+          );
         }
-        const res = restoreEncryptedBackupFile(selection.filePath, passphrase, parsedMode, { checkpointAlreadySaved });
-        encryptedSelections.delete(parsedToken);
-        broadcastDataChanged();
-        return res;
-      } catch (err) {
-        throw formatError(err);
+        checkpointAlreadySaved = true;
       }
+      const res = restoreEncryptedBackupFile(
+        selection.filePath,
+        passphrase,
+        parsedMode,
+        { checkpointAlreadySaved },
+      );
+      encryptedSelections.delete(parsedToken);
+      broadcastDataChanged();
+      return res;
     },
   );
 }

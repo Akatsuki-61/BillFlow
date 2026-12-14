@@ -8,6 +8,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useTasks } from "@/lib/data/DataProvider";
 import { buildLatencyPercentilesData } from "@/lib/widgets/chartData";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const chartConfig = {
   p99: {
@@ -73,9 +74,10 @@ export function LatencyPercentilesChart() {
       </div>
 
       {!hasTrackedHours && (
-        <div className="mt-3 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No tasks with recorded active time yet. Move a task to In Progress to track active hours.
-        </div>
+        <ChartEmptyNotice
+          className="mt-3"
+          message="No tasks with recorded active time yet. Move a task to In Progress to track active hours."
+        />
       )}
 
       <EChartsAreaChart

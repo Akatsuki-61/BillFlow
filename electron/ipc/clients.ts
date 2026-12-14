@@ -3,7 +3,6 @@ import { listInvoicesWithClient } from "./invoices";
 import { ipcMain } from "../security";
 import crypto from "crypto";
 import { eq, desc, isNull, isNotNull } from "drizzle-orm";
-import { z } from "zod";
 import { getDb } from "../db";
 import {
   clients,
@@ -15,7 +14,8 @@ import {
 } from "../db/schema";
 import { newClientSchema, clientPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
+import { purgeTableTrash, setTableTrash } from "./shared";
 import {
   ClientWithStats,
   InvoiceWithClient,
@@ -205,39 +205,17 @@ export function setClientTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const client = tx.select().from(clients).where(eq(clients.id, id)).get();
-      if (!client) throw new AppError("NOT_FOUND", "Client not found.");
-      if (Boolean(client.trashedAt) === trash) continue;
-      tx.update(clients)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(clients.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(clients, idsInput, trash, "Client not found.");
 }
 
 export function purgeTrashedClients(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    for (const id of ids) {
-      const client = tx.select().from(clients).where(eq(clients.id, id)).get();
-      if (!client) throw new AppError("NOT_FOUND", "Client not found.");
-      if (!client.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move clients to Trash before deleting them permanently.",
-        );
-      }
-      permanentlyDeleteClientInTx(tx, id);
-    }
-    return { success: true, deletedCount: ids.length };
+  return purgeTableTrash(clients, idsInput, {
+    notFoundMessage: "Client not found.",
+    notTrashedMessage:
+      "Move clients to Trash before deleting them permanently.",
+    deleteInTx: permanentlyDeleteClientInTx,
   });
 }
 
@@ -250,13 +228,7 @@ export function removeClient(idInput: string): { success: boolean } {
 }
 
 export function registerClientHandlers(broadcastDataChanged: () => void) {
-  ipcMain.handle("clients:list", async () => {
-    try {
-      return listClientsWithStats();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("clients:list", () => listClientsWithStats());
 
   ipcMain.handle("clients:trashList", () =>
     listClientsWithStats(undefined, true),
@@ -265,139 +237,110 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
     ipcMain.handle(
       trash ? "clients:trash" : "clients:restore",
       (_event, ids: string[]) => {
-        try {
-          const result = setClientTrash(ids, trash);
-          broadcastDataChanged();
-          return result;
-        } catch (err) {
-          throw formatError(err);
-        }
+        const result = setClientTrash(ids, trash);
+        broadcastDataChanged();
+        return result;
       },
     );
   }
   ipcMain.handle("clients:purgeTrash", (_event, ids: string[]) => {
-    try {
-      const result = purgeTrashedClients(ids);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const result = purgeTrashedClients(ids);
+    broadcastDataChanged();
+    return result;
   });
 
-  ipcMain.handle("clients:get", async (_event, idInput: string) => {
-    try {
-      const id = recordId.parse(idInput);
-      const all = listClientsWithStats();
-      const found = all.find((c) => c.id === id);
-      if (!found) throw new AppError("NOT_FOUND", "Client not found");
-      return found;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("clients:get", (_event, idInput: string) => {
+    const id = recordId.parse(idInput);
+    const found = listClientsWithStats().find((c) => c.id === id);
+    if (!found) throw new AppError("NOT_FOUND", "Client not found");
+    return found;
   });
 
-  ipcMain.handle("clients:create", async (_event, input: NewClientInput) => {
-    try {
-      const validated = newClientSchema.parse(input);
-      const db = getDb();
-      const id = crypto.randomUUID();
+  ipcMain.handle("clients:create", (_event, input: NewClientInput) => {
+    const validated = newClientSchema.parse(input);
+    const db = getDb();
+    const id = crypto.randomUUID();
 
-      db.insert(clients)
-        .values({
-          id,
-          name: validated.name,
-          category: validated.category,
-          contactPerson: validated.contactPerson || validated.name,
-          contactRole: validated.contactRole || null,
-          email: validated.email,
-          phone: validated.phone || null,
-          whatsappPhone: validated.whatsappPhone || null,
-          billingAddress: validated.billingAddress || null,
-          relationshipNotes: validated.relationshipNotes || null,
-          photoData: validated.photoData || null,
-          currency: validated.currency,
-          driveUrl: validated.driveUrl || null,
-          hasQuickBill: true,
-        })
-        .run();
+    db.insert(clients)
+      .values({
+        id,
+        name: validated.name,
+        category: validated.category,
+        contactPerson: validated.contactPerson || validated.name,
+        contactRole: validated.contactRole || null,
+        email: validated.email,
+        phone: validated.phone || null,
+        whatsappPhone: validated.whatsappPhone || null,
+        billingAddress: validated.billingAddress || null,
+        relationshipNotes: validated.relationshipNotes || null,
+        photoData: validated.photoData || null,
+        currency: validated.currency,
+        driveUrl: validated.driveUrl || null,
+        hasQuickBill: true,
+      })
+      .run();
 
-      broadcastDataChanged();
-      const created = listClientsWithStats().find((c) => c.id === id);
-      return created!;
-    } catch (err) {
-      throw formatError(err);
-    }
+    broadcastDataChanged();
+    return listClientsWithStats().find((c) => c.id === id)!;
   });
 
   ipcMain.handle(
     "clients:update",
-    async (_event, idInput: string, patch: ClientPatchInput) => {
-      try {
-        const id = recordId.parse(idInput);
-        const validated = clientPatchSchema.parse(patch);
-        const db = getDb();
+    (_event, idInput: string, patch: ClientPatchInput) => {
+      const id = recordId.parse(idInput);
+      const validated = clientPatchSchema.parse(patch);
+      const db = getDb();
 
-        const existing = db
-          .select()
-          .from(clients)
-          .where(eq(clients.id, id))
-          .get();
-        if (!existing) {
-          throw new AppError("NOT_FOUND", "Client not found");
-        }
-        if (existing.trashedAt) {
-          throw new AppError(
-            "CLIENT_TRASHED",
-            "Restore this client from Trash before editing.",
-          );
-        }
-
-        db.update(clients)
-          .set({
-            ...(validated.name !== undefined && { name: validated.name }),
-            ...(validated.category !== undefined && {
-              category: validated.category,
-            }),
-            ...(validated.contactPerson !== undefined && {
-              contactPerson: validated.contactPerson,
-            }),
-            ...(validated.contactRole !== undefined && {
-              contactRole: validated.contactRole,
-            }),
-            ...(validated.email !== undefined && { email: validated.email }),
-            whatsappPhone: validated.whatsappPhone,
-            billingAddress: validated.billingAddress,
-            relationshipNotes: validated.relationshipNotes,
-            photoData: validated.photoData,
-            ...(validated.phone !== undefined && { phone: validated.phone }),
-            ...(validated.currency !== undefined && {
-              currency: validated.currency,
-            }),
-            ...(validated.driveUrl !== undefined && {
-              driveUrl: validated.driveUrl,
-            }),
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(clients.id, id))
-          .run();
-
-        broadcastDataChanged();
-        const updated = listClientsWithStats().find((c) => c.id === id);
-        return updated!;
-      } catch (err) {
-        throw formatError(err);
+      const existing = db
+        .select()
+        .from(clients)
+        .where(eq(clients.id, id))
+        .get();
+      if (!existing) throw new AppError("NOT_FOUND", "Client not found");
+      if (existing.trashedAt) {
+        throw new AppError(
+          "CLIENT_TRASHED",
+          "Restore this client from Trash before editing.",
+        );
       }
+
+      db.update(clients)
+        .set({
+          ...(validated.name !== undefined && { name: validated.name }),
+          ...(validated.category !== undefined && {
+            category: validated.category,
+          }),
+          ...(validated.contactPerson !== undefined && {
+            contactPerson: validated.contactPerson,
+          }),
+          ...(validated.contactRole !== undefined && {
+            contactRole: validated.contactRole,
+          }),
+          ...(validated.email !== undefined && { email: validated.email }),
+          whatsappPhone: validated.whatsappPhone,
+          billingAddress: validated.billingAddress,
+          relationshipNotes: validated.relationshipNotes,
+          photoData: validated.photoData,
+          ...(validated.phone !== undefined && { phone: validated.phone }),
+          ...(validated.currency !== undefined && {
+            currency: validated.currency,
+          }),
+          ...(validated.driveUrl !== undefined && {
+            driveUrl: validated.driveUrl,
+          }),
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(clients.id, id))
+        .run();
+
+      broadcastDataChanged();
+      return listClientsWithStats().find((c) => c.id === id)!;
     },
   );
 
-  ipcMain.handle("clients:remove", async (_event, id: string) => {
-    try {
-      const result = removeClient(id);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("clients:remove", (_event, id: string) => {
+    const result = removeClient(id);
+    broadcastDataChanged();
+    return result;
   });
 }

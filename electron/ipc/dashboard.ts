@@ -1,7 +1,7 @@
 import { ipcMain } from "../security";
 import { getDb } from "../db";
 import { clients, invoices } from "../db/schema";
-import { formatError } from "./errors";
+import { parseClientSnapshot } from "./shared";
 import { desc, isNull } from "drizzle-orm";
 import type { InvoiceWithClient } from "../../src/types/billing";
 import { DashboardSummary } from "../../src/types/billing";
@@ -52,10 +52,7 @@ export function getDashboardSummary(
 
   const clientMap = new Map(allClients.map((client) => [client.id, client]));
   const recentInvoices = allInvoices.slice(0, 5).map((invoice) => {
-    let snapshot: { name?: string; email?: string } = {};
-    try {
-      snapshot = JSON.parse(invoice.clientSnapshot || "{}");
-    } catch {}
+    const snapshot = parseClientSnapshot(invoice.clientSnapshot) ?? {};
     const client = invoice.clientId
       ? clientMap.get(invoice.clientId)
       : undefined;
@@ -78,11 +75,5 @@ export function getDashboardSummary(
 }
 
 export function registerDashboardHandlers() {
-  ipcMain.handle("dashboard:summary", async () => {
-    try {
-      return getDashboardSummary();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("dashboard:summary", () => getDashboardSummary());
 }

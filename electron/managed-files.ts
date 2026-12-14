@@ -1,6 +1,6 @@
-import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
+import { atomicWrite } from "./atomic-write";
 import { getDatabasePath } from "./db";
 
 export const MAX_RECEIPT_BYTES = 20 * 1024 * 1024;
@@ -51,21 +51,8 @@ export function publishManagedAttachment(name: string, bytes: Buffer) {
       throw new Error("Existing managed receipt failed integrity validation.");
     return { destination, created: false };
   }
-  const temporary = path.join(attachmentDirectory(), `${randomUUID()}.tmp`);
-  let handle: number | undefined;
-  try {
-    handle = fs.openSync(temporary, "wx", 0o600);
-    if (process.platform !== "win32") fs.fchmodSync(handle, 0o600);
-    fs.writeFileSync(handle, bytes);
-    fs.fsyncSync(handle);
-    fs.closeSync(handle);
-    handle = undefined;
-    fs.renameSync(temporary, destination);
-    return { destination, created: true };
-  } finally {
-    if (handle !== undefined) fs.closeSync(handle);
-    fs.rmSync(temporary, { force: true });
-  }
+  atomicWrite(destination, bytes, 0o600);
+  return { destination, created: true };
 }
 
-export { atomicWrite, atomicWriteWith } from "./atomic-write";
+export { atomicWrite };

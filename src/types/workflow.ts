@@ -1,5 +1,5 @@
 import type { Currency } from "./billing";
-import type { TaskItem, TaskStatus } from "./tasks";
+import type { TaskItem } from "./tasks";
 
 export type TaskCreateInput = Pick<TaskItem, "id" | "title" | "description" | "status" | "priority" | "category" | "assignee" | "dueDate" | "subtasks"> & Partial<Pick<TaskItem, "clientId" | "clientName" | "deliveryUrl" | "currency" | "isOutsourced" | "outsourcedVendor" | "outsourceBudgetCents">>;
 export type TaskPatchInput = Partial<Omit<TaskCreateInput, "id">> & {
@@ -53,5 +53,3 @@ export interface WorkflowAPI {
     openInvoicePdf: (invoiceId: string, reveal?: boolean) => Promise<void>;
   };
 }
-
-export interface TaskTransition { status: TaskStatus; startedAt: string | null; completedAt: string | null; activeSince: string | null; activeMilliseconds: number }

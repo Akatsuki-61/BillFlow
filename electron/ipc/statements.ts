@@ -20,7 +20,7 @@ import { localDateKey } from "../../src/lib/visual-metrics";
 import { listInvoicesWithClient } from "./invoices";
 import { listWorkOrders } from "./workOrders";
 import { getOrCreateSettings } from "./settings";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
 
 /** Normalized ledger row shared by both Client invoices and Vendor work orders. */
 type StatementRow = {
@@ -475,12 +475,6 @@ export function registerStatementHandlers() {
     ["clients:statement", "Client"],
     ["vendors:statement", "Vendor"],
   ] as const) {
-    ipcMain.handle(channel, async (_event, id: string) => {
-      try {
-        return await exportStatement(kind, id);
-      } catch (error) {
-        throw formatError(error);
-      }
-    });
+    ipcMain.handle(channel, (_event, id: string) => exportStatement(kind, id));
   }
 }

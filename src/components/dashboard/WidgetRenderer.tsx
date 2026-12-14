@@ -2,7 +2,7 @@
 import { ReportingGuard } from "@/context/ReportingContext";
 import dynamic from "next/dynamic";
 
-import React, { useMemo } from "react";
+import React, { useId, useMemo } from "react";
 import Link from "next/link";
 import { MonthlyBars, DataDots } from "@/components/ui/DataGraphic";
 import {
@@ -108,6 +108,98 @@ const ItemizedVolumeBarChart = dynamic(
     ),
   { ssr: false, loading: () => <ChartLoadingSkeleton /> },
 );
+
+const CHART_WIDGET_CARDS: Record<
+  string,
+  {
+    title: string;
+    subtitle: string;
+    footerLabel: string;
+    href: string;
+    actionLabel: string;
+    Chart: React.ComponentType;
+  }
+> = {
+  "latency-percentiles-chart": {
+    title: "Active Time Percentiles",
+    subtitle:
+      "Recorded active time of completed tasks, grouped by completion month",
+    footerLabel: "Completed tasks active hours",
+    href: "/tasks",
+    actionLabel: "Open Sprint Board",
+    Chart: LatencyPercentilesChart,
+  },
+  "portfolio-comparison-chart": {
+    title: "Service Line-Item Mix",
+    subtitle: "Gross service values, grouped from item descriptions",
+    footerLabel: "Itemized service catalog breakdown",
+    href: "/catalog",
+    actionLabel: "Open Catalog",
+    Chart: PortfolioComparisonChart,
+  },
+  "growth-benchmark-chart": {
+    title: "Weekly Completed Work",
+    subtitle: "Completed tasks by completion date over the last eight weeks",
+    footerLabel: "8-week sprint velocity benchmark",
+    href: "/analytics",
+    actionLabel: "Open Analytics",
+    Chart: GrowthBenchmarkChart,
+  },
+  "audience-growth-chart": {
+    title: "Collections & Net Cashflow",
+    subtitle: "Recorded payments, contractor payouts and expenses",
+    footerLabel: "Net cashflow & collections ledger",
+    href: "/analytics",
+    actionLabel: "Open Analytics",
+    Chart: AudienceGrowthChart,
+  },
+  "service-trends-line-chart": {
+    title: "Service Delivery Trends",
+    subtitle: "Completed tasks by month and inferred service group",
+    footerLabel: "Monthly service category delivery",
+    href: "/analytics",
+    actionLabel: "Open Analytics",
+    Chart: ServiceTrendsLineChart,
+  },
+  "itemized-volume-bar-chart": {
+    title: "Contract Deliverables Volume",
+    subtitle: "Issued invoice items by month and inferred service group",
+    footerLabel: "Service volume by description category",
+    href: "/catalog",
+    actionLabel: "Open Catalog",
+    Chart: ItemizedVolumeBarChart,
+  },
+};
+
+function AnalyticsCardFooter({
+  left,
+  href,
+  actionLabel,
+  className = "mt-3.5 pt-3 text-[12.5px]",
+}: {
+  left: React.ReactNode;
+  href: string;
+  actionLabel: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`dashboard-widget-footer relative z-10 border-t border-line-neutral-100 flex items-center justify-between text-content-neutral-500 ${className}`}
+    >
+      <span className="dashboard-widget-footer-copy truncate text-[12px]">
+        {left}
+      </span>
+      <Link
+        href={href}
+        onClick={(e) => e.stopPropagation()}
+        className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
+      >
+        <span>{actionLabel}</span>
+        <ArrowUpRight className="w-3.5 h-3.5" />
+      </Link>
+    </div>
+  );
+}
 
 let sharedTransparentDragCanvas: HTMLCanvasElement | null = null;
 function getTransparentDragCanvas(): HTMLCanvasElement | null {
@@ -272,6 +364,7 @@ function WidgetContent({
   onNavigateToInvoice,
 }: WidgetRendererProps) {
   const router = useRouter();
+  const svgUid = useId().replaceAll(":", "");
   const {
     activeCurrency,
     grossDeltaPct,
@@ -442,19 +535,11 @@ function WidgetContent({
         </div>
 
         {!isDashboard && (
-          <div className="dashboard-widget-footer mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-            <span className="truncate text-[12px]">
-              {footerLabel || badgeText}
-            </span>
-            <Link
-              href={href}
-              onClick={(e) => e.stopPropagation()}
-              className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
-            >
-              <span>{actionLabel || `Open ${title}`}</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
+          <AnalyticsCardFooter
+            left={footerLabel || badgeText}
+            href={href}
+            actionLabel={actionLabel || `Open ${title}`}
+          />
         )}
       </div>
     );
@@ -526,18 +611,11 @@ function WidgetContent({
                 />
               </div>
             </div>
-            <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span className="dashboard-widget-footer-copy truncate text-[12px]">
-                {marginPct}% net margin
-              </span>
-              <Link
-                href="/analytics"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
-              >
-                <span>Open Analytics</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${marginPct}% net margin`}
+              href="/analytics"
+              actionLabel="Open Analytics"
+            />
           </div>
         );
 
@@ -619,19 +697,11 @@ function WidgetContent({
               />
             </div>
 
-            <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span className="dashboard-widget-footer-copy truncate text-[12px]">
-                {pendingCount}{" "}
-                {pendingCount === 1 ? "invoice awaiting" : "invoices awaiting"}
-              </span>
-              <Link
-                href="/invoices"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
-              >
-                <span>Open Invoices</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${pendingCount} ${pendingCount === 1 ? "invoice awaiting" : "invoices awaiting"}`}
+              href="/invoices"
+              actionLabel="Open Invoices"
+            />
           </div>
         );
 
@@ -699,18 +769,11 @@ function WidgetContent({
               <ActiveClientsMonthlyDots />
             </div>
 
-            <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span className="dashboard-widget-footer-copy truncate text-[12px]">
-                {activeClientsCount} active accounts
-              </span>
-              <Link
-                href="/clients"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1 shrink-0"
-              >
-                <span>Open Clients</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${activeClientsCount} active accounts`}
+              href="/clients"
+              actionLabel="Open Clients"
+            />
           </div>
         );
 
@@ -909,14 +972,14 @@ function WidgetContent({
                 preserveAspectRatio="xMidYMid meet"
               >
                 <defs>
-                  <linearGradient id="revBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={`revBarGrad-${svgUid}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--theme-accent)" />
                     <stop
                       offset="100%"
                       stopColor="var(--theme-accent-deep-solid)"
                     />
                   </linearGradient>
-                  <linearGradient id="expBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={`expBarGrad-${svgUid}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#f472b6" />
                     <stop offset="100%" stopColor="#db2777" />
                   </linearGradient>
@@ -999,7 +1062,7 @@ function WidgetContent({
                         width="11"
                         height={revHeight}
                         rx="5.5"
-                        fill="url(#revBarGrad)"
+                        fill={`url(#revBarGrad-${svgUid})`}
                       >
                         <title>{`${m.label} Revenue: ${formatCents(m.revenueCents, activeCurrency)}`}</title>
                       </rect>
@@ -1009,7 +1072,7 @@ function WidgetContent({
                         width="11"
                         height={expHeight}
                         rx="5.5"
-                        fill="url(#expBarGrad)"
+                        fill={`url(#expBarGrad-${svgUid})`}
                       >
                         <title>{`${m.label} Expenses: ${formatCents(m.expensesCents, activeCurrency)}`}</title>
                       </rect>
@@ -1119,69 +1182,37 @@ function WidgetContent({
               </div>
 
               <div className="flex-1 space-y-2.5 min-w-0">
-                <div>
-                  <div className="flex justify-between text-[12px] mb-1">
-                    <span className="text-content-neutral-500">Settled</span>
-                    <span className="font-semibold text-content-neutral-900 tabular-nums">
-                      {paidCount}
-                    </span>
+                {[
+                  { label: "Settled", count: paidCount, stripe: "zentra-stripe-green" },
+                  { label: "Advance Paid", count: advancePaidCount, stripe: "zentra-stripe-amber" },
+                  { label: "Open Balance", count: pendingCount, stripe: "zentra-stripe-blue" },
+                ].map((row) => (
+                  <div key={row.label}>
+                    <div className="flex justify-between text-[12px] mb-1">
+                      <span className="text-content-neutral-500">{row.label}</span>
+                      <span className="font-semibold text-content-neutral-900 tabular-nums">
+                        {row.count}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-surface-neutral-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${row.stripe}`}
+                        style={{
+                          width: `${sharePercent(row.count, filteredInvoices.length)}%`,
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-surface-neutral-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full zentra-stripe-green"
-                      style={{
-                        width: `${sharePercent(paidCount, filteredInvoices.length)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[12px] mb-1">
-                    <span className="text-content-neutral-500">Advance Paid</span>
-                    <span className="font-semibold text-content-neutral-900 tabular-nums">
-                      {advancePaidCount}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-neutral-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full zentra-stripe-amber"
-                      style={{
-                        width: `${sharePercent(advancePaidCount, filteredInvoices.length)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[12px] mb-1">
-                    <span className="text-content-neutral-500">Open Balance</span>
-                    <span className="font-semibold text-content-neutral-900 tabular-nums">
-                      {pendingCount}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-surface-neutral-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full zentra-stripe-blue"
-                      style={{
-                        width: `${sharePercent(pendingCount, filteredInvoices.length)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
-            <div className="pt-2.5 border-t border-line-neutral-100 flex items-center justify-between text-[12px] text-content-neutral-500">
-              <span>{overdueInvoices.length} overdue invoices</span>
-              <Link
-                href="/invoices"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Invoices</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${overdueInvoices.length} overdue invoices`}
+              href="/invoices"
+              actionLabel="Open Invoices"
+              className="pt-2.5 text-[12px]"
+            />
           </div>
         );
       }
@@ -1426,16 +1457,11 @@ function WidgetContent({
               </div>
             </div>
 
-            <div className="mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>{filteredInvoices.length} total invoices in period</span>
-              <Link
-                href="/invoices"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Invoices</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${filteredInvoices.length} total invoices in period`}
+              href="/invoices"
+              actionLabel="Open Invoices"
+            />
           </div>
         );
 
@@ -1517,205 +1543,44 @@ function WidgetContent({
               />
             </div>
 
-            <div className="mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>
-                {activeTasks.length} active · {taskCounts.done} completed
-              </span>
-              <Link
-                href="/tasks"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Sprint Board</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <AnalyticsCardFooter
+              left={`${activeTasks.length} active · ${taskCounts.done} completed`}
+              href="/tasks"
+              actionLabel="Open Sprint Board"
+            />
           </div>
         );
       }
 
-      // 19. Active Time Percentiles Chart
-      case "latency-percentiles-chart":
+      default: {
+        const chartCard = CHART_WIDGET_CARDS[widgetId];
+        if (!chartCard) return null;
+        const { title, subtitle, footerLabel, href, actionLabel, Chart } =
+          chartCard;
         return (
           <div className="ui-card p-6 flex flex-col justify-between h-full">
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Active Time Percentiles
+                  {title}
                 </h3>
                 {!isCompact && (
                   <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Recorded active time of completed tasks, grouped by
-                    completion month
+                    {subtitle}
                   </p>
                 )}
               </div>
             </div>
-            <LatencyPercentilesChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>Completed tasks active hours</span>
-              <Link
-                href="/tasks"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Sprint Board</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <Chart />
+            <AnalyticsCardFooter
+              left={footerLabel}
+              href={href}
+              actionLabel={actionLabel}
+              className="mt-4 pt-3 text-[12.5px]"
+            />
           </div>
         );
-
-      // 20. Service Line-Item Mix Chart
-      case "portfolio-comparison-chart":
-        return (
-          <div className="ui-card p-6 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Service Line-Item Mix
-                </h3>
-                {!isCompact && (
-                  <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Gross service values, grouped from item descriptions
-                  </p>
-                )}
-              </div>
-            </div>
-            <PortfolioComparisonChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>Itemized service catalog breakdown</span>
-              <Link
-                href="/catalog"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Catalog</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        );
-
-      // 21. Weekly Completed Work Chart
-      case "growth-benchmark-chart":
-        return (
-          <div className="ui-card p-6 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Weekly Completed Work
-                </h3>
-                {!isCompact && (
-                  <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Completed tasks by completion date over the last eight weeks
-                  </p>
-                )}
-              </div>
-            </div>
-            <GrowthBenchmarkChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>8-week sprint velocity benchmark</span>
-              <Link
-                href="/analytics"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Analytics</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        );
-
-      // 22. Collections & Net Cashflow Chart
-      case "audience-growth-chart":
-        return (
-          <div className="ui-card p-6 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Collections & Net Cashflow
-                </h3>
-                {!isCompact && (
-                  <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Recorded payments, contractor payouts and expenses
-                  </p>
-                )}
-              </div>
-            </div>
-            <AudienceGrowthChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>Net cashflow & collections ledger</span>
-              <Link
-                href="/analytics"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Analytics</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        );
-
-      // 23. Service Delivery Trends Line Chart
-      case "service-trends-line-chart":
-        return (
-          <div className="ui-card p-6 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Service Delivery Trends
-                </h3>
-                {!isCompact && (
-                  <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Completed tasks by month and inferred service group
-                  </p>
-                )}
-              </div>
-            </div>
-            <ServiceTrendsLineChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>Monthly service category delivery</span>
-              <Link
-                href="/analytics"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Analytics</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        );
-
-      // 24. Contract Deliverables Volume Bar Chart
-      case "itemized-volume-bar-chart":
-        return (
-          <div className="ui-card p-6 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Contract Deliverables Volume
-                </h3>
-                {!isCompact && (
-                  <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
-                    Issued invoice items by month and inferred service group
-                  </p>
-                )}
-              </div>
-            </div>
-            <ItemizedVolumeBarChart />
-            <div className="mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
-              <span>Service volume by description category</span>
-              <Link
-                href="/catalog"
-                className="text-content-neutral-950 font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>Open Catalog</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-        );
-
-      default:
-        return null;
+      }
     }
   };
 
@@ -1843,7 +1708,7 @@ function WidgetContent({
 
       {isDashboard &&
       (widgetId === "cash-flow" || widgetId === "collected-revenue") ? (
-        <LedgerWidget widgetId={widgetId} compact={isCompact} />
+        <LedgerWidget widgetId={widgetId} />
       ) : (
         renderContent()
       )}

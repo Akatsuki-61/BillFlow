@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Worker } from "tesseract.js";
 import { getBundledTessdataDir, isOcrReady } from "./config";
+import { createIdleDisposer } from "./shared";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
 const SCAN_TIMEOUT_MS = 30_000;
@@ -9,7 +10,7 @@ const SCAN_ERROR = "BillFlow could not read this image. Enter the details manual
 const IDLE_DISPOSE_MS = 5 * 60 * 1000;
 
 let workerPromise: Promise<Worker> | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+const idleDisposer = createIdleDisposer(IDLE_DISPOSE_MS, disposeOcrWorker);
 
 function toUnpackedPath(resolvedPath: string): string {
   const asarToken = `${path.sep}app.asar${path.sep}`;
@@ -19,20 +20,8 @@ function toUnpackedPath(resolvedPath: string): string {
     : resolvedPath;
 }
 
-function scheduleIdleDispose() {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    void disposeOcrWorker();
-  }, IDLE_DISPOSE_MS);
-  idleTimer.unref?.();
-}
-
 export async function disposeOcrWorker(): Promise<void> {
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
+  idleDisposer.clear();
   const pending = workerPromise;
   workerPromise = null;
   if (!pending) return;
@@ -123,7 +112,7 @@ export async function runLocalOcr(imageBase64: string): Promise<{
         timeout = setTimeout(() => reject(new Error(SCAN_ERROR)), SCAN_TIMEOUT_MS);
       }),
     ]);
-    scheduleIdleDispose();
+    idleDisposer.touch();
     return {
       text: (result.data.text || "").trim(),
       confidence: Math.max(0, Math.min(1, (result.data.confidence || 0) / 100)),

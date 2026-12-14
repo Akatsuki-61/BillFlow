@@ -1,4 +1,4 @@
-import { app, Notification, type Tray } from "electron";
+import { app, type Tray } from "electron";
 import { eq } from "drizzle-orm";
 import { getDb, getSqlite } from "./db";
 import { settings } from "./db/schema";
@@ -6,12 +6,10 @@ import { addDaysToDateKey } from "../src/lib/recurring-schedule";
 import { ipcMain } from "./security";
 import {
   desktopNotificationsEnabled,
-  emitNotificationInboxEntry,
-  resolveNotificationIcon,
+  presentNativeNotification,
 } from "./desktop-setup";
 import { isWorkspaceUnlocked } from "./workspace-session";
 import { getOrCreateSettings } from "./ipc/settings";
-import { formatError } from "./ipc/errors";
 import { formatCents } from "../src/lib/format";
 import { localDateKey } from "../src/lib/visual-metrics";
 import type { FinancialDigestSummary } from "../src/types/settings";
@@ -246,35 +244,12 @@ export function maybeSendDailyDigest(options?: {
           ? "/outsourcing"
           : "/";
 
-  try {
-    if (
-      typeof Notification === "function" &&
-      (typeof Notification.isSupported !== "function" ||
-        Notification.isSupported())
-    ) {
-      const icon = resolveNotificationIcon();
-      const note = new Notification({
-        title: summary.headline,
-        body: summary.body,
-        ...(icon ? { icon } : {}),
-      });
-      if (options?.navigate && typeof note.on === "function") {
-        note.on("click", () => options.navigate?.(targetRoute));
-      }
-      if (typeof note.show === "function") {
-        note.show();
-      }
-      emitNotificationInboxEntry({
-        title: summary.headline,
-        detail: summary.body,
-        href: targetRoute,
-        variant: "info",
-        deliveredVia: "native",
-      });
-    }
-  } catch {
-    // Non-fatal in headless / test environments
-  }
+  presentNativeNotification({
+    title: summary.headline,
+    body: summary.body,
+    onClick: options?.navigate ? () => options.navigate?.(targetRoute) : undefined,
+    inbox: { href: targetRoute, variant: "info" },
+  });
 
   getDb()
     .update(settings)
@@ -317,61 +292,29 @@ export function sendWorkspaceNotification(
     typeof input?.route === "string" && ALLOWED_NOTIFICATION_ROUTES.has(input.route)
       ? input.route
       : "/";
-  try {
-    if (
-      typeof Notification === "function" &&
-      (typeof Notification.isSupported !== "function" ||
-        Notification.isSupported())
-    ) {
-      const icon = resolveNotificationIcon();
-      const note = new Notification({
-        title,
-        body,
-        ...(icon ? { icon } : {}),
-      });
-      if (navigate && typeof note.on === "function") {
-        note.on("click", () => navigate(route));
-      }
-      if (typeof note.show === "function") {
-        note.show();
-      }
-      return { sent: true };
-    }
-  } catch {
-    // Non-fatal in headless / test environments
-  }
-  return { sent: false, reason: "UNSUPPORTED" };
+  return presentNativeNotification({
+    title,
+    body,
+    onClick: navigate ? () => navigate(route) : undefined,
+  })
+    ? { sent: true }
+    : { sent: false, reason: "UNSUPPORTED" };
 }
 
 export function registerDigestHandlers(
   navigate?: (route: string) => void,
   onSyncBadge?: () => void,
 ) {
-  ipcMain.handle("digest:summary", () => {
-    try {
-      return computeFinancialDigest();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("digest:summary", () => computeFinancialDigest());
 
   ipcMain.handle("digest:sendTest", () => {
-    try {
-      onSyncBadge?.();
-      return maybeSendDailyDigest({ force: true, navigate });
-    } catch (err) {
-      throw formatError(err);
-    }
+    onSyncBadge?.();
+    return maybeSendDailyDigest({ force: true, navigate });
   });
 
   ipcMain.handle(
     "digest:notify",
-    (_event, input: { title: string; body: string; route?: string }) => {
-      try {
-        return sendWorkspaceNotification(input, navigate);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+    (_event, input: { title: string; body: string; route?: string }) =>
+      sendWorkspaceNotification(input, navigate),
   );
 }

@@ -7,6 +7,7 @@ import {
 } from "@/components/evilcharts/charts/echarts-bar-chart";
 import { useReportingData } from "@/context/ReportingContext";
 import { buildItemizedVolumeData } from "@/lib/widgets/chartData";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const chartConfig = {
   web: {
@@ -36,9 +37,7 @@ export function ItemizedVolumeBarChart() {
   return (
     <div className="flex h-full w-full min-h-[260px] flex-col">
       {!hasData && (
-        <div className="mb-2 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No issued contract items recorded yet. Line items appear by invoice month.
-        </div>
+        <ChartEmptyNotice message="No issued contract items recorded yet. Line items appear by invoice month." />
       )}
       <EChartsBarChart
         data={chartData}

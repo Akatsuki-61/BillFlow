@@ -30,7 +30,7 @@ import {
   catalogItems,
   type UserProfileRow,
 } from "../db/schema";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
 import {
   MAX_PROFILES,
   PROFILE_ROLE_PRESETS,
@@ -966,6 +966,18 @@ function completeOnboardingTransaction(
   const value = completeOnboardingSchema.parse(input);
   const now = new Date().toISOString();
 
+  const provisionSlot = (profileId: string, slot: (typeof value.profiles)[number]) =>
+    provisionProfileWorkspace({
+      profileId,
+      businessName: value.studioName,
+      professionalTitle: slot.subtitle,
+      email: value.email,
+      defaultCurrency: slot.defaultCurrency || value.defaultCurrency,
+      invoicePrefix: slot.invoicePrefix,
+      role: slot.role,
+      seedRoleCatalog: slot.seedRoleCatalog,
+    });
+
   const primarySlot = value.profiles[0];
   const primaryPass = primarySlot.password || "";
   const primaryCreds = primaryPass
@@ -999,105 +1011,45 @@ function completeOnboardingTransaction(
     .where(eq(userProfiles.id, "default"))
     .run();
 
-  provisionProfileWorkspace({
-    profileId: "default",
-    businessName: value.studioName,
-    professionalTitle: primarySlot.subtitle,
-    email: value.email,
-    defaultCurrency: primarySlot.defaultCurrency || value.defaultCurrency,
-    invoicePrefix: primarySlot.invoicePrefix,
-    role: primarySlot.role,
-    seedRoleCatalog: primarySlot.seedRoleCatalog,
-  });
+  provisionSlot("default", primarySlot);
 
   let currentTotal = existingRows.length;
-  const secondaryExisting = existingRows.filter((r) => r.id !== "default");
-
-  for (let i = 1; i < value.profiles.length; i++) {
+  for (let i = 1; i < value.profiles.length && currentTotal < MAX_PROFILES; i++) {
     const slot = value.profiles[i];
     const rawPass = slot.password || "";
     const creds = rawPass
       ? hashProfilePassword(rawPass)
       : { hash: null, salt: null };
-    const matchedExisting = secondaryExisting[i - 1];
+    const newId = `prof-${crypto.randomUUID().slice(0, 8)}`;
+    created.push(newId);
+    currentTotal += 1;
 
-    if (matchedExisting) {
-      rootDb
-        .update(userProfiles)
-        .set({
-          name: slot.name,
-          role: slot.role,
-          subtitle: slot.subtitle,
-          avatar: slot.avatar,
-          photoData: slot.photoData ?? null,
-          accent: slot.accent,
-          defaultCurrency: slot.defaultCurrency || value.defaultCurrency,
-          invoicePrefix: slot.invoicePrefix,
-          ...(rawPass
-            ? {
-                passwordHash: creds.hash,
-                passwordSalt: creds.salt,
-                passwordHint: slot.passwordHint?.trim() || null,
-              }
-            : {}),
-          isOnboarded: true,
-          position: i,
-          updatedAt: now,
-        })
-        .where(eq(userProfiles.id, matchedExisting.id))
-        .run();
-
-      provisionProfileWorkspace({
-        profileId: matchedExisting.id,
-        businessName: value.studioName,
-        professionalTitle: slot.subtitle,
-        email: value.email,
+    rootDb
+      .insert(userProfiles)
+      .values({
+        id: newId,
+        name: slot.name,
+        role: slot.role,
+        subtitle: slot.subtitle,
+        avatar: slot.avatar,
+        photoData: slot.photoData ?? null,
+        accent: slot.accent,
+        themePreference: "system",
         defaultCurrency: slot.defaultCurrency || value.defaultCurrency,
         invoicePrefix: slot.invoicePrefix,
-        role: slot.role,
-        seedRoleCatalog: slot.seedRoleCatalog,
-      });
-    } else if (currentTotal < MAX_PROFILES) {
-      const newId = `prof-${crypto.randomUUID().slice(0, 8)}`;
-      created.push(newId);
-      currentTotal += 1;
+        passwordHash: creds.hash,
+        passwordSalt: creds.salt,
+        passwordHint: rawPass ? slot.passwordHint?.trim() || null : null,
+        isActive: false,
+        isOnboarded: true,
+        position: i,
+        lastActiveAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
-      rootDb
-        .insert(userProfiles)
-        .values({
-          id: newId,
-          name: slot.name,
-          role: slot.role,
-          subtitle: slot.subtitle,
-          avatar: slot.avatar,
-          photoData: slot.photoData ?? null,
-          accent: slot.accent,
-          themePreference: "system",
-          defaultCurrency: slot.defaultCurrency || value.defaultCurrency,
-          invoicePrefix: slot.invoicePrefix,
-          passwordHash: creds.hash,
-          passwordSalt: creds.salt,
-          passwordHint: rawPass ? slot.passwordHint?.trim() || null : null,
-          isActive: false,
-          isOnboarded: true,
-          position: i,
-          lastActiveAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-
-      provisionProfileWorkspace({
-        profileId: newId,
-        businessName: value.studioName,
-        professionalTitle: slot.subtitle,
-        email: value.email,
-        defaultCurrency: slot.defaultCurrency || value.defaultCurrency,
-        invoicePrefix: slot.invoicePrefix,
-        role: slot.role,
-        seedRoleCatalog: slot.seedRoleCatalog,
-      });
-    }
+    provisionSlot(newId, slot);
   }
 
   switchWorkspaceDatabase("default");
@@ -1115,80 +1067,42 @@ export function registerProfileHandlers(
     broadcast();
     return { success: true };
   });
-  ipcMain.handle("profiles:list", () => {
-    try {
-      return listProfilesState();
-    } catch (error) {
-      throw formatError(error);
-    }
-  });
-
+  ipcMain.handle("profiles:list", () => listProfilesState());
   ipcMain.handle("profiles:create", (_event, input: CreateProfileInput) => {
-    try {
-      const result = createProfile(input);
-      broadcast();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = createProfile(input);
+    broadcast();
+    return result;
   });
-
   ipcMain.handle(
     "profiles:update",
     (_event, id: string, patch: UpdateProfileInput) => {
-      try {
-        const result = updateProfile(id, patch);
-        broadcast();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = updateProfile(id, patch);
+      broadcast();
+      return result;
     },
   );
-
   ipcMain.handle("profiles:switch", (_event, id: string, password?: string) => {
-    try {
-      const result = switchProfile(id, password);
-      broadcast();
-      onWorkspaceUnlocked?.();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = switchProfile(id, password);
+    broadcast();
+    onWorkspaceUnlocked?.();
+    return result;
   });
-
   ipcMain.handle(
     "profiles:verifyPassword",
-    (_event, id: string, password: string) => {
-      try {
-        return verifyProfilePassword(id, password);
-      } catch (error) {
-        throw formatError(error);
-      }
-    },
+    (_event, id: string, password: string) => verifyProfilePassword(id, password),
   );
-
   ipcMain.handle("profiles:remove", (_event, id: string, password?: string) => {
-    try {
-      const result = deleteProfile(id, password);
-      broadcast();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = deleteProfile(id, password);
+    broadcast();
+    return result;
   });
-
   ipcMain.handle(
     "profiles:completeOnboarding",
     (_event, input: CompleteOnboardingInput) => {
-      try {
-        const result = completeProfileOnboarding(input);
-        broadcast();
-        if (!result.desktopSetup?.permissionsPending) onWorkspaceUnlocked?.();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = completeProfileOnboarding(input);
+      broadcast();
+      if (!result.desktopSetup?.permissionsPending) onWorkspaceUnlocked?.();
+      return result;
     },
   );
   ipcMain.handle("profiles:finishSetup", () => {

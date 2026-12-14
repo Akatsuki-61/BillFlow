@@ -9,7 +9,6 @@ import path from "path";
 import fs from "fs";
 import { version as packageVersion } from "../package.json";
 import { formatDisplayVersion } from "../src/lib/version";
-import { isWorkspaceUnlocked } from "./workspace-session";
 
 export function getAboutIconPath(): string | undefined {
   const candidates: (string | undefined)[] = [
@@ -63,6 +62,12 @@ export function buildMenuTemplate(
     : true,
   onCheckForUpdates?: () => void,
 ): MenuItemConstructorOptions[] {
+  const showDialog = (options: Electron.MessageBoxOptions) => {
+    const win = getMainWindow ? getMainWindow() : null;
+    if (win && !win.isDestroyed()) dialog.showMessageBox(win, options);
+    else dialog.showMessageBox(options);
+  };
+
   const openAbout = () => {
     const currentVersion = app?.getVersion?.() ?? packageVersion;
     if (isMac) {
@@ -70,20 +75,14 @@ export function buildMenuTemplate(
       app?.showAboutPanel?.();
       return;
     }
-    const win = getMainWindow ? getMainWindow() : null;
-    const options = {
-      type: "info" as const,
+    showDialog({
+      type: "info",
       title: "About BillFlow",
       message: `BillFlow v${currentVersion}`,
       detail:
         "Copyright © 2026 Akatsuki-61\nhttps://github.com/Akatsuki-61/BillFlow",
       buttons: ["OK"],
-    };
-    if (win && !win.isDestroyed()) {
-      dialog.showMessageBox(win, options);
-    } else {
-      dialog.showMessageBox(options);
-    }
+    });
   };
 
   const openCheckForUpdates = () => {
@@ -91,21 +90,15 @@ export function buildMenuTemplate(
       onCheckForUpdates();
       return;
     }
-    const win = getMainWindow ? getMainWindow() : null;
     const currentVersion = app?.getVersion?.() ?? packageVersion;
-    const options = {
-      type: "info" as const,
+    showDialog({
+      type: "info",
       title: "Check for Updates",
       message: `Installed version: BillFlow v${currentVersion}`,
       detail:
         "Compare this version with downloads at github.com/Akatsuki-61/BillFlow/releases.",
       buttons: ["OK"],
-    };
-    if (win && !win.isDestroyed()) {
-      dialog.showMessageBox(win, options);
-    } else {
-      dialog.showMessageBox(options);
-    }
+    });
   };
 
   const appMenu: MenuItemConstructorOptions = {
@@ -316,33 +309,9 @@ export function buildQuickActionsMenuTemplate(options: {
 
 export function createApplicationMenu(
   getMainWindow: () => BrowserWindow | null,
-  showWindow?: () => void,
+  navigate: (route: string) => void,
   onCheckForUpdates?: () => void,
 ): void {
-  const navigate = (route: string) => {
-    if (showWindow) {
-      showWindow();
-    }
-    const win = getMainWindow();
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-
-      const dispatchRoute = () => {
-        if (!win.isDestroyed() && isWorkspaceUnlocked()) {
-          win.webContents.send("navigate-to", route);
-        }
-      };
-
-      if (win.webContents.isLoading()) {
-        win.webContents.once("did-finish-load", dispatchRoute);
-      } else {
-        dispatchRoute();
-      }
-    }
-  };
-
   const template = buildMenuTemplate(
     navigate,
     process.platform === "darwin",
@@ -350,6 +319,5 @@ export function createApplicationMenu(
     undefined,
     onCheckForUpdates,
   );
-  const menu = Menu.buildFromTemplate(template);
-  Menu.setApplicationMenu(menu);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

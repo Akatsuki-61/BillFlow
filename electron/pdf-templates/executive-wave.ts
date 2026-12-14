@@ -269,11 +269,6 @@ export function buildInvoiceHtmlExecutiveWave(data: InvoicePdfPayload): string {
       color: #0F172A;
       font-size: 12.5px;
     }
-    .desc-sub {
-      font-size: 10.5px;
-      color: #64748B;
-      margin-top: 2px;
-    }
     .td-price {
       width: 100px;
       text-align: right;
@@ -358,22 +353,6 @@ export function buildInvoiceHtmlExecutiveWave(data: InvoicePdfPayload): string {
       font-size: 10.5px;
       color: #64748B;
       line-height: 1.5;
-    }
-    .signature-box {
-      text-align: right;
-    }
-    .signer-name {
-      font-size: 13px;
-      font-weight: 800;
-      color: #0F172A;
-    }
-    .signer-title {
-      font-size: 10px;
-      font-weight: 600;
-      color: #64748B;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-top: 2px;
     }
   </style>
 </head>

@@ -1,4 +1,5 @@
 import { localDateKey } from "./visual-metrics";
+import { downloadBlobFile } from "./utils";
 import { profileStorageKey, activeProfileScope } from "./profile-scope";
 import type {
   CalendarEventItem,
@@ -921,22 +922,10 @@ export function parseIcsCalendar(
 }
 
 export function downloadIcsFile(filename: string, icsContent: string): void {
-  if (typeof window === "undefined") return;
   const normalized = filename.toLowerCase().endsWith(".ics")
     ? filename
     : `${filename}.ics`;
-  const blob = new Blob([icsContent], {
-    type: "text/calendar;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", normalized);
-  link.style.visibility = "hidden";
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  downloadBlobFile(normalized, icsContent, "text/calendar;charset=utf-8;");
 }
 
 export function toNewCalendarEventInput(

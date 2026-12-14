@@ -17,11 +17,3 @@ export interface WidgetMeta {
   defaultOnDashboard: boolean;
   defaultOnAnalytics: boolean;
 }
-
-export interface ContextMenuState {
-  isOpen: boolean;
-  x: number;
-  y: number;
-  widgetId: string | null;
-  source: "dashboard" | "analytics";
-}

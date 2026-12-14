@@ -9,7 +9,6 @@ export const EASE_ON_SCREEN = [0.42, 0, 0.58, 1] as const;
 export const EASE_ENTER = [0.22, 1, 0.36, 1] as const;
 export const EASE_EXIT = [0.4, 0, 0.7, 1] as const;
 
-export const BUTTON_PRESS_SCALE = 0.97;
 export const POPOVER_INITIAL_SCALE = 0.95;
 
 export const SPRING_LIQUID_BUTTON: Transition = {
@@ -132,7 +131,7 @@ export function rubberbandOffset(
   return overshoot < 0 ? -damped : damped;
 }
 
-export interface TriggerOriginVector {
+interface TriggerOriginVector {
   x: number;
   y: number;
   originX: string;
@@ -195,13 +194,6 @@ function recordElementTrigger(target: EventTarget | null): boolean {
     capturedAt: Date.now(),
   };
   return true;
-}
-
-export function hasRecentUserTrigger(maxAgeMs = 1800): boolean {
-  return (
-    lastTriggerRect !== null &&
-    Date.now() - lastTriggerRect.capturedAt < maxAgeMs
-  );
 }
 
 export function ensureViewTransitionOrigin(

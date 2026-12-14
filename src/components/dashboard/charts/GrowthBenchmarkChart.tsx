@@ -7,6 +7,7 @@ import {
 } from "@/components/evilcharts/charts/echarts-area-chart";
 import { useTasks } from "@/lib/data/DataProvider";
 import { buildGrowthBenchmarkData } from "@/lib/widgets/chartData";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const config = {
   completed: {
@@ -26,9 +27,7 @@ export function GrowthBenchmarkChart() {
         Completed deliverables per week across the last 8 weeks.
       </p>
       {!hasAny && (
-        <div className="mb-2 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No completed tasks in the last 8 weeks. Move tasks to Done to see weekly output.
-        </div>
+        <ChartEmptyNotice message="No completed tasks in the last 8 weeks. Move tasks to Done to see weekly output." />
       )}
       <EChartsAreaChart
         data={data}

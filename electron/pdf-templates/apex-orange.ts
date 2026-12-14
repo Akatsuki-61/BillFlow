@@ -198,19 +198,6 @@ export function buildInvoiceHtmlApexOrange(data: InvoicePdfPayload): string {
       line-height: 1.5;
     }
 
-    .payment-row {
-      display: flex;
-      gap: 12px;
-      font-size: 11.5px;
-      margin-bottom: 3px;
-      color: #64748B;
-    }
-    .payment-row strong {
-      color: #0F172A;
-      font-weight: 700;
-      min-width: 105px;
-    }
-
     /* FULL ORANGE TABLE WITH GRID BORDERS */
     .table-container {
       width: 100%;
@@ -257,11 +244,6 @@ export function buildInvoiceHtmlApexOrange(data: InvoicePdfPayload): string {
       font-weight: 700;
       color: #0F172A;
       font-size: 12.5px;
-    }
-    .desc-sub {
-      font-size: 10.5px;
-      color: #64748B;
-      margin-top: 2px;
     }
     .td-price {
       width: 110px;
@@ -352,32 +334,6 @@ export function buildInvoiceHtmlApexOrange(data: InvoicePdfPayload): string {
     .gt-amount {
       font-size: 20px;
       letter-spacing: 0.5px;
-    }
-
-    /* SIGNATURE */
-    .signature-container {
-      margin-top: auto;
-      text-align: right;
-      padding-bottom: 8px;
-    }
-    .sig-line {
-      width: 190px;
-      border-bottom: 1px solid #CBD5E1;
-      margin-left: auto;
-      margin-bottom: 6px;
-    }
-    .sig-title {
-      font-size: 10px;
-      font-weight: 700;
-      color: #64748B;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .sig-name {
-      font-size: 13px;
-      font-weight: 900;
-      color: #0F172A;
-      margin-top: 2px;
     }
 
     /* BOTTOM ANGLED ORANGE FOOTER */

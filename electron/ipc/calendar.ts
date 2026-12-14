@@ -146,41 +146,12 @@ export function listCalendarEvents(filter?: {
       }
       return true;
     })
-    .map((evt) => ({
-      id: evt.id,
-      title: evt.title,
-      description: evt.description,
-      startDate: normalizeAndAutoFixDate(evt.startDate),
-      endDate: evt.endDate
-        ? normalizeAndAutoFixDate(evt.endDate, evt.startDate)
-        : null,
-      startTime: evt.startTime || null,
-      endTime: evt.endTime || null,
-      isAllDay: Boolean(evt.isAllDay),
-      category: evt.category as EventCategory,
-      color: evt.color as EventColor,
-      clientId: evt.clientId || null,
-      clientName: evt.clientName || null,
-      taskId: evt.taskId || null,
-      taskTitle: evt.taskTitle || null,
-      location: evt.location || null,
-      createdAt: evt.createdAt,
-      updatedAt: evt.updatedAt,
-    }));
+    .map(mapCalendarEventRow);
 }
 
-export function getCalendarEvent(idInput: string): CalendarEventItem {
-  const id = recordId.parse(idInput);
-  const db = getDb();
-  const evt = db
-    .select()
-    .from(calendarEvents)
-    .where(eq(calendarEvents.id, id))
-    .get();
-  if (!evt) {
-    throw new AppError("NOT_FOUND", "Calendar event not found.");
-  }
-
+function mapCalendarEventRow(
+  evt: typeof calendarEvents.$inferSelect,
+): CalendarEventItem {
   return {
     id: evt.id,
     title: evt.title,
@@ -202,6 +173,58 @@ export function getCalendarEvent(idInput: string): CalendarEventItem {
     createdAt: evt.createdAt,
     updatedAt: evt.updatedAt,
   };
+}
+
+function writeWorkspaceIcsFile(
+  eventsList: CalendarEventItem[],
+  activeTasksList: Array<typeof tasks.$inferSelect>,
+  timeSlots: TaskTimeSlotMap,
+): string {
+  const icsContent = generateIcsFromEventsAndTasks({
+    events: eventsList,
+    tasks: activeTasksList.map((t) => {
+      const slot = timeSlots[t.id];
+      return {
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        status: t.status as TaskStatus,
+        priority: t.priority as TaskPriority,
+        category: t.category as TaskCategory,
+        assignee: t.assignee,
+        dueDate: t.dueDate,
+        startTime: slot?.startTime || null,
+        endTime: slot?.endTime || null,
+        subtasks: [],
+        createdAt: t.createdAt,
+      };
+    }),
+    calendarName: "BillFlow",
+  });
+  const icsPath = path.join(path.dirname(getDatabasePath()), "BillFlow.ics");
+  atomicWrite(
+    icsPath,
+    icsContent.replace(
+      /UID:billflow-default-/g,
+      `UID:billflow-${getActiveProfileId()}-`,
+    ),
+  );
+  return icsPath;
+}
+
+export function getCalendarEvent(idInput: string): CalendarEventItem {
+  const id = recordId.parse(idInput);
+  const db = getDb();
+  const evt = db
+    .select()
+    .from(calendarEvents)
+    .where(eq(calendarEvents.id, id))
+    .get();
+  if (!evt) {
+    throw new AppError("NOT_FOUND", "Calendar event not found.");
+  }
+
+  return mapCalendarEventRow(evt);
 }
 
 export function createCalendarEvent(
@@ -1369,58 +1392,7 @@ export async function syncNativeLocalCalendar(
     }
     if (pushOnly && !isCalendarRunning) {
       try {
-        const icsContent = generateIcsFromEventsAndTasks({
-          events: appEvents.map((e) => ({
-            id: e.id,
-            title: e.title,
-            description: e.description,
-            startDate: normalizeAndAutoFixDate(e.startDate),
-            endDate: e.endDate
-              ? normalizeAndAutoFixDate(e.endDate, e.startDate)
-              : null,
-            startTime: e.startTime || null,
-            endTime: e.endTime || null,
-            isAllDay: Boolean(e.isAllDay),
-            category: e.category as EventCategory,
-            color: e.color as EventColor,
-            clientId: e.clientId || null,
-            clientName: e.clientName || null,
-            taskId: e.taskId || null,
-            taskTitle: e.taskTitle || null,
-            location: e.location || null,
-            createdAt: e.createdAt,
-            updatedAt: e.updatedAt,
-          })),
-          tasks: activeTasks.map((t) => {
-            const slot = timeSlots[t.id];
-            return {
-              id: t.id,
-              title: t.title,
-              description: t.description,
-              status: t.status as TaskStatus,
-              priority: t.priority as TaskPriority,
-              category: t.category as TaskCategory,
-              assignee: t.assignee,
-              dueDate: t.dueDate,
-              startTime: slot?.startTime || null,
-              endTime: slot?.endTime || null,
-              subtasks: [],
-              createdAt: t.createdAt,
-            };
-          }),
-          calendarName: "BillFlow",
-        });
-        const icsPath = path.join(
-          path.dirname(getDatabasePath()),
-          "BillFlow.ics",
-        );
-        atomicWrite(
-          icsPath,
-          icsContent.replace(
-            /UID:billflow-default-/g,
-            `UID:billflow-${getActiveProfileId()}-`,
-          ),
-        );
+        writeWorkspaceIcsFile(appEvents.map(mapCalendarEventRow), activeTasks, timeSlots);
       } catch {}
 
       return {
@@ -1527,8 +1499,7 @@ export async function openNativeLocalCalendar(
     process.env.NODE_ENV !== "test"
   ) {
     try {
-      const db = getDb();
-      const allTasks = db
+      const allTasks = getDb()
         .select()
         .from(tasks)
         .where(isNull(tasks.deletedAt))
@@ -1536,58 +1507,11 @@ export async function openNativeLocalCalendar(
       const allEvents = listCalendarEvents().filter(
         (e) => !e.id.startsWith("macos-cal-"),
       );
-
-      const icsContent = generateIcsFromEventsAndTasks({
-        events: allEvents,
-        tasks: allTasks.map((t) => {
-          const slot = timeSlots[t.id];
-          return {
-            id: t.id,
-            title: t.title,
-            description: t.description,
-            status: t.status as TaskStatus,
-            priority: t.priority as TaskPriority,
-            category: t.category as TaskCategory,
-            assignee: t.assignee,
-            dueDate: t.dueDate,
-            startTime: slot?.startTime || null,
-            endTime: slot?.endTime || null,
-            subtasks: [],
-            createdAt: t.createdAt,
-          };
-        }),
-        calendarName: "BillFlow",
-      });
-
-      const icsPath = path.join(
-        path.dirname(getDatabasePath()),
-        "BillFlow.ics",
-      );
-      atomicWrite(
-        icsPath,
-        icsContent.replace(
-          /UID:billflow-default-/g,
-          `UID:billflow-${getActiveProfileId()}-`,
-        ),
-      );
-
-      if (process.platform === "darwin") {
-        // Open macOS Calendar.app immediately without waiting on JXA
-        execFile("open", ["-a", "Calendar", icsPath], () => {});
-      } else {
-        const openError = await shell.openPath(icsPath);
-        openedSuccessfully = !openError;
-      }
+      const icsPath = writeWorkspaceIcsFile(allEvents, allTasks, timeSlots);
+      const openError = await shell.openPath(icsPath);
+      openedSuccessfully = !openError;
     } catch {
-      if (process.platform === "darwin") {
-        try {
-          await shell.openExternal("ical://");
-        } catch {
-          openedSuccessfully = false;
-        }
-      } else {
-        openedSuccessfully = false;
-      }
+      openedSuccessfully = false;
     }
   }
 

@@ -22,14 +22,10 @@ import { m, useReducedMotion } from "motion/react";
 import { EASE_ENTER, EASE_EXIT, SPRING_NAV_GLIDE } from "@/lib/motion";
 import { IconCrossfade, MotionPresence } from "@/components/ui/MotionSurface";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
-import { ToastBanner } from "@/components/ui/ToastBanner";
 import { WidgetRenderer } from "@/components/dashboard/WidgetRenderer";
 import { DashboardMetricsProvider } from "@/components/dashboard/DashboardMetricsContext";
 import { useWidgetContext } from "@/context/WidgetContext";
-import {
-  DASHBOARD_WIDGET_CATALOG,
-  DEFAULT_DASHBOARD_WIDGET_IDS,
-} from "@/lib/widgets/widgetDefinitions";
+import { DASHBOARD_WIDGET_CATALOG } from "@/lib/widgets/widgetDefinitions";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { DashboardPeriod } from "@/types/dashboard";
@@ -58,8 +54,6 @@ export default function DashboardPage() {
     moveDashboardWidget,
     moveDashboardWidgetById,
     resetToDefaults,
-    toastMessage,
-    toastAction,
     canUndo,
     undoDashboard,
   } = useWidgetContext();
@@ -238,12 +232,9 @@ export default function DashboardPage() {
     }
 
     if (baseSize === "metric") {
-      const span = DEFAULT_DASHBOARD_WIDGET_IDS.includes(widgetId)
-        ? "col-span-2"
-        : "col-span-2";
       return isCompact
-        ? `${span} md:col-span-2 lg:col-span-3`
-        : `${span} md:col-span-3 lg:col-span-3`;
+        ? "col-span-2 md:col-span-2 lg:col-span-3"
+        : "col-span-2 md:col-span-3 lg:col-span-3";
     }
     if (baseSize === "full") {
       return isCompact
@@ -255,11 +246,6 @@ export default function DashboardPage() {
         ? "col-span-2 md:col-span-3 lg:col-span-3"
         : "col-span-2 md:col-span-3 lg:col-span-4";
     }
-    if (baseSize === "wide") {
-      return isCompact
-        ? "col-span-2 md:col-span-3 lg:col-span-4"
-        : "col-span-2 md:col-span-6 lg:col-span-6";
-    }
     return isCompact
       ? "col-span-2 md:col-span-3 lg:col-span-4"
       : "col-span-2 md:col-span-6 lg:col-span-6";
@@ -267,17 +253,6 @@ export default function DashboardPage() {
 
   return (
     <div className="workspace-page dashboard-page motion-page">
-      {/* Unified Accent Toast Notification with Undo Action */}
-      <MotionPresence>
-        {toastMessage && (
-          <ToastBanner
-            key={toastMessage}
-            message={toastMessage}
-            action={toastAction}
-          />
-        )}
-      </MotionPresence>
-
       {/* Right-click Context Menu */}
       <ContextMenu
         isOpen={contextMenu.isOpen}

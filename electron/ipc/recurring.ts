@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { and, asc, eq, lte, isNull, isNotNull } from "drizzle-orm";
-import { Notification } from "electron";
 import { z } from "zod";
 import { getDb } from "../db";
 import { clients, invoices, recurringRules } from "../db/schema";
@@ -12,8 +11,7 @@ import { ipcMain } from "../security";
 import { captureWorkspace } from "../workspace-session";
 import {
   desktopNotificationsEnabled,
-  emitNotificationInboxEntry,
-  resolveNotificationIcon,
+  presentNativeNotification,
 } from "../desktop-setup";
 import {
   newRecurringRuleSchema,
@@ -33,7 +31,8 @@ import type {
   RecurringRulePatchInput,
   RecurringRunResult,
 } from "../../src/types/recurring";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
+import { purgeTableTrash, setTableTrash } from "./shared";
 import {
   createInvoiceInTx,
   exportInvoicePdf,
@@ -316,51 +315,24 @@ export function setRecurringRuleTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(recurringRules)
-        .where(eq(recurringRules.id, id))
-        .get();
-      if (!existing) {
-        throw new AppError("NOT_FOUND", "Recurring rule not found.");
-      }
-      if (Boolean(existing.trashedAt) === trash) continue;
-      tx.update(recurringRules)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(recurringRules.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(
+    recurringRules,
+    idsInput,
+    trash,
+    "Recurring rule not found.",
+  );
 }
 
 export function purgeTrashedRecurringRules(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(recurringRules)
-        .where(eq(recurringRules.id, id))
-        .get();
-      if (!existing) {
-        throw new AppError("NOT_FOUND", "Recurring rule not found.");
-      }
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move recurring rules to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash(recurringRules, idsInput, {
+    notFoundMessage: "Recurring rule not found.",
+    notTrashedMessage:
+      "Move recurring rules to Trash before deleting them permanently.",
+    deleteInTx: (tx, id) => {
       tx.delete(recurringRules).where(eq(recurringRules.id, id)).run();
-    }
-    return { success: true, deletedCount: ids.length };
+    },
   });
 }
 
@@ -384,36 +356,13 @@ function sendRecurringNotification(
   currency: string,
   navigate?: (route: string) => void,
 ) {
-  try {
-    if (
-      desktopNotificationsEnabled() &&
-      typeof Notification === "function" &&
-      (typeof Notification.isSupported !== "function" ||
-        Notification.isSupported())
-    ) {
-      const icon = resolveNotificationIcon();
-      const note = new Notification({
-        title: `Recurring invoice ${invoiceCode} ready`,
-        body: `${clientName} · ${title} (${formatCents(amountCents, currency)})`,
-        ...(icon ? { icon } : {}),
-      });
-      if (navigate && typeof note.on === "function") {
-        note.on("click", () => navigate("/invoices"));
-      }
-      if (typeof note.show === "function") {
-        note.show();
-      }
-      emitNotificationInboxEntry({
-        title: `Recurring invoice ${invoiceCode} ready`,
-        detail: `${clientName} · ${title} (${formatCents(amountCents, currency)})`,
-        href: "/invoices",
-        variant: "success",
-        deliveredVia: "native",
-      });
-    }
-  } catch {
-    // Non-fatal in headless / test environments without OS notification center
-  }
+  if (!desktopNotificationsEnabled()) return;
+  presentNativeNotification({
+    title: `Recurring invoice ${invoiceCode} ready`,
+    body: `${clientName} · ${title} (${formatCents(amountCents, currency)})`,
+    onClick: navigate ? () => navigate("/invoices") : undefined,
+    inbox: { href: "/invoices", variant: "success" },
+  });
 }
 
 export async function generateInvoiceForRule(
@@ -611,65 +560,41 @@ export function registerRecurringHandlers(
   broadcastDataChanged: () => void,
   navigate?: (route: string) => void,
 ) {
-  ipcMain.handle("recurring:list", () => {
-    try {
-      return listRecurringRules();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("recurring:list", () => listRecurringRules());
 
-  ipcMain.handle(
-    "recurring:create",
-    (_event, input: NewRecurringRuleInput) => {
-      try {
-        const created = createRecurringRule(input);
-        broadcastDataChanged();
-        return created;
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
-  );
+  ipcMain.handle("recurring:create", (_event, input: NewRecurringRuleInput) => {
+    const created = createRecurringRule(input);
+    broadcastDataChanged();
+    return created;
+  });
 
   ipcMain.handle(
     "recurring:update",
     (_event, id: string, patch: RecurringRulePatchInput) => {
-      try {
-        const updated = updateRecurringRule(id, patch);
-        broadcastDataChanged();
-        return updated;
-      } catch (err) {
-        throw formatError(err);
-      }
+      const updated = updateRecurringRule(id, patch);
+      broadcastDataChanged();
+      return updated;
     },
   );
 
   ipcMain.handle(
     "recurring:toggle",
     (_event, id: string, isActive: boolean) => {
-      try {
-        const updated = toggleRecurringRule(id, isActive);
-        broadcastDataChanged();
-        return updated;
-      } catch (err) {
-        throw formatError(err);
-      }
+      const updated = toggleRecurringRule(id, isActive);
+      broadcastDataChanged();
+      return updated;
     },
   );
 
   ipcMain.handle("recurring:remove", (_event, id: string) => {
-    try {
-      const res = deleteRecurringRule(id);
-      broadcastDataChanged();
-      return res;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const res = deleteRecurringRule(id);
+    broadcastDataChanged();
+    return res;
   });
 
-  ipcMain.handle("recurring:runNow", async (_event, id: string, expectedDate?: string) => {
-    try {
+  ipcMain.handle(
+    "recurring:runNow",
+    async (_event, id: string, expectedDate?: string) => {
       const res = await generateInvoiceForRule(id, {
         advanceSchedule: true,
         expectedDate: z.string().optional().parse(expectedDate),
@@ -677,40 +602,35 @@ export function registerRecurringHandlers(
       });
       broadcastDataChanged();
       return res;
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+    },
+  );
 
   ipcMain.handle("recurring:skipMissed", (_event, id: string, date: string) => {
-    try {
-      const ruleId = recordId.parse(id);
-      const rule = getRecurringRule(ruleId);
-      if (!rule || rule.nextRunDate !== date || date >= localDateKey()) {
-        throw new AppError("SCHEDULE_CHANGED", "The billing date changed. Review the schedule again.");
-      }
-      const nextRunDate = advanceScheduleDate(
-        date, rule.cadence, rule.dayOfMonth ?? Number(date.slice(8, 10)),
+    const ruleId = recordId.parse(id);
+    const rule = getRecurringRule(ruleId);
+    if (!rule || rule.nextRunDate !== date || date >= localDateKey()) {
+      throw new AppError(
+        "SCHEDULE_CHANGED",
+        "The billing date changed. Review the schedule again.",
       );
-      const saved = updateRecurringRule(ruleId, { nextRunDate });
-      broadcastDataChanged();
-      return saved;
-    } catch (err) {
-      throw formatError(err);
     }
+    const nextRunDate = advanceScheduleDate(
+      date,
+      rule.cadence,
+      rule.dayOfMonth ?? Number(date.slice(8, 10)),
+    );
+    const saved = updateRecurringRule(ruleId, { nextRunDate });
+    broadcastDataChanged();
+    return saved;
   });
 
   ipcMain.handle("recurring:runDue", async () => {
-    try {
-      const res = await runDueRecurringRules(localDateKey(new Date()), {
-        autoExport: true,
-        notify: true,
-        navigate,
-      });
-      if (res.generated.length > 0) broadcastDataChanged();
-      return res;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const res = await runDueRecurringRules(localDateKey(new Date()), {
+      autoExport: true,
+      notify: true,
+      navigate,
+    });
+    if (res.generated.length > 0) broadcastDataChanged();
+    return res;
   });
 }

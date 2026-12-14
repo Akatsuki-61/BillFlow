@@ -7,6 +7,7 @@ import {
   invoicePayments,
   invoicePaymentCorrections,
 } from "../db/schema";
+import { chunkArray, parseClientSnapshot } from "./shared";
 import type { Currency, InvoiceSummary } from "../../src/types/billing";
 
 /** Keep document snapshots, receipt references and item prices out of the workspace index. */
@@ -57,20 +58,7 @@ export function listInvoiceSummaries(
     .all();
   const byId = new Map<string, InvoiceSummary>();
   for (const { clientSnapshot, ...row } of rows) {
-    let snapshot: {
-      name?: string;
-      email?: string;
-      phone?: string;
-      whatsappPhone?: string;
-      driveUrl?: string;
-      contactPerson?: string;
-      category?: string;
-    } | null = null;
-    try {
-      if (clientSnapshot) snapshot = JSON.parse(clientSnapshot);
-    } catch {
-      /* Legacy snapshots can be malformed. Use the directory values. */
-    }
+    const snapshot = parseClientSnapshot(clientSnapshot);
     byId.set(row.id, {
       ...row,
       clientName: snapshot?.name || row.clientName || "Unknown Client",
@@ -81,13 +69,11 @@ export function listInvoiceSummaries(
       clientWhatsAppPhone: row.clientId
         ? row.clientWhatsAppPhone
         : snapshot?.whatsappPhone,
-      clientDriveUrl: snapshot?.driveUrl,
+      clientDriveUrl: snapshot?.driveUrl ?? undefined,
       itemDescriptions: [],
     });
   }
-  const keys = [...byId.keys()];
-  for (let offset = 0; offset < keys.length; offset += 500) {
-    const batch = keys.slice(offset, offset + 500);
+  for (const batch of chunkArray([...byId.keys()])) {
     for (const row of db
       .select({ id: invoiceItems.invoiceId, text: invoiceItems.description })
       .from(invoiceItems)

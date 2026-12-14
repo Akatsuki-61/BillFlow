@@ -19,7 +19,7 @@ export function taskProgress(
   );
 }
 
-export const SHORT_MONTHS = [
+const SHORT_MONTHS = [
   "Jan",
   "Feb",
   "Mar",

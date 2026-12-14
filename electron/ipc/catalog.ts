@@ -5,8 +5,8 @@ import { eq, desc, isNull, isNotNull } from "drizzle-orm";
 import { getDb } from "../db";
 import { catalogItems, invoices } from "../db/schema";
 import { newCatalogItemSchema, catalogItemPatchSchema } from "../validation";
-import { recordId } from "../workflow-validation";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
+import { purgeTableTrash, setTableTrash } from "./shared";
 import type {
   CatalogItem,
   NewCatalogItemInput,
@@ -95,51 +95,23 @@ export function setCatalogTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(catalogItems)
-        .where(eq(catalogItems.id, id))
-        .get();
-      if (!existing) throw new AppError("NOT_FOUND", "Catalog item not found.");
-      if (Boolean(existing.trashedAt) === trash) continue;
-      tx.update(catalogItems)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(catalogItems.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(catalogItems, idsInput, trash, "Catalog item not found.");
 }
 
 export function purgeTrashedCatalogItems(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(catalogItems)
-        .where(eq(catalogItems.id, id))
-        .get();
-      if (!existing) throw new AppError("NOT_FOUND", "Catalog item not found.");
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move catalog items to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash(catalogItems, idsInput, {
+    notFoundMessage: "Catalog item not found.",
+    notTrashedMessage:
+      "Move catalog items to Trash before deleting them permanently.",
+    deleteInTx: (tx, id) => {
       tx.update(invoices)
         .set({ catalogItemId: null })
         .where(eq(invoices.catalogItemId, id))
         .run();
       tx.delete(catalogItems).where(eq(catalogItems.id, id)).run();
-    }
-    return { success: true, deletedCount: ids.length };
+    },
   });
 }
 
@@ -206,45 +178,29 @@ export function bulkImportCatalogItems(input: NewCatalogItemInput[]) {
 export function registerCatalogHandlers(broadcast: () => void) {
   ipcMain.handle("catalog:list", () => listCatalogItems());
   ipcMain.handle("catalog:create", (_event, input: NewCatalogItemInput) => {
-    try {
-      const result = createCatalogItem(input);
-      broadcast();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = createCatalogItem(input);
+    broadcast();
+    return result;
   });
   ipcMain.handle(
     "catalog:update",
     (_event, id: string, patch: CatalogItemPatchInput) => {
-      try {
-        const result = updateCatalogItem(id, patch);
-        broadcast();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = updateCatalogItem(id, patch);
+      broadcast();
+      return result;
     },
   );
   ipcMain.handle("catalog:remove", (_event, id: string) => {
-    try {
-      const result = removeCatalogItem(id);
-      broadcast();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = removeCatalogItem(id);
+    broadcast();
+    return result;
   });
   ipcMain.handle(
     "catalog:bulkImport",
     (_event, input: NewCatalogItemInput[]) => {
-      try {
-        const result = bulkImportCatalogItems(input);
-        broadcast();
-        return result;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const result = bulkImportCatalogItems(input);
+      broadcast();
+      return result;
     },
   );
 }

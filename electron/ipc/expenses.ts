@@ -8,6 +8,7 @@ import { expenses, attachments } from "../db/schema";
 import { newExpenseSchema, expensePatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError } from "./errors";
+import { purgeTableTrash, setTableTrash } from "./shared";
 import type {
   ExpenseItem,
   NewExpenseInput,
@@ -195,53 +196,22 @@ export function setExpenseTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(expenses)
-        .where(eq(expenses.id, id))
-        .get();
-      if (!existing)
-        throw new AppError("NOT_FOUND", "Expense record not found.");
-      if (Boolean(existing.trashedAt) === trash) continue;
-      tx.update(expenses)
-        .set({ trashedAt: trash ? now : null })
-        .where(eq(expenses.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(expenses, idsInput, trash, "Expense record not found.");
 }
 
 export function purgeTrashedExpenses(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  const deletedCount = getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(expenses)
-        .where(eq(expenses.id, id))
-        .get();
-      if (!existing)
-        throw new AppError("NOT_FOUND", "Expense record not found.");
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move expenses to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash(expenses, idsInput, {
+    notFoundMessage: "Expense record not found.",
+    notTrashedMessage:
+      "Move expenses to Trash before deleting them permanently.",
+    deleteInTx: (tx, id) => {
       tx.delete(attachments).where(eq(attachments.expenseId, id)).run();
       tx.delete(expenses).where(eq(expenses.id, id)).run();
-    }
-    return ids.length;
+    },
+    afterCommit: reclaimUnreferencedReceipts,
   });
-  reclaimUnreferencedReceipts();
-  return { success: true, deletedCount };
 }
 
 export function removeExpense(

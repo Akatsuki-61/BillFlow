@@ -1,11 +1,7 @@
 "use client";
-import { useReportingData, ReportingGuard } from "@/context/ReportingContext";
-
-import { calculateFinancials } from "@/lib/financials";
+import { ReportingGuard } from "@/context/ReportingContext";
 import { formatCents } from "@/lib/format";
-
 import { Dialog } from "@/components/ui/Dialog";
-
 import React, { useState, useRef } from "react";
 import {
   SlidersHorizontal,
@@ -21,18 +17,42 @@ import {
   Switch,
 } from "@/components/ui/Workspace";
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import { ToastBanner } from "@/components/ui/ToastBanner";
 import { m } from "motion/react";
 import { SPRING_NAV_GLIDE } from "@/lib/motion";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { WidgetRenderer } from "@/components/dashboard/WidgetRenderer";
-import { DashboardMetricsProvider } from "@/components/dashboard/DashboardMetricsContext";
+import {
+  DashboardMetricsProvider,
+  useDashboardMetrics,
+} from "@/components/dashboard/DashboardMetricsContext";
 import { useWidgetContext } from "@/context/WidgetContext";
-import { canPinToDashboard, WIDGET_CATALOG } from "@/lib/widgets/widgetDefinitions";
+import {
+  canPinToDashboard,
+  WIDGET_CATALOG,
+} from "@/lib/widgets/widgetDefinitions";
 import { Timeframe } from "@/types/analytics";
 import type { DashboardPeriod } from "@/types/dashboard";
 import "./analytics.css";
 import { CashflowForecast } from "./CashflowForecast";
+
+function AverageBilledCard({ timeframe }: { timeframe: Timeframe }) {
+  const { financials, activeCurrency } = useDashboardMetrics();
+  const { averageBilledPerClientCents, billedClientCount } = financials;
+  return (
+    <section className="ui-card p-5 flex flex-col justify-between lg:col-span-3">
+      <div>
+        <h2 className="text-sm font-medium">Average billed value per client</h2>
+        <p className="summary-value mt-2">
+          {formatCents(averageBilledPerClientCents, activeCurrency)}
+        </p>
+      </div>
+      <p className="summary-caption mt-3 pt-3 border-t border-line-neutral-100">
+        This {timeframe.toLowerCase()} · {billedClientCount} billed{" "}
+        {billedClientCount === 1 ? "client" : "clients"} · {activeCurrency}
+      </p>
+    </section>
+  );
+}
 
 export default function AnalyticsView() {
   const {
@@ -46,8 +66,6 @@ export default function AnalyticsView() {
     moveAnalyticsWidget,
     showAllAnalytics,
     resetToDefaults,
-    toastMessage,
-    toastAction,
     showToast,
   } = useWidgetContext();
 
@@ -86,7 +104,6 @@ export default function AnalyticsView() {
     }
   };
 
-  // Selected timeframe filter state: Month, Quarter, or Year
   const [timeframe, setTimeframe] = useState<Timeframe>("Quarter");
   const analyticsPeriod: DashboardPeriod =
     timeframe === "Month"
@@ -94,41 +111,18 @@ export default function AnalyticsView() {
       : timeframe === "Year"
         ? "year"
         : "quarter";
-  const { invoices, currency: activeCurrency } = useReportingData();
-  const { averageBilledPerClientCents, billedClientCount } = React.useMemo(
-    () =>
-      calculateFinancials({
-        invoices,
-        workOrders: [],
-        expenses: [],
-        currency: activeCurrency,
-        period: timeframe.toLowerCase(),
-      }),
-    [invoices, activeCurrency, timeframe],
-  );
   const [isCustomizeModalOpen, setIsCustomizeModalOpen] = useState(false);
 
-  // Context menu state
   const [contextMenu, setContextMenu] = useState<{
     isOpen: boolean;
     x: number;
     y: number;
     widgetId: string | null;
-  }>({
-    isOpen: false,
-    x: 0,
-    y: 0,
-    widgetId: null,
-  });
+  }>({ isOpen: false, x: 0, y: 0, widgetId: null });
 
   const handleContextMenu = (e: React.MouseEvent, widgetId: string) => {
     e.preventDefault();
-    setContextMenu({
-      isOpen: true,
-      x: e.clientX,
-      y: e.clientY,
-      widgetId,
-    });
+    setContextMenu({ isOpen: true, x: e.clientX, y: e.clientY, widgetId });
   };
 
   const closeContextMenu = () => {
@@ -161,7 +155,6 @@ export default function AnalyticsView() {
     });
   }
 
-  // Categorize visible widgets while preserving user-arranged order in analyticsWidgets
   const visibleWidgets = analyticsWidgets
     .map((id) => WIDGET_CATALOG.find((w) => w.id === id))
     .filter((w): w is NonNullable<typeof w> => Boolean(w));
@@ -173,20 +166,31 @@ export default function AnalyticsView() {
     (w) => !metricWidgets.includes(w) && !chartWidgets.includes(w),
   );
 
+  const sections = [
+    {
+      title: `Key Business Indicators · This ${timeframe}`,
+      badge: `${metricWidgets.length} KPIs active`,
+      hint: "Right-click or drag any widget to pin it to your Overview",
+      gridClass: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+      widgets: metricWidgets,
+    },
+    {
+      title: "Financial Velocity & Profit Trajectory",
+      badge: "Interactive Visualizations",
+      hint: "Rolling cashflow intake, contractor disbursements, and retained net earnings",
+      gridClass: "grid-cols-1 lg:grid-cols-2",
+      widgets: chartWidgets,
+    },
+    {
+      title: "Operational Feeds & Account Health",
+      badge: `${otherWidgets.length} Feeds active`,
+      gridClass: "grid-cols-1 lg:grid-cols-2",
+      widgets: otherWidgets,
+    },
+  ];
+
   return (
     <div className="workspace-page motion-page analytics-page-container">
-      {/* Toast Feedback Notification */}
-      <MotionPresence>
-        {toastMessage && (
-          <ToastBanner
-            key={toastMessage}
-            message={toastMessage}
-            action={toastAction}
-          />
-        )}
-      </MotionPresence>
-
-      {/* Right Click Context Menu */}
       <ContextMenu
         isOpen={contextMenu.isOpen}
         x={contextMenu.x}
@@ -195,7 +199,6 @@ export default function AnalyticsView() {
         items={contextMenuItems}
       />
 
-      {/* Top Header */}
       <PageHeader title="Analytics">
         <div className="analytics-header-controls">
           <SegmentedControl
@@ -207,7 +210,6 @@ export default function AnalyticsView() {
             )}
           />
 
-          {/* Customize Analytics Button */}
           <Button
             variant="secondary"
             onClick={() => setIsCustomizeModalOpen(true)}
@@ -219,183 +221,82 @@ export default function AnalyticsView() {
         </div>
       </PageHeader>
 
-      <ReportingGuard>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <section className="ui-card p-5 flex flex-col justify-between lg:col-span-3">
-            <div>
-              <h2 className="text-sm font-medium">
-                Average billed value per client
-              </h2>
-              <p className="summary-value mt-2">
-                {formatCents(averageBilledPerClientCents, activeCurrency)}
-              </p>
+      <DashboardMetricsProvider period={analyticsPeriod}>
+        <ReportingGuard>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <AverageBilledCard timeframe={timeframe} />
+            <div className="lg:col-span-9 min-w-0">
+              <CashflowForecast />
             </div>
-            <p className="summary-caption mt-3 pt-3 border-t border-line-neutral-100">
-              This {timeframe.toLowerCase()} · {billedClientCount} billed{" "}
-              {billedClientCount === 1 ? "client" : "clients"} · {activeCurrency}
+          </div>
+        </ReportingGuard>
+
+        {visibleWidgets.length === 0 ? (
+          <div className="p-12 text-center bg-surface rounded-2xl border border-dashed border-line-neutral-300">
+            <EyeOff className="w-10 h-10 text-content-neutral-400 mx-auto mb-3" />
+            <h3 className="text-base font-semibold text-content-neutral-900">
+              All analytics widgets are currently hidden
+            </h3>
+            <p className="text-xs text-content-neutral-500 mt-1 max-w-md mx-auto">
+              You can re-enable any of the {WIDGET_CATALOG.length} business
+              metrics, charts, and feeds from the widget customizer.
             </p>
-          </section>
-          <div className="lg:col-span-9 min-w-0">
-            <CashflowForecast />
+            <Button
+              variant="primary"
+              onClick={showAllAnalytics}
+              className="mt-4"
+            >
+              Show All ({WIDGET_CATALOG.length}) Widgets
+            </Button>
           </div>
-        </div>
-      </ReportingGuard>
-
-      {/* Empty State when all widgets are hidden */}
-      {visibleWidgets.length === 0 ? (
-        <div className="p-12 text-center bg-surface rounded-2xl border border-dashed border-line-neutral-300">
-          <EyeOff className="w-10 h-10 text-content-neutral-400 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-content-neutral-900">
-            All analytics widgets are currently hidden
-          </h3>
-          <p className="text-xs text-content-neutral-500 mt-1 max-w-md mx-auto">
-            You can re-enable any of the {WIDGET_CATALOG.length} business
-            metrics, charts, and feeds from the widget customizer.
-          </p>
-          <Button variant="primary" onClick={showAllAnalytics} className="mt-4">
-            Show All ({WIDGET_CATALOG.length}) Widgets
-          </Button>
-        </div>
-      ) : (
-        <DashboardMetricsProvider period={analyticsPeriod}>
+        ) : (
           <div className="space-y-6">
-            {/* Section 1: KPI Metrics Bento Grid */}
-          {metricWidgets.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                    Key Business Indicators · This {timeframe}
-                  </h2>
-                  <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
-                    {metricWidgets.length} KPIs active
-                  </span>
-                </div>
-                <p className="text-[12px] text-content-neutral-400 hidden sm:block">
-                  Right-click or drag any widget to pin it to your Overview
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                {metricWidgets.map((w) => (
-                  <m.div
-                    key={w.id}
-                    layout="position"
-                    transition={SPRING_NAV_GLIDE}
-                    className="h-full"
-                    onDragOver={(e) => handleTileDragOver(e, w.id)}
-                    onDrop={(e) => handleTileDrop(e, w.id)}
-                  >
-                    <WidgetRenderer
-                      widgetId={w.id}
-                      source="analytics"
-                      period={
-                        timeframe === "Month"
-                          ? "month"
-                          : timeframe === "Year"
-                            ? "year"
-                            : "quarter"
-                      }
-                      isDraggable={true}
-                      onContextMenu={handleContextMenu}
-                    />
-                  </m.div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Section 2: Charts & Visualizations */}
-          {chartWidgets.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                    Financial Velocity & Profit Trajectory
-                  </h2>
-                  <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
-                    Interactive Visualizations
-                  </span>
-                </div>
-                <p className="text-[12px] text-content-neutral-400 hidden sm:block">
-                  Rolling cashflow intake, contractor disbursements, and
-                  retained net earnings
-                </p>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-                {chartWidgets.map((w) => (
-                  <m.div
-                    key={w.id}
-                    layout="position"
-                    transition={SPRING_NAV_GLIDE}
-                    onDragOver={(e) => handleTileDragOver(e, w.id)}
-                    onDrop={(e) => handleTileDrop(e, w.id)}
-                    className="h-full"
-                  >
-                    <WidgetRenderer
-                      widgetId={w.id}
-                      source="analytics"
-                      period={
-                        timeframe === "Month"
-                          ? "month"
-                          : timeframe === "Year"
-                            ? "year"
-                            : "quarter"
-                      }
-                      isDraggable={true}
-                      onContextMenu={handleContextMenu}
-                    />
-                  </m.div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Section 3: Operational Feeds, Alerts & Gauges */}
-          {otherWidgets.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                    Operational Feeds & Account Health
-                  </h2>
-                  <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
-                    {otherWidgets.length} Feeds active
-                  </span>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-                {otherWidgets.map((w) => (
-                  <m.div
-                    key={w.id}
-                    layout="position"
-                    transition={SPRING_NAV_GLIDE}
-                    className="h-full"
-                    onDragOver={(e) => handleTileDragOver(e, w.id)}
-                    onDrop={(e) => handleTileDrop(e, w.id)}
-                  >
-                    <WidgetRenderer
-                      widgetId={w.id}
-                      source="analytics"
-                      period={
-                        timeframe === "Month"
-                          ? "month"
-                          : timeframe === "Year"
-                            ? "year"
-                            : "quarter"
-                      }
-                      isDraggable={true}
-                      onContextMenu={handleContextMenu}
-                    />
-                  </m.div>
-                ))}
-              </div>
-            </div>
-          )}
+            {sections.map(
+              (section) =>
+                section.widgets.length > 0 && (
+                  <div key={section.title} className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
+                          {section.title}
+                        </h2>
+                        <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
+                          {section.badge}
+                        </span>
+                      </div>
+                      {section.hint && (
+                        <p className="text-[12px] text-content-neutral-400 hidden sm:block">
+                          {section.hint}
+                        </p>
+                      )}
+                    </div>
+                    <div className={`grid ${section.gridClass} gap-4 items-stretch`}>
+                      {section.widgets.map((w) => (
+                        <m.div
+                          key={w.id}
+                          layout="position"
+                          transition={SPRING_NAV_GLIDE}
+                          className="h-full"
+                          onDragOver={(e) => handleTileDragOver(e, w.id)}
+                          onDrop={(e) => handleTileDrop(e, w.id)}
+                        >
+                          <WidgetRenderer
+                            widgetId={w.id}
+                            source="analytics"
+                            period={analyticsPeriod}
+                            isDraggable={true}
+                            onContextMenu={handleContextMenu}
+                          />
+                        </m.div>
+                      ))}
+                    </div>
+                  </div>
+                ),
+            )}
           </div>
-        </DashboardMetricsProvider>
-      )}
+        )}
+      </DashboardMetricsProvider>
 
-      {/* CUSTOMIZE ANALYTICS WIDGETS MODAL */}
       <MotionPresence>
         {isCustomizeModalOpen && (
           <Dialog onClose={() => setIsCustomizeModalOpen(false)} width={960}>
@@ -411,7 +312,6 @@ export default function AnalyticsView() {
               </div>
             </div>
             <div className="app-dialog-body">
-              {/* Central Widget Storage Banner shown inside Customize modal */}
               <div className="mb-4 flex items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-accent-faint/80 dark:bg-accent-soft/40 border border-border-accent/70 dark:border-border-accent/50 text-xs text-content-neutral-900">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <SlidersHorizontal className="w-4 h-4 text-accent shrink-0" />
@@ -426,7 +326,6 @@ export default function AnalyticsView() {
                 </span>
               </div>
 
-              {/* Widget List */}
               <div className="divide-y divide-line-neutral-100 dark:divide-line-neutral-800/80">
                 {WIDGET_CATALOG.map((widget) => {
                   const isVisible = analyticsWidgets.includes(widget.id);
@@ -461,13 +360,11 @@ export default function AnalyticsView() {
                           <Button
                             size="small"
                             variant={isPinned ? "secondary" : "ghost"}
-                            onClick={() => {
-                              if (isPinned) {
-                                removeFromDashboard(widget.id);
-                              } else {
-                                pinToDashboard(widget.id);
-                              }
-                            }}
+                            onClick={() =>
+                              isPinned
+                                ? removeFromDashboard(widget.id)
+                                : pinToDashboard(widget.id)
+                            }
                             title={
                               isPinned
                                 ? "Remove from Dashboard"
@@ -487,8 +384,6 @@ export default function AnalyticsView() {
                   );
                 })}
               </div>
-
-              {/* Modal Actions */}
             </div>
             <div className="app-dialog-footer">
               <Button

@@ -108,6 +108,45 @@ async function connectAppleCalendar() {
   return null;
 }
 
+export function presentNativeNotification(options: {
+  title: string;
+  body: string;
+  onClick?: () => void;
+  inbox?: { href?: string; variant?: "success" | "info" | "error" };
+}): boolean {
+  try {
+    if (
+      typeof Notification !== "function" ||
+      (typeof Notification.isSupported === "function" &&
+        !Notification.isSupported())
+    ) {
+      return false;
+    }
+    const icon = resolveNotificationIcon();
+    const note = new Notification({
+      title: options.title,
+      body: options.body,
+      ...(icon ? { icon } : {}),
+    });
+    if (options.onClick && typeof note.on === "function") {
+      note.on("click", options.onClick);
+    }
+    if (typeof note.show === "function") note.show();
+    if (options.inbox) {
+      emitNotificationInboxEntry({
+        title: options.title,
+        detail: options.body,
+        href: options.inbox.href,
+        variant: options.inbox.variant,
+        deliveredVia: "native",
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function setDesktopNotificationsEnabled(enabled: boolean): string | null {
   if (enabled) {
     // Electron 44 initializes its macOS notification authorization request
@@ -124,28 +163,14 @@ export function setDesktopNotificationsEnabled(enabled: boolean): string | null 
       .where(eq(appSetup.id, 1))
       .run();
 
-    if (
-      process.env.BILLFLOW_VERIFY_HIDDEN !== "1" &&
-      typeof Notification === "function" &&
-      (typeof Notification.isSupported !== "function" ||
-        Notification.isSupported())
-    ) {
-      try {
-        const icon = resolveNotificationIcon();
-        const note = new Notification({
-          title: "BillFlow",
-          body:
-            process.platform === "win32"
-              ? "Windows notifications are enabled."
-              : "System notifications are enabled.",
-          ...(icon ? { icon } : {}),
-        });
-        if (typeof note.show === "function") {
-          note.show();
-        }
-      } catch {
-        // Non-fatal if OS rejects notification presenter in headless/test mode
-      }
+    if (process.env.BILLFLOW_VERIFY_HIDDEN !== "1") {
+      presentNativeNotification({
+        title: "BillFlow",
+        body:
+          process.platform === "win32"
+            ? "Windows notifications are enabled."
+            : "System notifications are enabled.",
+      });
     }
     return null;
   }

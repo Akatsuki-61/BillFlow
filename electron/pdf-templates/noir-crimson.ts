@@ -246,17 +246,6 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
       font-weight: 800;
       line-height: 1.15;
     }
-    .desc-sub {
-      font-size: 9.5px;
-      margin-top: 1px;
-      line-height: 1.1;
-    }
-    .row-pill .desc-sub {
-      color: rgba(255, 255, 255, 0.85);
-    }
-    .row-transparent .desc-sub {
-      color: #A1A1AA;
-    }
     .col-price {
       width: 17%;
       text-align: right;
@@ -289,34 +278,6 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
       align-items: flex-start;
       margin-top: 24px;
       padding: 0 50px;
-    }
-    .payment-side {
-      width: 46%;
-      text-align: left;
-    }
-    .payment-title {
-      font-size: 12.5px;
-      font-weight: 800;
-      color: #D9383A;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 8px;
-    }
-    .payment-info {
-      font-size: 11px;
-      color: #A1A1AA;
-      line-height: 1.6;
-    }
-    .payment-info strong {
-      color: #FFFFFF;
-      font-weight: 700;
-    }
-    .summary-divider {
-      width: 1.5px;
-      height: 100px;
-      background: rgba(217, 56, 58, 0.4);
-      margin: 0 16px;
-      flex-shrink: 0;
     }
     .totals-side {
       width: 46%;
@@ -364,26 +325,6 @@ export function buildInvoiceHtmlNoirCrimson(data: InvoicePdfPayload): string {
       font-size: 26px;
       font-weight: 900;
       color: #D9383A;
-    }
-
-    /* CENTERED SIGNATURE */
-    .signature-section {
-      text-align: center;
-      margin: 18px 0 12px 0;
-    }
-    .sig-name {
-      font-size: 14px;
-      font-weight: 800;
-      color: #FFFFFF;
-      margin-top: 4px;
-    }
-    .sig-title {
-      font-size: 10px;
-      font-weight: 600;
-      color: #A1A1AA;
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      margin-top: 2px;
     }
 
     /* TERMS & CONDITIONS CONTAINER */

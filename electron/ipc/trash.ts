@@ -21,7 +21,6 @@ import {
   workOrders,
 } from "../db/schema";
 import { recordId } from "../workflow-validation";
-import { formatError } from "./errors";
 import {
   listInvoicesWithClient,
   purgeTrashedInvoices,
@@ -316,64 +315,52 @@ export function listAllTrash(): UnifiedTrashList {
   };
 }
 
+const TRASH_DOMAIN_OPS: Record<
+  TrashItemKind,
+  {
+    setTrash: (ids: string[], trash: boolean) => { success: boolean };
+    purge: (ids: string[]) => { success: boolean; deletedCount: number };
+  }
+> = {
+  invoice: { setTrash: setInvoiceTrash, purge: purgeTrashedInvoices },
+  client: { setTrash: setClientTrash, purge: purgeTrashedClients },
+  catalog: { setTrash: setCatalogTrash, purge: purgeTrashedCatalogItems },
+  expense: { setTrash: setExpenseTrash, purge: purgeTrashedExpenses },
+  vendor: { setTrash: setVendorTrash, purge: purgeTrashedVendors },
+  workOrder: { setTrash: setWorkOrderTrash, purge: purgeTrashedWorkOrders },
+  task: {
+    setTrash: (ids, trash) => {
+      if (trash) deleteTasks(ids);
+      else restoreTasksByIds(ids);
+      return { success: true };
+    },
+    purge: purgeTrashedTasks,
+  },
+  quote: { setTrash: setQuoteTrash, purge: purgeTrashedQuotes },
+  recurring: {
+    setTrash: setRecurringRuleTrash,
+    purge: purgeTrashedRecurringRules,
+  },
+};
+
 export function moveItemsToTrash(
   kindInput: TrashItemKind,
   idsInput: string[],
 ): { success: boolean } {
-  const kind = trashKindSchema.parse(kindInput);
-  const ids = [...new Set(trashIdsSchema.parse(idsInput))];
-
-  switch (kind) {
-    case "invoice":
-      return setInvoiceTrash(ids, true);
-    case "client":
-      return setClientTrash(ids, true);
-    case "catalog":
-      return setCatalogTrash(ids, true);
-    case "expense":
-      return setExpenseTrash(ids, true);
-    case "vendor":
-      return setVendorTrash(ids, true);
-    case "workOrder":
-      return setWorkOrderTrash(ids, true);
-    case "task":
-      deleteTasks(ids);
-      return { success: true };
-    case "quote":
-      return setQuoteTrash(ids, true);
-    case "recurring":
-      return setRecurringRuleTrash(ids, true);
-  }
+  return TRASH_DOMAIN_OPS[trashKindSchema.parse(kindInput)].setTrash(
+    [...new Set(trashIdsSchema.parse(idsInput))],
+    true,
+  );
 }
 
 export function restoreItemsFromTrash(
   kindInput: TrashItemKind,
   idsInput: string[],
 ): { success: boolean } {
-  const kind = trashKindSchema.parse(kindInput);
-  const ids = [...new Set(trashIdsSchema.parse(idsInput))];
-
-  switch (kind) {
-    case "invoice":
-      return setInvoiceTrash(ids, false);
-    case "client":
-      return setClientTrash(ids, false);
-    case "catalog":
-      return setCatalogTrash(ids, false);
-    case "expense":
-      return setExpenseTrash(ids, false);
-    case "vendor":
-      return setVendorTrash(ids, false);
-    case "workOrder":
-      return setWorkOrderTrash(ids, false);
-    case "task":
-      restoreTasksByIds(ids);
-      return { success: true };
-    case "quote":
-      return setQuoteTrash(ids, false);
-    case "recurring":
-      return setRecurringRuleTrash(ids, false);
-  }
+  return TRASH_DOMAIN_OPS[trashKindSchema.parse(kindInput)].setTrash(
+    [...new Set(trashIdsSchema.parse(idsInput))],
+    false,
+  );
 }
 
 export function purgeItemsFromTrash(
@@ -391,36 +378,7 @@ export function purgeItemsFromTrash(
   for (const kind of PURGE_ORDER) {
     const set = grouped.get(kind);
     if (!set || set.size === 0) continue;
-    const ids = [...set];
-    switch (kind) {
-      case "invoice":
-        deletedCount += purgeTrashedInvoices(ids).deletedCount;
-        break;
-      case "client":
-        deletedCount += purgeTrashedClients(ids).deletedCount;
-        break;
-      case "catalog":
-        deletedCount += purgeTrashedCatalogItems(ids).deletedCount;
-        break;
-      case "expense":
-        deletedCount += purgeTrashedExpenses(ids).deletedCount;
-        break;
-      case "vendor":
-        deletedCount += purgeTrashedVendors(ids).deletedCount;
-        break;
-      case "workOrder":
-        deletedCount += purgeTrashedWorkOrders(ids).deletedCount;
-        break;
-      case "task":
-        deletedCount += purgeTrashedTasks(ids).deletedCount;
-        break;
-      case "quote":
-        deletedCount += purgeTrashedQuotes(ids).deletedCount;
-        break;
-      case "recurring":
-        deletedCount += purgeTrashedRecurringRules(ids).deletedCount;
-        break;
-    }
+    deletedCount += TRASH_DOMAIN_OPS[kind].purge([...set]).deletedCount;
   }
 
   return { success: true, deletedCount };
@@ -440,57 +398,32 @@ export function emptyTrash(
 }
 
 export function registerTrashHandlers(broadcastDataChanged: () => void) {
-  ipcMain.handle("trash:list", () => {
-    try {
-      return listAllTrash();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("trash:list", () => listAllTrash());
 
-  ipcMain.handle(
-    "trash:move",
-    (_event, kind: TrashItemKind, ids: string[]) => {
-      try {
-        const result = moveItemsToTrash(kind, ids);
-        broadcastDataChanged();
-        return result;
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
-  );
+  ipcMain.handle("trash:move", (_event, kind: TrashItemKind, ids: string[]) => {
+    const result = moveItemsToTrash(kind, ids);
+    broadcastDataChanged();
+    return result;
+  });
 
   ipcMain.handle(
     "trash:restore",
     (_event, kind: TrashItemKind, ids: string[]) => {
-      try {
-        const result = restoreItemsFromTrash(kind, ids);
-        broadcastDataChanged();
-        return result;
-      } catch (err) {
-        throw formatError(err);
-      }
+      const result = restoreItemsFromTrash(kind, ids);
+      broadcastDataChanged();
+      return result;
     },
   );
 
   ipcMain.handle("trash:purge", (_event, targets: TrashTarget[]) => {
-    try {
-      const result = purgeItemsFromTrash(targets);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const result = purgeItemsFromTrash(targets);
+    broadcastDataChanged();
+    return result;
   });
 
   ipcMain.handle("trash:empty", (_event, kind?: TrashItemKind) => {
-    try {
-      const result = emptyTrash(kind);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const result = emptyTrash(kind);
+    broadcastDataChanged();
+    return result;
   });
 }

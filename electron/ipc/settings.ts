@@ -2,7 +2,6 @@ import { DEFAULT_INVOICE_DUE_DAYS } from "../../src/lib/invoice-terms";
 import { z } from "zod";
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { escapeCsvField } from "../../src/lib/csv-export";
 import { restoreBackupArchive, writeBackupArchiveInBackground } from "../backup-archive";
 import { dialog, shell } from "electron";
@@ -21,7 +20,10 @@ import {
 } from "../db";
 import { settings, userProfiles } from "../db/schema";
 import { updateSettingsSchema } from "../validation";
-import { formatError } from "./errors";
+import {
+  createSenderTokenStore,
+  recordWorkspaceBackupRevision,
+} from "./shared";
 import type {
   AppSettings,
   UpdateSettingsInput,
@@ -152,11 +154,7 @@ export async function saveWorkspaceBackup() {
   const revision = readBackupState().revision;
   await writeBackupArchiveInBackground(result.filePath);
   workspace.assertCurrent();
-  getSqlite()
-    .prepare(
-      "UPDATE workspace_backup_state SET backup_revision = ?, last_backup_at = ? WHERE id = 1",
-    )
-    .run(revision, new Date().toISOString());
+  recordWorkspaceBackupRevision(revision);
   return { success: true, filePath: result.filePath };
 }
 
@@ -211,45 +209,12 @@ export async function saveWorkspaceCsv() {
   return { success: true, filePath: result.filePath };
 }
 
-interface BackupSelection {
-  sender: Electron.WebContents;
-  workspace: ReturnType<typeof captureWorkspace>;
-  filePath: string;
-  expires: number;
-}
-const backupSelections = new Map<string, BackupSelection>();
-const observedBackupSenders = new WeakSet<Electron.WebContents>();
-
-function expireBackupSelectionsOnNavigation(sender: Electron.WebContents) {
-  if (observedBackupSenders.has(sender)) return;
-  observedBackupSenders.add(sender);
-  const revoke = () => {
-    for (const [token, entry] of backupSelections) {
-      if (entry.sender === sender) backupSelections.delete(token);
-    }
-  };
-  sender.on("did-start-navigation", (event) => {
-    if (event.isMainFrame) revoke();
-  });
-  sender.once("destroyed", revoke);
-}
-
-function resolveBackupSelection(
-  sender: Electron.WebContents,
-  tokenInput: string,
-): BackupSelection {
-  const token = z.string().uuid().parse(tokenInput);
-  const entry = backupSelections.get(token);
-  if (
-    !entry ||
-    entry.sender !== sender ||
-    entry.expires < Date.now()
-  ) {
-    throw new Error("Choose the backup file again before continuing.");
-  }
-  entry.workspace.assertCurrent();
-  return entry;
-}
+const backupModeSchema = z.enum(["replace", "merge"]);
+const backupSelections = createSenderTokenStore<{ filePath: string }>({
+  maxSize: 8,
+  ttlMs: 10 * 60 * 1000,
+  expiredMessage: "Choose the backup file again before continuing.",
+});
 
 function stageValidatedBackupPath(
   sender: Electron.WebContents,
@@ -258,19 +223,7 @@ function stageValidatedBackupPath(
   mode: "replace" | "merge",
 ) {
   const preview = restoreBackupArchive(filePath, mode, { preview: true });
-  for (const [key, entry] of backupSelections) {
-    if (entry.expires < Date.now()) backupSelections.delete(key);
-  }
-  if (backupSelections.size >= 8) {
-    backupSelections.delete(backupSelections.keys().next().value!);
-  }
-  const token = randomUUID();
-  backupSelections.set(token, {
-    sender,
-    workspace,
-    filePath,
-    expires: Date.now() + 10 * 60 * 1000,
-  });
+  const token = backupSelections.put(sender, workspace, { filePath });
   const stat = fs.statSync(filePath);
   return {
     canceled: false as const,
@@ -290,7 +243,7 @@ export function stageBackupFileFromPath(
   filePath: string,
   mode?: "replace" | "merge",
 ) {
-  const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
+  const parsedMode = backupModeSchema.parse(mode || "replace");
   if (
     typeof filePath !== "string" ||
     !path.isAbsolute(filePath) ||
@@ -299,7 +252,7 @@ export function stageBackupFileFromPath(
     throw new Error("Drop a local BillFlow backup file.");
   }
   const workspace = captureWorkspace();
-  expireBackupSelectionsOnNavigation(event.sender);
+  backupSelections.observe(event.sender);
   return stageValidatedBackupPath(
     event.sender,
     workspace,
@@ -309,175 +262,108 @@ export function stageBackupFileFromPath(
 }
 
 export function registerSettingsHandlers(broadcastDataChanged: () => void) {
-  ipcMain.handle("settings:get", async () => {
-    try {
-      return getOrCreateSettings();
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("settings:get", () => getOrCreateSettings());
+
+  ipcMain.handle("settings:update", (_event, patch: UpdateSettingsInput) => {
+    const res = updateSettings(patch);
+    broadcastDataChanged();
+    return res;
   });
 
-  ipcMain.handle(
-    "settings:update",
-    async (_event, patch: UpdateSettingsInput) => {
-      try {
-        const res = updateSettings(patch);
-        broadcastDataChanged();
-        return res;
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
-  );
+  ipcMain.handle("settings:getDbPath", () => getDatabasePath());
 
-  ipcMain.handle("settings:getDbPath", async () => {
-    try {
-      return getDatabasePath();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
-
-  ipcMain.handle("settings:revealDbFile", async () => {
-    try {
-      const dbPath = getDatabasePath();
-      shell.showItemInFolder(dbPath);
-      return { success: true };
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("settings:revealDbFile", () => {
+    shell.showItemInFolder(getDatabasePath());
+    return { success: true };
   });
 
   ipcMain.handle("settings:saveBackup", async () => {
-    try {
-      const result = await saveWorkspaceBackup();
-      if (result.success) broadcastDataChanged();
-      return result;
-    } catch (error) {
-      throw formatError(error);
-    }
+    const result = await saveWorkspaceBackup();
+    if (result.success) broadcastDataChanged();
+    return result;
   });
 
-  ipcMain.handle("settings:exportCsv", async () => {
-    try {
-      return await saveWorkspaceCsv();
-    } catch (error) {
-      throw formatError(error);
-    }
-  });
+  ipcMain.handle("settings:exportCsv", () => saveWorkspaceCsv());
 
   ipcMain.handle(
     "settings:chooseBackupFile",
     async (event, mode?: "replace" | "merge") => {
-      try {
-        const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
-        const workspace = captureWorkspace();
-        expireBackupSelectionsOnNavigation(event.sender);
-        const result = await dialog.showOpenDialog({
-          title: "Choose BillFlow Backup File",
-          properties: ["openFile"],
-          filters: [{ name: "BillFlow Backup", extensions: ["billflowbak", "json"] }],
-        });
-        workspace.assertCurrent();
-        if (result.canceled || !result.filePaths[0]) {
-          return { canceled: true as const };
-        }
-        return stageValidatedBackupPath(
-          event.sender,
-          workspace,
-          result.filePaths[0],
-          parsedMode,
-        );
-      } catch (error) {
-        throw formatError(error);
+      const parsedMode = backupModeSchema.parse(mode || "replace");
+      const workspace = captureWorkspace();
+      backupSelections.observe(event.sender);
+      const result = await dialog.showOpenDialog({
+        title: "Choose BillFlow Backup File",
+        properties: ["openFile"],
+        filters: [{ name: "BillFlow Backup", extensions: ["billflowbak", "json"] }],
+      });
+      workspace.assertCurrent();
+      if (result.canceled || !result.filePaths[0]) {
+        return { canceled: true as const };
       }
+      return stageValidatedBackupPath(
+        event.sender,
+        workspace,
+        result.filePaths[0],
+        parsedMode,
+      );
     },
   );
 
   ipcMain.handle(
     "settings:stageDroppedBackup",
-    (event, filePath: string, mode?: "replace" | "merge") => {
-      try {
-        return stageBackupFileFromPath(event, filePath, mode);
-      } catch (error) {
-        throw formatError(error);
-      }
-    },
+    (event, filePath: string, mode?: "replace" | "merge") =>
+      stageBackupFileFromPath(event, filePath, mode),
   );
 
   ipcMain.handle(
     "settings:preflightBackupFile",
     (event, token: string, mode?: "replace" | "merge") => {
-      try {
-        const parsedMode = z.enum(["replace", "merge"]).parse(mode || "replace");
-        const selection = resolveBackupSelection(event.sender, token);
-        return restoreBackupArchive(selection.filePath, parsedMode, { preview: true });
-      } catch (error) {
-        throw formatError(error);
-      }
+      const parsedMode = backupModeSchema.parse(mode || "replace");
+      const selection = backupSelections.resolve(event.sender, token, {
+        validateUuid: true,
+      });
+      return restoreBackupArchive(selection.filePath, parsedMode, {
+        preview: true,
+      });
     },
   );
 
   ipcMain.handle(
     "settings:importBackupFile",
     (event, token: string, mode?: "replace" | "merge") => {
-      try {
-        const parsedMode = z
-          .enum(["replace", "merge"])
-          .optional()
-          .parse(mode);
-        const parsedToken = z.string().uuid().parse(token);
-        const selection = resolveBackupSelection(event.sender, parsedToken);
-        backupSelections.delete(parsedToken);
-        const res = restoreBackupArchive(selection.filePath, parsedMode ?? "replace");
-        broadcastDataChanged();
-        return res;
-      } catch (error) {
-        throw formatError(error);
-      }
+      const parsedMode = backupModeSchema.optional().parse(mode);
+      const selection = backupSelections.resolve(event.sender, token, {
+        validateUuid: true,
+        consume: true,
+      });
+      const res = restoreBackupArchive(
+        selection.filePath,
+        parsedMode ?? "replace",
+      );
+      broadcastDataChanged();
+      return res;
     },
   );
 
   ipcMain.handle(
     "settings:preflight",
     (_event, payload: ExportDataPayload, mode?: "replace" | "merge") =>
-      importWorkspace(
-        payload,
-        z.enum(["replace", "merge"]).parse(mode || "replace"),
-        true,
-      ),
+      importWorkspace(payload, backupModeSchema.parse(mode || "replace"), true),
   );
-  ipcMain.handle("settings:export", async () => {
-    try {
-      return exportWorkspace();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("settings:export", () => exportWorkspace());
 
   ipcMain.handle(
     "settings:import",
-    async (_event, payload: ExportDataPayload, mode?: "replace" | "merge") => {
-      try {
-        const res = importWorkspace(
-          payload,
-          z.enum(["replace", "merge"]).optional().parse(mode),
-        );
-        broadcastDataChanged();
-        return res;
-      } catch (err) {
-        throw formatError(err);
-      }
+    (_event, payload: ExportDataPayload, mode?: "replace" | "merge") => {
+      const res = importWorkspace(payload, backupModeSchema.optional().parse(mode));
+      broadcastDataChanged();
+      return res;
     },
   );
 
-  ipcMain.handle("settings:reset", async () => {
-    try {
-      const res = resetWorkspace();
-      broadcastDataChanged();
-      return res;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("settings:reset", () => {
+    const res = resetWorkspace();
+    broadcastDataChanged();
+    return res;
   });
 }

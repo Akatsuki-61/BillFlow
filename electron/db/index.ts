@@ -1,10 +1,10 @@
-import { randomUUID } from "crypto";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { app } from "electron";
 import path from "path";
 import fs from "fs";
+import { atomicWrite } from "../atomic-write";
 import * as schema from "./schema";
 import { assertWorkspaceIntegrity } from "./integrity";
 import { catalogPriceSchema } from "../validation";
@@ -513,20 +513,7 @@ function backupBeforeUpgrade(
   if (latest >= Math.max(...entries.map((e) => e.when))) return;
   const backup = `${databasePath}.before-upgrade-${latest}.bak`;
   if (!fs.existsSync(backup)) {
-    const temporary = `${backup}.${randomUUID()}.tmp`;
-    let handle: number | undefined;
-    try {
-      handle = fs.openSync(temporary, "wx", 0o600);
-      if (process.platform !== "win32") fs.fchmodSync(handle, 0o600);
-      fs.writeFileSync(handle, sqlite.serialize());
-      fs.fsyncSync(handle);
-      fs.closeSync(handle);
-      handle = undefined;
-      fs.renameSync(temporary, backup);
-    } finally {
-      if (handle !== undefined) fs.closeSync(handle);
-      fs.rmSync(temporary, { force: true });
-    }
+    atomicWrite(backup, sqlite.serialize(), 0o600);
   }
 }
 function hardenPrivateFile(filePath: string) {
@@ -543,15 +530,10 @@ function hardenSqliteFiles(dbPath: string) {
   hardenPrivateFile(`${dbPath}-wal`);
   hardenPrivateFile(`${dbPath}-shm`);
 }
-export function initDatabase(customPath?: string, customMigrations?: string) {
-  startupError = null;
-  if (dbInstance && sqliteInstance) {
-    if (!customPath || customPath === activePath) {
-      return { db: dbInstance, sqlite: sqliteInstance };
-    }
-    closeDatabaseForTesting();
-  }
-  const dbPath = customPath || getRootDatabasePath();
+function openConfiguredWorkspaceDb(
+  dbPath: string,
+  customMigrations?: string,
+) {
   const sqlite = new Database(dbPath);
   try {
     sqlite.pragma("busy_timeout = 5000");
@@ -564,7 +546,26 @@ export function initDatabase(customPath?: string, customMigrations?: string) {
     backupBeforeUpgrade(sqlite, dbPath, customMigrations);
     migrateDatabase(sqlite, customMigrations);
     hardenSqliteFiles(dbPath);
-    const initializedDb = drizzle(sqlite, { schema });
+    return { sqlite, db: drizzle(sqlite, { schema }) };
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
+}
+export function initDatabase(customPath?: string, customMigrations?: string) {
+  startupError = null;
+  if (dbInstance && sqliteInstance) {
+    if (!customPath || customPath === activePath) {
+      return { db: dbInstance, sqlite: sqliteInstance };
+    }
+    closeDatabaseForTesting();
+  }
+  const dbPath = customPath || getRootDatabasePath();
+  try {
+    const { sqlite, db: initializedDb } = openConfiguredWorkspaceDb(
+      dbPath,
+      customMigrations,
+    );
     rootDbInstance = initializedDb;
     rootSqliteInstance = sqlite;
     rootDbPath = dbPath;
@@ -575,7 +576,6 @@ export function initDatabase(customPath?: string, customMigrations?: string) {
     activeCustomMigrations = customMigrations || null;
     return { db: dbInstance, sqlite };
   } catch (error) {
-    sqlite.close();
     startupError = new Error(
       `Database upgrade failed. Business writes are disabled. ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -625,7 +625,7 @@ export function switchWorkspaceDatabase(profileId: string) {
     try {
       fs.chmodSync(profileDir, 0o700);
     } catch {
-      // Ignore permission errors on read-only/unsupported filesystems
+      // Ignore permission errors on virtual/read-only filesystems
     }
   }
   const targetDbPath = path.join(profileDir, "billflow.db");
@@ -636,24 +636,11 @@ export function switchWorkspaceDatabase(profileId: string) {
     return { db: dbInstance, sqlite: sqliteInstance, dbPath: activePath };
   }
 
-  let handle: Database.Database | undefined;
   try {
-    const sqlite = handle = new Database(targetDbPath);
-    sqlite.pragma("busy_timeout = 5000");
-    sqlite.pragma("journal_mode = WAL");
-    sqlite.pragma("synchronous = NORMAL");
-    sqlite.pragma("temp_store = MEMORY");
-    sqlite.pragma("foreign_keys = ON");
-    assertDatabaseQuickCheck(sqlite);
-    hardenSqliteFiles(targetDbPath);
-    backupBeforeUpgrade(
-      sqlite,
+    const { sqlite, db: nextDb } = openConfiguredWorkspaceDb(
       targetDbPath,
       activeCustomMigrations || undefined,
     );
-    migrateDatabase(sqlite, activeCustomMigrations || undefined);
-    hardenSqliteFiles(targetDbPath);
-    const nextDb = drizzle(sqlite, { schema });
     if (sqliteInstance && sqliteInstance !== rootSqliteInstance) {
       sqliteInstance.close();
     }
@@ -664,7 +651,6 @@ export function switchWorkspaceDatabase(profileId: string) {
     workspaceGeneration++;
     return { db: dbInstance, sqlite: sqliteInstance, dbPath: targetDbPath };
   } catch (error) {
-    handle?.close();
     throw new WorkspaceDatabaseOpenError(targetDbPath, profileId, error);
   }
 }

@@ -55,7 +55,8 @@ import path from "path";
 import fs from "fs";
 import { pathToFileURL } from "url";
 import {
-  clampWindowBounds,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
   loadWindowState,
   saveWindowState,
   type WindowState,
@@ -304,28 +305,25 @@ function showMainWindow() {
   mainWindow?.focus();
 }
 
-function navigateToRoute(route: string) {
+function whenMainWindowReady(action: (win: BrowserWindow) => void) {
   showMainWindow();
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
-  const dispatchRoute = () => {
-    if (!win.isDestroyed() && isWorkspaceUnlocked()) {
-      win.webContents.send("navigate-to", route);
-    }
+  const run = () => {
+    if (!win.isDestroyed()) action(win);
   };
-  if (win.webContents.isLoading()) {
-    win.webContents.once("did-finish-load", dispatchRoute);
-  } else {
-    dispatchRoute();
-  }
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", run);
+  else run();
+}
+
+function navigateToRoute(route: string) {
+  whenMainWindowReady((win) => {
+    if (isWorkspaceUnlocked()) win.webContents.send("navigate-to", route);
+  });
 }
 
 function openUpdatesDialog() {
-  showMainWindow();
-  const win = mainWindow;
-  if (!win || win.isDestroyed()) return;
-  const dispatchOpen = () => {
-    if (win.isDestroyed()) return;
+  whenMainWindowReady((win) => {
     if (isWorkspaceUnlocked()) {
       win.webContents.send("updates:open-dialog");
     } else {
@@ -338,12 +336,7 @@ function openUpdatesDialog() {
         buttons: ["OK"],
       });
     }
-  };
-  if (win.webContents.isLoading()) {
-    win.webContents.once("did-finish-load", dispatchOpen);
-  } else {
-    dispatchOpen();
-  }
+  });
 }
 
 function lockWorkspaceNow() {
@@ -449,21 +442,7 @@ function createWindow() {
   const statePath = path.join(app.getPath("userData"), "window-state.json");
   const allDisplays = screen.getAllDisplays().map((d) => d.workArea);
   const primaryWorkArea = screen.getPrimaryDisplay().workArea;
-  const rawState = loadWindowState(statePath, allDisplays, primaryWorkArea);
-  const matchedWorkArea =
-    rawState.x !== undefined && rawState.y !== undefined
-      ? screen.getDisplayMatching({
-          x: rawState.x,
-          y: rawState.y,
-          width: rawState.width,
-          height: rawState.height,
-        }).workArea
-      : primaryWorkArea;
-  const initialState = clampWindowBounds(
-    rawState,
-    allDisplays,
-    matchedWorkArea,
-  );
+  const initialState = loadWindowState(statePath, allDisplays, primaryWorkArea);
 
   const colors = windowThemeColors();
   mainWindow = new BrowserWindow({
@@ -473,8 +452,8 @@ function createWindow() {
       : {}),
     width: initialState.width,
     height: initialState.height,
-    minWidth: 1100,
-    minHeight: 700,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     title: "BillFlow",
     icon: appIconPath(),
     titleBarStyle: isMac ? "hiddenInset" : isWindows ? "hidden" : "default",
@@ -514,28 +493,27 @@ function createWindow() {
       mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized(),
     ),
   });
+  const persistWindowState = () => {
+    try {
+      saveWindowState(statePath, currentWindowState());
+    } catch {
+      // Ignore non-fatal disk write error during window resize/move/close
+    }
+  };
   const saveCurrentWindowState = () => {
     captureNormalBounds();
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    try {
-      saveWindowState(statePath, currentWindowState());
-    } catch {
-      // Ignore non-fatal disk write error during window close
-    }
+    persistWindowState();
   };
   const scheduleSaveWindowState = () => {
     captureNormalBounds();
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      try {
-        saveWindowState(statePath, currentWindowState());
-      } catch {
-        // Ignore non-fatal disk write error during resize/move
-      }
+      persistWindowState();
     }, 250);
   };
   mainWindow.on("resize", scheduleSaveWindowState);
@@ -592,10 +570,7 @@ function createWindow() {
     )
       event.preventDefault();
   });
-  const startUrl =
-    isDev && !process.env.TEST_PROD_BUILD
-      ? devUrl
-      : "app://billflow/index.html";
+  const startUrl = isDev ? devUrl : "app://billflow/index.html";
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
     lockProfileSession();
     if (details.reason === "clean-exit") return;
@@ -621,7 +596,7 @@ function createWindow() {
     }, 250);
   });
 
-  if (isDev && !process.env.TEST_PROD_BUILD) {
+  if (isDev) {
     mainWindow.loadURL(devUrl).catch(() => {
       // Retry in case dev server is still starting
       setTimeout(() => {
@@ -690,11 +665,7 @@ if (gotSingleInstanceLock) {
             ?.hasPassword
         )
           return;
-        lockProfileSession();
-        syncAppBadgeCount({ tray });
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send("workspace:locked");
-        }
+        lockWorkspaceNow();
       };
       powerMonitor.on("lock-screen", lockProtectedWorkspace);
       powerMonitor.on("suspend", lockProtectedWorkspace);
@@ -809,7 +780,7 @@ if (gotSingleInstanceLock) {
       createWindow();
       createTray();
       setupAboutPanel();
-      createApplicationMenu(() => mainWindow, showMainWindow, openUpdatesDialog);
+      createApplicationMenu(() => mainWindow, navigateToRoute, openUpdatesDialog);
       syncAppBadgeCount({ tray });
       startupMaintenanceTimer = setTimeout(() => {
         startupMaintenanceTimer = null;

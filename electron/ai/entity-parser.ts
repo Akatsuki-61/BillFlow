@@ -3,6 +3,7 @@ import type {
   AiExtractedDeliverable,
   AiSuggestedClient,
 } from "../../src/types/ai";
+import { MONTH_INDEX } from "./shared";
 
 export interface ClientMatchCandidate {
   id: string;
@@ -57,33 +58,6 @@ const PURE_PREAMBLE_OR_FILLER_RE =
 
 const ACTION_VERBS_RE =
   /\b(?:build|create|develop|design|redesign|fix|update|upgrade|integrate|connect|add|implement|setup|set\s+up|configure|deploy|migrate|optimize|refactor|audit|review|write|draft|prepare|deliver|make|produce|edit|animate|install|launch|refresh|revamp|automate|sync|customize|customise|debug|resolve|patch|test|convert|export|import|host|maintain|support|book|shoot|record|consult)\b/i;
-
-const MONTH_INDEX: Record<string, number> = {
-  jan: 0,
-  january: 0,
-  feb: 1,
-  february: 1,
-  mar: 2,
-  march: 2,
-  apr: 3,
-  april: 3,
-  may: 4,
-  jun: 5,
-  june: 5,
-  jul: 6,
-  july: 6,
-  aug: 7,
-  august: 7,
-  sep: 8,
-  sept: 8,
-  september: 8,
-  oct: 9,
-  october: 9,
-  nov: 10,
-  november: 10,
-  dec: 11,
-  december: 11,
-};
 
 const WEEKDAY_INDEX: Record<string, number> = {
   sunday: 0,
@@ -295,22 +269,23 @@ export function extractDueDate(text: string, now = new Date()): string | null {
     }
   }
 
+  const resolveMonthDay = (monthStr: string, dayStr: string, yearStr?: string) => {
+    const month = MONTH_INDEX[monthStr.toLowerCase()];
+    const day = Number(dayStr);
+    if (month === undefined || day < 1 || day > 31) return null;
+    let year = yearStr ? Number(yearStr) : base.getFullYear();
+    let candidate = new Date(year, month, day);
+    if (!yearStr && candidate < base) candidate = new Date(++year, month, day);
+    return Number.isNaN(candidate.getTime()) ? null : formatIsoDate(candidate);
+  };
+
   // 2. Month name + day: "Dec 5", "December 12th, 2026"
   const monthFirst = text.match(
     /\b(?:by|before|due|deadline|on|until|til)?\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b/i,
   );
   if (monthFirst) {
-    const month = MONTH_INDEX[monthFirst[1].toLowerCase()];
-    const day = Number(monthFirst[2]);
-    if (month !== undefined && day >= 1 && day <= 31) {
-      let year = monthFirst[3] ? Number(monthFirst[3]) : base.getFullYear();
-      let candidate = new Date(year, month, day);
-      if (!monthFirst[3] && candidate < base) {
-        year += 1;
-        candidate = new Date(year, month, day);
-      }
-      if (!Number.isNaN(candidate.getTime())) return formatIsoDate(candidate);
-    }
+    const resolved = resolveMonthDay(monthFirst[1], monthFirst[2], monthFirst[3]);
+    if (resolved) return resolved;
   }
 
   // 3. Day + Month name: "5th December", "12 Dec 2026"
@@ -318,17 +293,8 @@ export function extractDueDate(text: string, now = new Date()): string | null {
     /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:,?\s*(20\d{2}))?\b/i,
   );
   if (dayFirst) {
-    const day = Number(dayFirst[1]);
-    const month = MONTH_INDEX[dayFirst[2].toLowerCase()];
-    if (month !== undefined && day >= 1 && day <= 31) {
-      let year = dayFirst[3] ? Number(dayFirst[3]) : base.getFullYear();
-      let candidate = new Date(year, month, day);
-      if (!dayFirst[3] && candidate < base) {
-        year += 1;
-        candidate = new Date(year, month, day);
-      }
-      if (!Number.isNaN(candidate.getTime())) return formatIsoDate(candidate);
-    }
+    const resolved = resolveMonthDay(dayFirst[2], dayFirst[1], dayFirst[3]);
+    if (resolved) return resolved;
   }
 
   // 4. Relative days/weeks: "in 5 days", "within 2 weeks", "net 7 days"

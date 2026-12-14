@@ -231,17 +231,6 @@ export const vendors = sqliteTable(
   ],
 );
 
-export type ClientRow = typeof clients.$inferSelect;
-export type InsertClientRow = typeof clients.$inferInsert;
-export type InvoiceRow = typeof invoices.$inferSelect;
-export type InsertInvoiceRow = typeof invoices.$inferInsert;
-export type CatalogItemRow = typeof catalogItems.$inferSelect;
-export type InsertCatalogItemRow = typeof catalogItems.$inferInsert;
-export type SettingRow = typeof settings.$inferSelect;
-export type InsertSettingRow = typeof settings.$inferInsert;
-export type VendorRow = typeof vendors.$inferSelect;
-export type InsertVendorRow = typeof vendors.$inferInsert;
-
 // Shared workflow contracts. Domain UI/API owners extend these same tables.
 export const catalogServices = sqliteTable("catalog_services", {
   id: text("id").primaryKey(),
@@ -574,7 +563,6 @@ export const userProfiles = sqliteTable("user_profiles", {
 });
 
 export type UserProfileRow = typeof userProfiles.$inferSelect;
-export type InsertUserProfileRow = typeof userProfiles.$inferInsert;
 export const calendarEvents = sqliteTable(
   "calendar_events",
   {

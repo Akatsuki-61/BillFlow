@@ -8,6 +8,7 @@ import {
 import { useReportingData } from "@/context/ReportingContext";
 import { buildAudienceGrowthData } from "@/lib/widgets/chartData";
 import { formatCents } from "@/lib/format";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const chartConfig = {
   collections: {
@@ -65,9 +66,10 @@ export function AudienceGrowthChart() {
       </div>
 
       {!hasData && (
-        <div className="mt-2 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No transaction activity recorded. Updates as client payments and expenses are logged.
-        </div>
+        <ChartEmptyNotice
+          className="mt-2"
+          message="No transaction activity recorded. Updates as client payments and expenses are logged."
+        />
       )}
 
       <div className="relative mt-2 min-h-[195px] w-full flex-1">

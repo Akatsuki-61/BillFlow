@@ -7,6 +7,7 @@ import {
 } from "@/components/evilcharts/charts/echarts-area-chart";
 import { useReportingData } from "@/context/ReportingContext";
 import { buildPortfolioComparisonData } from "@/lib/widgets/chartData";
+import { ChartEmptyNotice } from "./ChartEmptyNotice";
 
 const chartConfig = {
   web: {
@@ -53,9 +54,10 @@ export function PortfolioComparisonChart() {
       </div>
 
       {!hasInvoices && (
-        <div className="mt-2 px-3 py-1.5 rounded-lg bg-surface-neutral-50 border border-line-neutral-100 text-[11px] text-content-neutral-500 text-center">
-          No service invoices recorded yet. Breakdown updates as invoices are issued.
-        </div>
+        <ChartEmptyNotice
+          className="mt-2"
+          message="No service invoices recorded yet. Breakdown updates as invoices are issued."
+        />
       )}
 
       <EChartsAreaChart

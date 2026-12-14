@@ -2,8 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { and, asc, desc, eq, inArray, isNull, isNotNull } from "drizzle-orm";
-import { z } from "zod";
-import { dialog, shell } from "electron";
+import { dialog } from "electron";
 import { getActiveProfileId, getDb } from "../db";
 import {
   catalogItems,
@@ -12,7 +11,6 @@ import {
   quoteItems,
   quotes,
 } from "../db/schema";
-import { atomicWrite } from "../managed-files";
 import {
   generateInvoiceHtmlPdfBuffer,
   type InvoicePdfPayload,
@@ -38,21 +36,25 @@ import type {
   QuoteStatus,
   QuoteWithClient,
 } from "../../src/types/quotes";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
 import { pdfOutputDirectory } from "./files";
+import {
+  buildClientSnapshot,
+  chunkArray,
+  openOrRevealFile,
+  parseBusinessSnapshot,
+  parseClientSnapshot,
+  purgeTableTrash,
+  setTableTrash,
+  toPdfBusinessInfo,
+  writePdfBufferAtomically,
+} from "./shared";
 import {
   createInvoiceInTx,
   getInvoiceWithClient,
   getNextInvoiceCode,
 } from "./invoices";
 import { getOrCreateSettings } from "./settings";
-
-function chunks<T>(values: T[], size = 500): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < values.length; i += size)
-    result.push(values.slice(i, i + size));
-  return result;
-}
 
 export function getNextQuoteCode(): string {
   const db = getDb();
@@ -67,20 +69,6 @@ export function getNextQuoteCode(): string {
     }
   }
   return `${activePrefix}${String(maxSeq + 1).padStart(3, "0")}`;
-}
-
-function buildClientSnapshot(client: typeof clients.$inferSelect): string {
-  return JSON.stringify({
-    name: client.name,
-    email: client.email,
-    contactPerson: client.contactPerson,
-    phone: client.phone,
-    whatsappPhone: client.whatsappPhone,
-    billingAddress: client.billingAddress,
-    driveUrl: client.driveUrl,
-    category: client.category,
-    currency: client.currency,
-  });
 }
 
 function hydrateQuotes(
@@ -98,7 +86,7 @@ function hydrateQuotes(
   if (!rows.length) return [];
   const db = getDb();
   const ids = rows.map((row) => row.quote.id);
-  const allItems = chunks(ids).flatMap((batch) =>
+  const allItems = chunkArray(ids).flatMap((batch) =>
     db
       .select()
       .from(quoteItems)
@@ -114,21 +102,7 @@ function hydrateQuotes(
   }
 
   return rows.map((row) => {
-    let snapshot: {
-      name?: string;
-      email?: string;
-      phone?: string;
-      billingAddress?: string;
-      contactPerson?: string;
-      category?: string;
-    } | null = null;
-    if (row.quote.clientSnapshot) {
-      try {
-        snapshot = JSON.parse(row.quote.clientSnapshot);
-      } catch {
-        snapshot = null;
-      }
-    }
+    const snapshot = parseClientSnapshot(row.quote.clientSnapshot);
     return {
       id: row.quote.id,
       code: row.quote.code,
@@ -511,39 +485,19 @@ export function setQuoteTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const existing = tx.select().from(quotes).where(eq(quotes.id, id)).get();
-      if (!existing) throw new AppError("NOT_FOUND", "Proposal not found.");
-      if (Boolean(existing.trashedAt) === trash) continue;
-      tx.update(quotes)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(quotes.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(quotes, idsInput, trash, "Proposal not found.");
 }
 
 export function purgeTrashedQuotes(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx.select().from(quotes).where(eq(quotes.id, id)).get();
-      if (!existing) throw new AppError("NOT_FOUND", "Proposal not found.");
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move proposals to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash(quotes, idsInput, {
+    notFoundMessage: "Proposal not found.",
+    notTrashedMessage:
+      "Move proposals to Trash before deleting them permanently.",
+    deleteInTx: (tx, id) => {
       tx.delete(quotes).where(eq(quotes.id, id)).run();
-    }
-    return { success: true, deletedCount: ids.length };
+    },
   });
 }
 
@@ -570,20 +524,7 @@ export function buildQuotePdfPayload(
     .from(quotes)
     .where(eq(quotes.id, quote.id))
     .get();
-  let businessSnapshot: InvoicePdfPayload["business"] = profile;
-  if (row?.businessSnapshot) {
-    try {
-      const parsed = JSON.parse(row.businessSnapshot);
-      if (parsed && typeof parsed === "object") {
-        businessSnapshot = {
-          ...parsed,
-          signatureData: profile.signatureData,
-        };
-      }
-    } catch {
-      businessSnapshot = profile;
-    }
-  }
+  const businessSnapshot = parseBusinessSnapshot(row?.businessSnapshot, profile);
   const template =
     templateOverride ||
     quote.template ||
@@ -619,17 +560,7 @@ export function buildQuotePdfPayload(
         billingAddress: quote.clientBillingAddress,
         contactPerson: quote.clientContactPerson ?? undefined,
       },
-      business: {
-        businessName: businessSnapshot.businessName,
-        professionalTitle: businessSnapshot.professionalTitle,
-        email: businessSnapshot.email,
-        phone: businessSnapshot.phone,
-        website: businessSnapshot.website,
-        address: businessSnapshot.address,
-        taxId: businessSnapshot.taxId,
-        paymentDetails: businessSnapshot.paymentDetails,
-        signatureData: businessSnapshot.signatureData,
-      },
+      business: toPdfBusinessInfo(businessSnapshot),
     },
   };
 }
@@ -654,14 +585,12 @@ export async function exportQuotePdf(
     templateOverride,
   );
   const bytes = await generateInvoiceHtmlPdfBuffer(payload);
-  if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
-    throw new Error("Proposal exporter did not produce a valid PDF.");
-  }
   const filePath = managedQuotePdfPath(quote);
-  if (fs.existsSync(filePath) && fs.lstatSync(filePath).isSymbolicLink()) {
-    throw new Error("Cannot overwrite a symbolic link when exporting PDF.");
-  }
-  atomicWrite(filePath, bytes);
+  writePdfBufferAtomically(
+    filePath,
+    bytes,
+    "Proposal exporter did not produce a valid PDF.",
+  );
   recordActivity({
     kind: "pdf-saved",
     recordId: quote.id,
@@ -692,13 +621,11 @@ export async function saveQuotePdfAs(
   if (result.canceled || !result.filePath) {
     return { success: false, canceled: true };
   }
-  if (
-    fs.existsSync(result.filePath) &&
-    fs.lstatSync(result.filePath).isSymbolicLink()
-  ) {
-    throw new Error("Cannot overwrite a symbolic link when exporting PDF.");
-  }
-  atomicWrite(result.filePath, bytes);
+  writePdfBufferAtomically(
+    result.filePath,
+    bytes,
+    "Proposal exporter did not produce a valid PDF.",
+  );
   return { success: true, canceled: false, filePath: result.filePath };
 }
 
@@ -722,19 +649,12 @@ export async function openQuotePdf(
       shouldExport = true;
     }
   }
-  if (shouldExport) {
-    await exportQuotePdf(quote.id);
-  }
+  if (shouldExport) await exportQuotePdf(quote.id);
   const stat = fs.lstatSync(filePath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error("Exported PDF path is invalid.");
   }
-  if (reveal) {
-    shell.showItemInFolder(filePath);
-  } else {
-    const err = await shell.openPath(filePath);
-    if (err) throw new Error(err);
-  }
+  await openOrRevealFile(filePath, reveal);
   return { success: true };
 }
 
@@ -870,111 +790,51 @@ export function convertQuoteToInvoice(
 }
 
 export function registerQuoteHandlers(broadcastDataChanged: () => void) {
-  ipcMain.handle("quotes:list", (_event, clientId?: string) => {
-    try {
-      return listQuotes(clientId);
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
-
-  ipcMain.handle("quotes:nextCode", () => {
-    try {
-      return getNextQuoteCode();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
-
+  ipcMain.handle("quotes:list", (_event, clientId?: string) =>
+    listQuotes(clientId),
+  );
+  ipcMain.handle("quotes:nextCode", () => getNextQuoteCode());
   ipcMain.handle("quotes:create", (_event, input: NewQuoteInput) => {
-    try {
-      const created = createQuote(input);
-      broadcastDataChanged();
-      return created;
-    } catch (err) {
-      throw formatError(err);
-    }
+    const created = createQuote(input);
+    broadcastDataChanged();
+    return created;
   });
-
   ipcMain.handle(
     "quotes:update",
     (_event, id: string, patch: QuotePatchInput) => {
-      try {
-        const updated = updateQuote(id, patch);
-        broadcastDataChanged();
-        return updated;
-      } catch (err) {
-        throw formatError(err);
-      }
+      const updated = updateQuote(id, patch);
+      broadcastDataChanged();
+      return updated;
     },
   );
-
   ipcMain.handle(
     "quotes:setStatus",
     (_event, id: string, status: Exclude<QuoteStatus, "CONVERTED">) => {
-      try {
-        const updated = setQuoteStatus(id, status);
-        broadcastDataChanged();
-        return updated;
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
-  );
-
-  ipcMain.handle("quotes:remove", (_event, id: string) => {
-    try {
-      const res = deleteQuote(id);
+      const updated = setQuoteStatus(id, status);
       broadcastDataChanged();
-      return res;
-    } catch (err) {
-      throw formatError(err);
-    }
+      return updated;
+    },
+  );
+  ipcMain.handle("quotes:remove", (_event, id: string) => {
+    const res = deleteQuote(id);
+    broadcastDataChanged();
+    return res;
   });
-
-  ipcMain.handle(
-    "quotes:exportPdf",
-    async (_event, id: string, template?: string) => {
-      try {
-        return await exportQuotePdf(id, template);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("quotes:exportPdf", (_event, id: string, template?: string) =>
+    exportQuotePdf(id, template),
   );
-
-  ipcMain.handle(
-    "quotes:savePdfAs",
-    async (_event, id: string, template?: string) => {
-      try {
-        return await saveQuotePdfAs(id, template);
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("quotes:savePdfAs", (_event, id: string, template?: string) =>
+    saveQuotePdfAs(id, template),
   );
-
-  ipcMain.handle(
-    "quotes:openPdf",
-    async (_event, id: string, reveal?: boolean) => {
-      try {
-        return await openQuotePdf(id, Boolean(reveal));
-      } catch (err) {
-        throw formatError(err);
-      }
-    },
+  ipcMain.handle("quotes:openPdf", (_event, id: string, reveal?: boolean) =>
+    openQuotePdf(id, Boolean(reveal)),
   );
-
   ipcMain.handle(
     "quotes:convertToInvoice",
     (_event, input: ConvertQuoteInput) => {
-      try {
-        const result = convertQuoteToInvoice(input);
-        broadcastDataChanged();
-        return result;
-      } catch (err) {
-        throw formatError(err);
-      }
+      const result = convertQuoteToInvoice(input);
+      broadcastDataChanged();
+      return result;
     },
   );
 }

@@ -6,13 +6,6 @@ import type {
 import type { ExpenseItem } from "../types/expenses";
 import type { WorkOrderItem } from "../types/outsourcing";
 
-export const REPORTING_CURRENCIES = [
-  "USD",
-  "LKR",
-  "EUR",
-  "GBP",
-  "CAD",
-] as const;
 export interface ExchangeRates {
   base: "USD";
   rates: Record<Currency, number>;

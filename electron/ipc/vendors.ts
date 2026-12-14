@@ -8,12 +8,12 @@
 import { ipcMain } from "../security";
 import crypto from "crypto";
 import { eq, desc, sql, isNull, isNotNull, and, inArray } from "drizzle-orm";
-import { z } from "zod";
 import { getDb } from "../db";
 import { vendors, clients, workOrders, tasks } from "../db/schema";
 import { newVendorSchema, vendorPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
-import { AppError, formatError } from "./errors";
+import { AppError } from "./errors";
+import { purgeTableTrash, setTableTrash } from "./shared";
 import {
   VendorItem,
   NewVendorInput,
@@ -70,50 +70,17 @@ export function setVendorTrash(
   idsInput: string[],
   trash: boolean,
 ): { success: boolean } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    const now = new Date().toISOString();
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(vendors)
-        .where(eq(vendors.id, id))
-        .get();
-      if (!existing) throw new AppError("NOT_FOUND", "Vendor not found.");
-      if (Boolean(existing.trashedAt) === trash) continue;
-      tx.update(vendors)
-        .set({ trashedAt: trash ? now : null, updatedAt: now })
-        .where(eq(vendors.id, id))
-        .run();
-    }
-    return { success: true };
-  });
+  return setTableTrash(vendors, idsInput, trash, "Vendor not found.");
 }
 
-/**
- * Permanently deletes trashed contractor profiles.
- * Before deleting each vendor row, populates `workOrders.vendorSnapshot` (if absent)
- * and sets `vendorId = null` so historical work orders keep contractor details
- * and satisfy the `work_order_vendor` SQLite CHECK constraint.
- */
 export function purgeTrashedVendors(
   idsInput: string[],
 ): { success: boolean; deletedCount: number } {
-  const ids = [...new Set(z.array(recordId).min(1).parse(idsInput))];
-  return getDb().transaction((tx) => {
-    for (const id of ids) {
-      const existing = tx
-        .select()
-        .from(vendors)
-        .where(eq(vendors.id, id))
-        .get();
-      if (!existing) throw new AppError("NOT_FOUND", "Vendor not found.");
-      if (!existing.trashedAt) {
-        throw new AppError(
-          "NOT_TRASHED",
-          "Move vendors to Trash before deleting them permanently.",
-        );
-      }
+  return purgeTableTrash<typeof vendors.$inferSelect>(vendors, idsInput, {
+    notFoundMessage: "Vendor not found.",
+    notTrashedMessage:
+      "Move vendors to Trash before deleting them permanently.",
+    deleteInTx: (tx, id, existing) => {
       const linkedOrders = tx
         .select()
         .from(workOrders)
@@ -136,8 +103,7 @@ export function purgeTrashedVendors(
           .run();
       }
       tx.delete(vendors).where(eq(vendors.id, id)).run();
-    }
-    return { success: true, deletedCount: ids.length };
+    },
   });
 }
 
@@ -166,213 +132,168 @@ export function removeVendor(idInput: string): { success: boolean } {
 }
 
 export function registerVendorHandlers(broadcastDataChanged: () => void) {
-  ipcMain.handle("vendors:list", async () => {
-    try {
-      return listVendors();
-    } catch (err) {
-      throw formatError(err);
-    }
-  });
+  ipcMain.handle("vendors:list", () => listVendors());
 
-  ipcMain.handle("vendors:create", async (_event, input: NewVendorInput) => {
-    try {
-      const safeInput =
-        input && typeof input === "object"
-          ? input
-          : ({} as Partial<NewVendorInput>);
-      const balanceCents =
-        typeof safeInput.balanceCents === "number"
-          ? safeInput.balanceCents
-          : typeof safeInput.currentBalance === "number"
-            ? Math.round(safeInput.currentBalance * 100)
-            : 0;
+  ipcMain.handle("vendors:create", (_event, input: NewVendorInput) => {
+    const safeInput =
+      input && typeof input === "object"
+        ? input
+        : ({} as Partial<NewVendorInput>);
+    const balanceCents =
+      typeof safeInput.balanceCents === "number"
+        ? safeInput.balanceCents
+        : typeof safeInput.currentBalance === "number"
+          ? Math.round(safeInput.currentBalance * 100)
+          : 0;
 
-      const validated = newVendorSchema.parse({
-        ...safeInput,
-        balanceCents,
-      });
+    const validated = newVendorSchema.parse({
+      ...safeInput,
+      balanceCents,
+    });
 
-      const db = getDb();
-      const id = `vnd-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+    const db = getDb();
+    const id = `vnd-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
 
-      db.insert(vendors)
-        .values({
-          id,
-          name: validated.name,
-          service: validated.service,
-          balanceCents: validated.balanceCents,
-          status: validated.status,
-          iconType: validated.iconType,
-          email: validated.email || null,
-          phone: validated.phone || null,
-          photoData: validated.photoData,
-          billingAddress: validated.billingAddress,
-          paymentDetails: validated.paymentDetails || null,
-          linkedClientId: validated.linkedClientId || null,
-          linkedClientName: validated.linkedClientName || null,
-          payoutDueDate: validated.payoutDueDate || null,
-          notes: validated.notes || null,
-        })
-        .run();
+    db.insert(vendors)
+      .values({
+        id,
+        name: validated.name,
+        service: validated.service,
+        balanceCents: validated.balanceCents,
+        status: validated.status,
+        iconType: validated.iconType,
+        email: validated.email || null,
+        phone: validated.phone || null,
+        photoData: validated.photoData,
+        billingAddress: validated.billingAddress,
+        paymentDetails: validated.paymentDetails || null,
+        linkedClientId: validated.linkedClientId || null,
+        linkedClientName: validated.linkedClientName || null,
+        payoutDueDate: validated.payoutDueDate || null,
+        notes: validated.notes || null,
+      })
+      .run();
 
-      broadcastDataChanged();
-      const created = listVendors().find((v) => v.id === id);
-      return created!;
-    } catch (err) {
-      throw formatError(err);
-    }
+    broadcastDataChanged();
+    return listVendors().find((v) => v.id === id)!;
   });
 
   ipcMain.handle(
     "vendors:update",
-    async (_event, idInput: string, patch: VendorPatchInput) => {
-      try {
-        const id = recordId.parse(idInput);
-        const safePatch =
-          patch && typeof patch === "object"
-            ? patch
-            : ({} as Partial<VendorPatchInput>);
-        const balanceCents =
-          typeof safePatch.balanceCents === "number"
-            ? safePatch.balanceCents
-            : typeof safePatch.currentBalance === "number"
-              ? Math.round(safePatch.currentBalance * 100)
-              : undefined;
+    (_event, idInput: string, patch: VendorPatchInput) => {
+      const id = recordId.parse(idInput);
+      const safePatch =
+        patch && typeof patch === "object"
+          ? patch
+          : ({} as Partial<VendorPatchInput>);
+      const balanceCents =
+        typeof safePatch.balanceCents === "number"
+          ? safePatch.balanceCents
+          : typeof safePatch.currentBalance === "number"
+            ? Math.round(safePatch.currentBalance * 100)
+            : undefined;
 
-        const validated = vendorPatchSchema.parse({
-          ...safePatch,
-          balanceCents,
-        });
+      const validated = vendorPatchSchema.parse({
+        ...safePatch,
+        balanceCents,
+      });
 
-        const db = getDb();
-        const existing = db
-          .select()
-          .from(vendors)
-          .where(eq(vendors.id, id))
-          .get();
-        if (!existing || existing.trashedAt)
-          throw new AppError("NOT_FOUND", "Vendor not found");
+      const db = getDb();
+      const existing = db
+        .select()
+        .from(vendors)
+        .where(eq(vendors.id, id))
+        .get();
+      if (!existing || existing.trashedAt)
+        throw new AppError("NOT_FOUND", "Vendor not found");
 
-        const updateData: Record<string, unknown> = {};
-        if (validated.photoData !== undefined)
-          updateData.photoData = validated.photoData;
-        if (validated.billingAddress !== undefined)
-          updateData.billingAddress = validated.billingAddress;
-        if (validated.paymentDetails !== undefined)
-          updateData.paymentDetails = validated.paymentDetails || null;
-        if (validated.name !== undefined) updateData.name = validated.name;
-        if (validated.service !== undefined)
-          updateData.service = validated.service;
-        if (validated.balanceCents !== undefined)
-          updateData.balanceCents = validated.balanceCents;
-        if (validated.status !== undefined)
-          updateData.status = validated.status;
-        if (validated.iconType !== undefined)
-          updateData.iconType = validated.iconType;
-        if (validated.email !== undefined) updateData.email = validated.email;
-        if (validated.phone !== undefined) updateData.phone = validated.phone;
-        if (validated.linkedClientId !== undefined)
-          updateData.linkedClientId = validated.linkedClientId;
-        if (validated.linkedClientName !== undefined)
-          updateData.linkedClientName = validated.linkedClientName;
-        if (validated.payoutDueDate !== undefined)
-          updateData.payoutDueDate = validated.payoutDueDate;
-        if (validated.notes !== undefined) updateData.notes = validated.notes;
-        const now = new Date().toISOString();
-        updateData.updatedAt = now;
-
-        db.transaction((tx) => {
-          tx.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
-          if (validated.name !== undefined && validated.name !== existing.name) {
-            const linkedTaskIds = [
-              ...new Set(
-                tx
-                  .select({ taskId: workOrders.taskId })
-                  .from(workOrders)
-                  .where(
-                    and(
-                      eq(workOrders.vendorId, id),
-                      isNull(workOrders.trashedAt),
-                      isNotNull(workOrders.taskId),
-                    ),
-                  )
-                  .all()
-                  .map((row) => row.taskId)
-                  .filter((taskId): taskId is string => Boolean(taskId)),
-              ),
-            ];
-            if (linkedTaskIds.length > 0) {
-              tx.update(tasks)
-                .set({ outsourcedVendor: validated.name, updatedAt: now })
-                .where(inArray(tasks.id, linkedTaskIds))
-                .run();
-            }
-          }
-        });
-
-        broadcastDataChanged();
-        const updated = listVendors().find((v) => v.id === id);
-        return updated!;
-      } catch (err) {
-        throw formatError(err);
+      const now = new Date().toISOString();
+      const updateData: Record<string, unknown> = { updatedAt: now };
+      for (const [k, v] of Object.entries(validated)) {
+        if (v !== undefined) {
+          updateData[k] = k === "paymentDetails" ? v || null : v;
+        }
       }
+
+      db.transaction((tx) => {
+        tx.update(vendors).set(updateData).where(eq(vendors.id, id)).run();
+        if (validated.name !== undefined && validated.name !== existing.name) {
+          const linkedTaskIds = [
+            ...new Set(
+              tx
+                .select({ taskId: workOrders.taskId })
+                .from(workOrders)
+                .where(
+                  and(
+                    eq(workOrders.vendorId, id),
+                    isNull(workOrders.trashedAt),
+                    isNotNull(workOrders.taskId),
+                  ),
+                )
+                .all()
+                .map((row) => row.taskId)
+                .filter((taskId): taskId is string => Boolean(taskId)),
+            ),
+          ];
+          if (linkedTaskIds.length > 0) {
+            tx.update(tasks)
+              .set({ outsourcedVendor: validated.name, updatedAt: now })
+              .where(inArray(tasks.id, linkedTaskIds))
+              .run();
+          }
+        }
+      });
+
+      broadcastDataChanged();
+      return listVendors().find((v) => v.id === id)!;
     },
   );
 
   ipcMain.handle(
     "vendors:setStatus",
-    async (_event, idInput: string, status: "PENDING" | "PAID") => {
-      try {
-        const id = recordId.parse(idInput);
-        if (status !== "PENDING" && status !== "PAID") {
-          throw new AppError("VALIDATION_ERROR", "Invalid vendor status");
-        }
-
-        const db = getDb();
-        const existing = db
-          .select()
-          .from(vendors)
-          .where(eq(vendors.id, id))
-          .get();
-        if (!existing || existing.trashedAt)
-          throw new AppError("NOT_FOUND", "Vendor not found");
-
-        const activeOrderCount =
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(workOrders)
-            .where(
-              and(eq(workOrders.vendorId, id), isNull(workOrders.trashedAt)),
-            )
-            .get()?.count ?? 0;
-        if (activeOrderCount > 0) {
-          throw new AppError(
-            "AUTO_MANAGED_STATUS",
-            "Settlement status is calculated automatically from this vendor's linked work orders.",
-          );
-        }
-
-        db.update(vendors)
-          .set({ status, updatedAt: new Date().toISOString() })
-          .where(eq(vendors.id, id))
-          .run();
-
-        broadcastDataChanged();
-        const updated = listVendors().find((v) => v.id === id);
-        return updated!;
-      } catch (err) {
-        throw formatError(err);
+    (_event, idInput: string, status: "PENDING" | "PAID") => {
+      const id = recordId.parse(idInput);
+      if (status !== "PENDING" && status !== "PAID") {
+        throw new AppError("VALIDATION_ERROR", "Invalid vendor status");
       }
+
+      const db = getDb();
+      const existing = db
+        .select()
+        .from(vendors)
+        .where(eq(vendors.id, id))
+        .get();
+      if (!existing || existing.trashedAt)
+        throw new AppError("NOT_FOUND", "Vendor not found");
+
+      const activeOrderCount =
+        db
+          .select({ count: sql<number>`count(*)` })
+          .from(workOrders)
+          .where(
+            and(eq(workOrders.vendorId, id), isNull(workOrders.trashedAt)),
+          )
+          .get()?.count ?? 0;
+      if (activeOrderCount > 0) {
+        throw new AppError(
+          "AUTO_MANAGED_STATUS",
+          "Settlement status is calculated automatically from this vendor's linked work orders.",
+        );
+      }
+
+      db.update(vendors)
+        .set({ status, updatedAt: new Date().toISOString() })
+        .where(eq(vendors.id, id))
+        .run();
+
+      broadcastDataChanged();
+      return listVendors().find((v) => v.id === id)!;
     },
   );
 
-  ipcMain.handle("vendors:remove", async (_event, id: string) => {
-    try {
-      const result = removeVendor(id);
-      broadcastDataChanged();
-      return result;
-    } catch (err) {
-      throw formatError(err);
-    }
+  ipcMain.handle("vendors:remove", (_event, id: string) => {
+    const result = removeVendor(id);
+    broadcastDataChanged();
+    return result;
   });
 }

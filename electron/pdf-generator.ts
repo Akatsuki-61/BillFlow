@@ -11,14 +11,7 @@ import {
   InvoicePdfItem,
 } from "./pdf-templates";
 
-export type { InvoicePdfPayload, InvoicePdfItem };
-export {
-  buildInvoiceHtmlGeometricTeal,
-  buildInvoiceHtmlExecutiveWave,
-  buildInvoiceHtmlScarletModern,
-  buildInvoiceHtmlApexOrange,
-  buildInvoiceHtmlNoirCrimson,
-};
+export type { InvoicePdfPayload };
 
 export interface WorkOrderPdfPayload {
   voucherNumber: string;
@@ -308,7 +301,10 @@ async function renderPdfWithPooledWindow(
 export async function generateInvoiceHtmlPdfBuffer(
   data: InvoicePdfPayload,
 ): Promise<Buffer> {
-  if (!electron?.BrowserWindow) return generateInvoicePdfBuffer(data);
+  if (!electron?.BrowserWindow) {
+    const { generateInvoicePdfBufferFallback } = await import("./pdf-fallback");
+    return generateInvoicePdfBufferFallback(data);
+  }
   return printLocalPdf(buildInvoiceHtml(data));
 }
 
@@ -324,16 +320,6 @@ export async function printLocalPdf(
     () => undefined,
   );
   return run;
-}
-
-export async function generateInvoicePdfBuffer(
-  data: InvoicePdfPayload,
-): Promise<Buffer> {
-  if (electron?.BrowserWindow) {
-    return printLocalPdf(buildInvoiceHtml(data));
-  }
-  const { generateInvoicePdfBufferFallback } = await import("./pdf-fallback");
-  return generateInvoicePdfBufferFallback(data);
 }
 
 /**

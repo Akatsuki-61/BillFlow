@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import https from "node:https";
 import { app } from "electron";
 import { getRootDatabasePath } from "../db";
+import { streamHttpsFile } from "../https-download";
 import { atomicWrite } from "../managed-files";
 import type {
   AiDownloadProgressEvent,
@@ -33,100 +33,39 @@ export interface PinnedModelAsset {
   minBytes: number;
 }
 
+function defineModelAssets(
+  modelId: string,
+  entries: ReadonlyArray<readonly [relativePath: string, expectedBytes: number, minBytes: number]>,
+): PinnedModelAsset[] {
+  return entries.map(([relativePath, expectedBytes, minBytes]) => ({
+    modelId,
+    relativePath,
+    url: `https://huggingface.co/${modelId}/resolve/main/${relativePath}`,
+    expectedBytes,
+    minBytes,
+  }));
+}
+
 export const ENHANCED_MODEL_ASSETS: readonly PinnedModelAsset[] = [
   // 1. Xenova/bge-base-en-v1.5 (768-dim semantic embeddings, ~105 MB INT8)
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "config.json",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/config.json`,
-    expectedBytes: 717,
-    minBytes: 100,
-  },
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "tokenizer.json",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/tokenizer.json`,
-    expectedBytes: 711_396,
-    minBytes: 100_000,
-  },
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "tokenizer_config.json",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/tokenizer_config.json`,
-    expectedBytes: 366,
-    minBytes: 40,
-  },
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "special_tokens_map.json",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/special_tokens_map.json`,
-    expectedBytes: 125,
-    minBytes: 20,
-  },
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "vocab.txt",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/vocab.txt`,
-    expectedBytes: 231_508,
-    minBytes: 50_000,
-  },
-  {
-    modelId: ENHANCED_EMBEDDING_MODEL_ID,
-    relativePath: "onnx/model_int8.onnx",
-    url: `https://huggingface.co/${ENHANCED_EMBEDDING_MODEL_ID}/resolve/main/onnx/model_int8.onnx`,
-    expectedBytes: 109_622_386,
-    minBytes: 90_000_000,
-  },
+  ...defineModelAssets(ENHANCED_EMBEDDING_MODEL_ID, [
+    ["config.json", 717, 100],
+    ["tokenizer.json", 711_396, 100_000],
+    ["tokenizer_config.json", 366, 40],
+    ["special_tokens_map.json", 125, 20],
+    ["vocab.txt", 231_508, 50_000],
+    ["onnx/model_int8.onnx", 109_622_386, 90_000_000],
+  ]),
   // 2. Xenova/nli-deberta-v3-small (Zero-shot NLI classifier & catalog verifier, ~154 MB INT8)
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "config.json",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/config.json`,
-    expectedBytes: 1_037,
-    minBytes: 100,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "tokenizer.json",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/tokenizer.json`,
-    expectedBytes: 8_656_551,
-    minBytes: 1_000_000,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "tokenizer_config.json",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/tokenizer_config.json`,
-    expectedBytes: 384,
-    minBytes: 40,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "special_tokens_map.json",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/special_tokens_map.json`,
-    expectedBytes: 173,
-    minBytes: 20,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "added_tokens.json",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/added_tokens.json`,
-    expectedBytes: 23,
-    minBytes: 2,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "spm.model",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/spm.model`,
-    expectedBytes: 2_464_616,
-    minBytes: 500_000,
-  },
-  {
-    modelId: ENHANCED_NLI_MODEL_ID,
-    relativePath: "onnx/model_int8.onnx",
-    url: `https://huggingface.co/${ENHANCED_NLI_MODEL_ID}/resolve/main/onnx/model_int8.onnx`,
-    expectedBytes: 160_932_259,
-    minBytes: 130_000_000,
-  },
+  ...defineModelAssets(ENHANCED_NLI_MODEL_ID, [
+    ["config.json", 1_037, 100],
+    ["tokenizer.json", 8_656_551, 1_000_000],
+    ["tokenizer_config.json", 384, 40],
+    ["special_tokens_map.json", 173, 20],
+    ["added_tokens.json", 23, 2],
+    ["spm.model", 2_464_616, 500_000],
+    ["onnx/model_int8.onnx", 160_932_259, 130_000_000],
+  ]),
 ];
 
 export const ENHANCED_MODEL_EXPECTED_BYTES = ENHANCED_MODEL_ASSETS.reduce(
@@ -420,128 +359,12 @@ export function setAiTier(tier: AiModelTier): AiStatus {
   return getAiStatus();
 }
 
-function downloadPinnedFile(
-  url: string,
-  destination: string,
-  signal: AbortSignal,
-  onChunk: (bytes: number, contentLength: number | null) => void,
-  redirects = 0,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new Error("Download canceled."));
-      return;
-    }
-    if (redirects > 6) {
-      reject(new Error("Too many redirects while downloading AI model."));
-      return;
-    }
-    const parsedUrl = new URL(url);
-    if (parsedUrl.protocol !== "https:") {
-      reject(new Error("Only HTTPS model downloads are permitted."));
-      return;
-    }
-
-    const req = https.get(
-      url,
-      { headers: { "User-Agent": "BillFlow-Desktop/0.3" } },
-      (res) => {
-        if (
-          res.statusCode &&
-          res.statusCode >= 300 &&
-          res.statusCode < 400 &&
-          res.headers.location
-        ) {
-          res.resume();
-          const nextUrl = new URL(res.headers.location, url).toString();
-          resolve(
-            downloadPinnedFile(nextUrl, destination, signal, onChunk, redirects + 1),
-          );
-          return;
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(
-            new Error(
-              `Model server returned HTTP ${res.statusCode ?? "error"}. Please try again.`,
-            ),
-          );
-          return;
-        }
-
-        const contentLength = res.headers["content-length"]
-          ? Number.parseInt(res.headers["content-length"], 10)
-          : null;
-
-        fs.mkdirSync(path.dirname(destination), { recursive: true });
-        const tempPath = `${destination}.tmp-${process.pid}`;
-        const out = fs.createWriteStream(tempPath);
-
-        const cleanupTemp = () => {
-          try {
-            if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-          } catch {
-            // ignore
-          }
-        };
-
-        const onAbort = () => {
-          req.destroy();
-          out.close(() => {
-            cleanupTemp();
-            reject(new Error("Download canceled."));
-          });
-        };
-        signal.addEventListener("abort", onAbort, { once: true });
-
-        res.on("data", (chunk: Buffer) => {
-          onChunk(chunk.length, contentLength);
-        });
-
-        res.pipe(out);
-
-        out.on("finish", () => {
-          signal.removeEventListener("abort", onAbort);
-          out.close(() => {
-            if (signal.aborted) {
-              cleanupTemp();
-              reject(new Error("Download canceled."));
-              return;
-            }
-            try {
-              fs.renameSync(tempPath, destination);
-              resolve();
-            } catch (err) {
-              cleanupTemp();
-              reject(err);
-            }
-          });
-        });
-
-        const fail = (err: Error) => {
-          signal.removeEventListener("abort", onAbort);
-          out.close(() => {
-            cleanupTemp();
-            reject(err);
-          });
-        };
-
-        res.on("error", fail);
-        out.on("error", fail);
-      },
-    );
-
-    req.setTimeout(120_000, () => {
-      req.destroy(new Error("Model download timed out. Check your internet connection."));
-    });
-    req.on("error", (err) => {
-      if (signal.aborted) {
-        reject(new Error("Download canceled."));
-      } else {
-        reject(err);
-      }
-    });
-  });
+function validateHttpsModelUrl(url: string): string {
+  const parsedUrl = new URL(url);
+  if (parsedUrl.protocol !== "https:") {
+    throw new Error("Only HTTPS model downloads are permitted.");
+  }
+  return url;
 }
 
 export async function downloadEnhancedModel(
@@ -603,11 +426,18 @@ export async function downloadEnhancedModel(
       let fileBytes = 0;
       emit(displayLabel, `Downloading ${displayLabel}…`, true);
 
-      await downloadPinnedFile(
-        asset.url,
-        targetPath,
-        controller.signal,
-        (chunkBytes) => {
+      await streamHttpsFile({
+        url: asset.url,
+        destination: targetPath,
+        signal: controller.signal,
+        userAgent: "BillFlow-Desktop/0.3",
+        validateUrl: validateHttpsModelUrl,
+        redirectError: "Too many redirects while downloading AI model.",
+        httpError: (code) =>
+          `Model server returned HTTP ${code ?? "error"}. Please try again.`,
+        timeoutError:
+          "Model download timed out. Check your internet connection.",
+        onChunk: (chunkBytes) => {
           fileBytes += chunkBytes;
           completedBytes = fileStartBytes + fileBytes;
           const mbDone = (completedBytes / (1024 * 1024)).toFixed(0);
@@ -617,7 +447,7 @@ export async function downloadEnhancedModel(
             `Downloading Enhanced AI pack (${mbDone} / ${mbTotal} MB)…`,
           );
         },
-      );
+      });
 
       const finalSize = fs.statSync(targetPath).size;
       if (finalSize < asset.minBytes) {
