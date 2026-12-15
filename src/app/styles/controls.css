@@ -49,6 +49,14 @@
   background: rgba(251, 113, 133, 0.18);
   color: #fda4af;
 }
+@keyframes bf-toast-progress {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
 .zentra-toast-progress {
   position: absolute;
   bottom: 0;
@@ -324,7 +332,7 @@ input.ui-field-search {
 }
 
 /* Search wrapper icon focus tint & micro-scale when input inside is focused */
-:where(.relative, div):focus-within > :is(svg.hairline-search, svg.lucide-search) {
+:where(.relative, div):focus-within > svg.hairline-search {
   color: var(--ui-accent);
   transform: scale(1.08);
 }

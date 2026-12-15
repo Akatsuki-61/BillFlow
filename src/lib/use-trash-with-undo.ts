@@ -5,14 +5,19 @@ import { useToast } from "@/context/ToastContext";
 import { formatUserErrorMessage } from "@/lib/user-error";
 import type { TrashItemKind } from "@/types/trash";
 
-interface TrashActionOptions {
+export interface TrashActionOptions {
   kind: TrashItemKind;
   ids: string | string[];
   label: string;
   remove: () => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh?: () => Promise<void>;
+  restore?: (ids: string[]) => Promise<unknown>;
   onAfterRemove?: () => void;
+  movedMessage?: string;
+  restoredMessage?: string;
   errorFallback?: string;
+  restoreErrorFallback?: string;
+  undoable?: boolean;
 }
 
 /**
@@ -29,28 +34,46 @@ export function useTrashWithUndo() {
       label,
       remove,
       refresh,
+      restore,
       onAfterRemove,
+      movedMessage = `Moved ${label} to Trash.`,
+      restoredMessage = `Restored ${label} from Trash.`,
       errorFallback = `Could not move ${label} to Trash.`,
+      restoreErrorFallback = `Could not restore ${label} from Trash.`,
+      undoable = true,
     }: TrashActionOptions): Promise<boolean> => {
       const idList = Array.isArray(ids) ? ids : [ids];
       try {
         await remove();
+        if (refresh) await refresh();
         onAfterRemove?.();
-        showToast(`Moved ${label} to Trash.`, {
-          type: "info",
+
+        if (!undoable) {
+          showToast(movedMessage, "success");
+          return true;
+        }
+
+        let undone = false;
+        showToast(movedMessage, {
+          type: "success",
           durationMs: 6000,
           action: {
             label: "Undo",
             onClick: () => {
-              void window.billflow?.trash
-                ?.restore(kind, idList)
+              if (undone) return;
+              undone = true;
+              const restorePromise = restore
+                ? restore(idList)
+                : window.billflow?.trash?.restore(kind, idList);
+              if (!restorePromise) return;
+              void restorePromise
                 .then(async () => {
-                  await refresh();
-                  showToast(`Restored ${label}.`, "success");
+                  if (refresh) await refresh();
+                  showToast(restoredMessage, "success");
                 })
                 .catch((err) => {
                   showToast(
-                    formatUserErrorMessage(err, `Failed to restore ${label}.`),
+                    formatUserErrorMessage(err, restoreErrorFallback),
                     "error",
                   );
                 });

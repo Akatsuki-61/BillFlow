@@ -118,9 +118,6 @@
   max-height: none;
   overflow: visible;
 }
-.app-dialog .app-dialog-banner {
-  padding: 0 28px 18px;
-}
 .app-dialog .app-dialog-footer {
   flex-shrink: 0;
   display: flex;
@@ -138,7 +135,7 @@
   + :where(div, fieldset, section) {
   margin-top: 20px;
 }
-.app-dialog .app-dialog-body :is(label, .outsourcing-form-label) {
+.app-dialog .app-dialog-body label {
   text-transform: none;
   letter-spacing: 0;
   font-size: 12.5px;
@@ -237,14 +234,13 @@
 }
 .app-dialog
   :is(input, select, textarea):is(
-    .input-error,
     [aria-invalid="true"],
     [class*="border-line-rose"]
   ) {
   border-color: var(--theme-danger);
 }
 
-.app-dialog :is(.app-dialog-body, .app-dialog-banner) .uppercase {
+.app-dialog .app-dialog-body .uppercase {
   text-transform: none;
   letter-spacing: 0;
 }

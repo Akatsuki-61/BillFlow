@@ -2,11 +2,20 @@
 import {
   PRIORITY_OPTIONS,
   CATEGORY_OPTIONS,
+  TASK_PRIORITY_VALUES,
+  TASK_CATEGORY_VALUES,
   getInvoiceLinkPalette,
-  getPriorityVisual,
   HighlightText,
   columnDefinitions,
+  TaskPriorityBadge,
+  TaskInvoiceChip,
+  TaskRowActions,
 } from "./task-presentation";
+import {
+  EVENT_CATEGORY_OPTIONS,
+  EVENT_COLOR_OPTIONS,
+} from "./calendar-presentation";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 /**
  * TasksView — 4-Stage Kanban Execution Board, List & Calendar Workspace
  *
@@ -50,14 +59,11 @@ import {
   Calendar,
   X,
   ExternalLink,
-  Link2,
   CheckSquare,
   RotateCcw,
   CheckCircle2,
   Receipt,
   ListChecks,
-  ArrowRight,
-  Flag,
 } from "@/components/icons";
 import { nextTaskStage } from "@/lib/payment-summary";
 import {
@@ -93,6 +99,46 @@ const InvoiceDocumentSheet = dynamic(
   () => import("@/components/invoices/InvoiceDocumentSheet"),
   { ssr: false },
 );
+
+interface NewTaskDraft {
+  newRecordType: "task" | "event";
+  newTitle: string;
+  newDescription: string;
+  newStatus: TaskStatus;
+  newPriority: TaskPriority;
+  newCategory: TaskCategory;
+  newDueDate: string;
+  newStartTime: string;
+  newEndTime: string;
+  newIsAllDay: boolean;
+  newEventCategory: EventCategory;
+  newEventColor: EventColor;
+  newEventLocation: string;
+  newClientName: string;
+  newIsOutsourced: boolean;
+  newOutsourcedVendor: string;
+  newOutsourceBudget: string;
+}
+
+const INITIAL_TASK_DRAFT: NewTaskDraft = {
+  newRecordType: "task",
+  newTitle: "",
+  newDescription: "",
+  newStatus: "todo",
+  newPriority: "medium",
+  newCategory: "Development",
+  newDueDate: "",
+  newStartTime: "10:00",
+  newEndTime: "11:00",
+  newIsAllDay: false,
+  newEventCategory: "meeting",
+  newEventColor: "blue",
+  newEventLocation: "",
+  newClientName: "",
+  newIsOutsourced: false,
+  newOutsourcedVendor: "",
+  newOutsourceBudget: "",
+};
 
 export default function TasksView({
   defaultView = "kanban",
@@ -210,87 +256,54 @@ export default function TasksView({
     setSelectedTaskId(task?.id || null);
   };
   const { showToast: pushToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
 
   const leadFreelancerName =
     settings?.businessName?.trim() || "Lead Freelancer";
+  const buildLeadAssignee = () => ({
+    name: leadFreelancerName,
+    avatarLetter: (leadFreelancerName[0] || "L").toUpperCase(),
+    bgColor: "bg-surface-purple-100",
+    textColor: "text-content-purple-700",
+  });
+
+  const openEventModal = (
+    date: string,
+    taskId = "",
+    eventToEdit: CalendarEventItem | null = null,
+  ) => {
+    setCalendarTargetDate(date);
+    setCalendarTargetTaskId(taskId);
+    setSelectedEventToEdit(eventToEdit);
+    setIsEventModalOpen(true);
+  };
 
   // Form State for Unified New Task / Event Creation Modal
-  const [newRecordType, setNewRecordType] = useState<"task" | "event">("task");
-  const [newTitle, setNewTitle] = useState("");
-  const [newDescription, setNewDescription] = useState("");
-  const [newStatus, setNewStatus] = useState<TaskStatus>("todo");
-  const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
-  const [newCategory, setNewCategory] = useState<TaskCategory>("Development");
-  const [newDueDate, setNewDueDate] = useState("");
-  const [newStartTime, setNewStartTime] = useState("10:00");
-  const [newEndTime, setNewEndTime] = useState("11:00");
-  const [newIsAllDay, setNewIsAllDay] = useState(false);
-  const [newEventCategory, setNewEventCategory] =
-    useState<EventCategory>("meeting");
-  const [newEventColor, setNewEventColor] = useState<EventColor>("blue");
-  const [newEventLocation, setNewEventLocation] = useState("");
-  const [newClientName, setNewClientName] = useState("");
-  const [newIsOutsourced, setNewIsOutsourced] = useState(false);
-  const [newOutsourcedVendor, setNewOutsourcedVendor] = useState("");
-  const [newOutsourceBudget, setNewOutsourceBudget] = useState("");
+  const [newDraft, setNewDraft] = useState<NewTaskDraft>(INITIAL_TASK_DRAFT);
+  const patchDraft = (patch: Partial<NewTaskDraft>) =>
+    setNewDraft((prev) => ({ ...prev, ...patch }));
   const draftStore = useWorkspaceDraft("task");
   const [timeSlotVersion, setTimeSlotVersion] = useState(0);
 
-  const isTaskFormDirty = () => {
-    return Boolean(
-      newTitle.trim() ||
-        newDescription.trim() ||
-        newDueDate.trim() ||
-        newClientName.trim() ||
-        newOutsourcedVendor.trim() ||
-        newOutsourceBudget.trim(),
+  const isTaskFormDirty = () =>
+    Boolean(
+      newDraft.newTitle.trim() ||
+        newDraft.newDescription.trim() ||
+        newDraft.newDueDate.trim() ||
+        newDraft.newClientName.trim() ||
+        newDraft.newOutsourcedVendor.trim() ||
+        newDraft.newOutsourceBudget.trim(),
     );
-  };
 
   const saveTaskDraft = async () => {
     if (!isTaskFormDirty()) return;
-    const draft = {
-      newTitle,
-      newDescription,
-      newStatus,
-      newPriority,
-      newCategory,
-      newDueDate,
-      newClientName,
-      newIsOutsourced,
-      newOutsourcedVendor,
-      newOutsourceBudget,
-      newRecordType,
-      newStartTime,
-      newEndTime,
-      newIsAllDay,
-      newEventCategory,
-      newEventColor,
-      newEventLocation,
-    };
-    return draftStore.save(draft);
+    return draftStore.save(newDraft);
   };
 
   const handleRestoreTaskDraft = async () => {
     const draft = await draftStore.read();
     if (!draft) return;
-    setNewTitle(draft.newTitle);
-    setNewDescription(draft.newDescription);
-    setNewStatus(draft.newStatus);
-    setNewPriority(draft.newPriority);
-    setNewCategory(draft.newCategory);
-    setNewDueDate(draft.newDueDate);
-    setNewClientName(draft.newClientName);
-    setNewIsOutsourced(draft.newIsOutsourced);
-    setNewOutsourcedVendor(draft.newOutsourcedVendor);
-    setNewOutsourceBudget(draft.newOutsourceBudget);
-    setNewRecordType(draft.newRecordType);
-    setNewStartTime(draft.newStartTime);
-    setNewEndTime(draft.newEndTime);
-    setNewIsAllDay(draft.newIsAllDay);
-    setNewEventCategory(draft.newEventCategory);
-    setNewEventColor(draft.newEventColor);
-    setNewEventLocation(draft.newEventLocation);
+    setNewDraft((prev) => ({ ...prev, ...draft }));
     showToast("Draft restored");
   };
 
@@ -301,15 +314,17 @@ export default function TasksView({
     setIsAddModalOpen(false);
   };
 
-  const openAddTaskModal = async (status: TaskStatus = "todo") => {
-    setNewStatus(status);
+  const openAddTaskModal = async (
+    status: TaskStatus = "todo",
+    extra?: Partial<NewTaskDraft>,
+  ) => {
+    patchDraft({ newStatus: status, ...extra });
     await draftStore.read();
     setIsAddModalOpen(true);
   };
 
   useWorkspaceCommand("create", () => {
-    setNewRecordType("task");
-    openAddTaskModal();
+    void openAddTaskModal("todo", { newRecordType: "task" });
     return true;
   });
   useWorkspaceCommand("task", (id) => {
@@ -445,13 +460,46 @@ export default function TasksView({
   // Statistics
   const stats = useMemo(() => {
     const total = tasks.length;
-    const inProgress = tasks.filter((t) => t.status === "in-progress").length;
-    const outsourced = tasks.filter((t) => t.isOutsourced).length;
-    const completed = tasks.filter((t) => t.status === "done").length;
+    let todo = 0;
+    let inProgress = 0;
+    let review = 0;
+    let completed = 0;
+    let outsourced = 0;
+    let outsourcedInDelivery = 0;
+    let outsourcedDone = 0;
+    for (const t of tasks) {
+      if (t.status === "todo") todo++;
+      else if (t.status === "in-progress") inProgress++;
+      else if (t.status === "review") review++;
+      else if (t.status === "done") completed++;
+      if (t.isOutsourced) {
+        outsourced++;
+        if (t.status === "done") outsourcedDone++;
+        else outsourcedInDelivery++;
+      }
+    }
     const completionRate =
       total > 0 ? Math.round((completed / total) * 100) : 0;
+    const completedByMonth = recentMonths().map((month) => ({
+      ...month,
+      value: tasks.filter(
+        (task) =>
+          task.status === "done" && task.completedAt?.startsWith(month.key),
+      ).length,
+    }));
 
-    return { total, inProgress, outsourced, completed, completionRate };
+    return {
+      total,
+      todo,
+      inProgress,
+      review,
+      outsourced,
+      outsourcedInDelivery,
+      outsourcedDone,
+      completed,
+      completionRate,
+      completedByMonth,
+    };
   }, [tasks]);
 
   // Drag and Drop handlers (HTML5 native API for robust Next.js/Turbopack compatibility)
@@ -622,6 +670,25 @@ export default function TasksView({
   // Create Task or Event Submission (Unified Creation Modal)
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
+    const {
+      newRecordType,
+      newTitle,
+      newDescription,
+      newStatus,
+      newPriority,
+      newCategory,
+      newDueDate,
+      newStartTime,
+      newEndTime,
+      newIsAllDay,
+      newEventCategory,
+      newEventColor,
+      newEventLocation,
+      newClientName,
+      newIsOutsourced,
+      newOutsourcedVendor,
+      newOutsourceBudget,
+    } = newDraft;
     if (!newTitle.trim() || saving) return;
     setSaving(true);
 
@@ -651,9 +718,7 @@ export default function TasksView({
         });
         await draftStore.clear();
         closeAddTaskModal(false);
-        setNewTitle("");
-        setNewDescription("");
-        setNewEventLocation("");
+        patchDraft({ newTitle: "", newDescription: "", newEventLocation: "" });
         showToast(`Event "${newTitle.trim()}" scheduled in calendar`);
       } catch (error) {
         showToast(
@@ -665,13 +730,6 @@ export default function TasksView({
       }
       return;
     }
-
-    const assignee = {
-      name: leadFreelancerName,
-      avatarLetter: (leadFreelancerName[0] || "L").toUpperCase(),
-      bgColor: "bg-surface-purple-100",
-      textColor: "text-content-purple-700",
-    };
 
     const taskId = draftId.current || (draftId.current = crypto.randomUUID());
 
@@ -695,7 +753,7 @@ export default function TasksView({
       status: newStatus,
       priority: newPriority,
       category: newCategory,
-      assignee,
+      assignee: buildLeadAssignee(),
       dueDate: normalizedDate,
       clientId: newClientName || null,
       currency:
@@ -738,13 +796,15 @@ export default function TasksView({
 
     // Reset Form
     const createdTitle = newTitle.trim();
-    setNewTitle("");
-    setNewDescription("");
-    setNewClientName("");
-    setNewDueDate("");
-    setNewIsOutsourced(false);
-    setNewOutsourcedVendor("");
-    setNewOutsourceBudget("");
+    patchDraft({
+      newTitle: "",
+      newDescription: "",
+      newClientName: "",
+      newDueDate: "",
+      newIsOutsourced: false,
+      newOutsourcedVendor: "",
+      newOutsourceBudget: "",
+    });
     showToast(
       `Task "${createdTitle}" created in ${newStatus.replace("-", " ")}`,
     );
@@ -766,64 +826,85 @@ export default function TasksView({
       ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
     );
   /**
-   * Soft-deletes all selected tasks into Trash (sets `deletedAt` + deletion token)
+   * Soft-deletes tasks into Trash (sets `deletedAt` + deletion token)
    * and shows a 6-second Undo action toast to restore them immediately.
    */
-  const deleteSelectedTasks = async () => {
-    if (!selectedForDeletion.length || saving) return;
+  const softDeleteTasks = async (
+    taskIds: string[],
+    opts: {
+      singleTitle?: string;
+      onAfterRemove: () => void;
+    },
+  ) => {
+    if (!taskIds.length || saving) return;
+    const isSingle = taskIds.length === 1 && opts.singleTitle !== undefined;
     setSaving(true);
+    let undoToken: string | null = null;
+    let deletedCount = taskIds.length;
     try {
-      const result = await workflow.tasks.removeMany(selectedForDeletion);
-      if (result.deleted) rememberTaskDeletion(result.token);
-      setSelectedForDeletion([]);
-      setSelectingTasks(false);
-      if (isElectron && result.deleted > 0) {
-        let undone = false;
-        const count = result.deleted;
-        pushToast(
-          count === 1
-            ? "Moved task to Trash."
-            : `Moved ${count} tasks to Trash.`,
-          {
-            type: "success",
-            durationMs: 6000,
-            action: {
-              label: "Undo",
-              onClick: () => {
-                if (undone) return;
-                undone = true;
-                void (async () => {
-                  try {
-                    const restored = await workflow.tasks.undoRemove(
-                      result.token,
-                    );
-                    rememberTaskDeletion(null);
-                    showToast(`Restored ${restored.restored} tasks.`);
-                  } catch (err) {
-                    pushToast(
-                      err instanceof Error
-                        ? err.message
-                        : "Could not restore tasks from Trash.",
-                      "error",
-                    );
-                  }
-                })();
-              },
-            },
-          },
-        );
-      } else {
-        showToast(`Deleted ${result.deleted} tasks.`);
-      }
-    } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Could not delete the tasks.",
-        "error",
-      );
+      await trashWithUndo({
+        kind: "task",
+        ids: taskIds,
+        label: isSingle ? `"${opts.singleTitle}"` : "tasks",
+        remove: async () => {
+          if (isElectron) {
+            const result = await workflow.tasks.removeMany(taskIds);
+            deletedCount = result.deleted;
+            if (result.deleted) {
+              undoToken = result.token;
+              rememberTaskDeletion(result.token);
+            }
+          } else if (taskIds.length === 1) {
+            await workflow.tasks.remove(taskIds[0]);
+          } else {
+            const result = await workflow.tasks.removeMany(taskIds);
+            deletedCount = result.deleted;
+          }
+        },
+        onAfterRemove: opts.onAfterRemove,
+        restore: async () => {
+          if (!undoToken) return;
+          await workflow.tasks.undoRemove(undoToken);
+          rememberTaskDeletion(null);
+        },
+        undoable: isElectron && deletedCount > 0,
+        movedMessage: isElectron
+          ? isSingle
+            ? opts.singleTitle
+              ? `Moved "${opts.singleTitle}" to Trash.`
+              : "Moved task to Trash."
+            : deletedCount === 1
+              ? "Moved task to Trash."
+              : `Moved ${deletedCount} tasks to Trash.`
+          : isSingle
+            ? opts.singleTitle
+              ? `Task "${opts.singleTitle}" deleted`
+              : "Task deleted"
+            : `Deleted ${deletedCount} tasks.`,
+        restoredMessage: isSingle
+          ? opts.singleTitle
+            ? `Restored "${opts.singleTitle}" from Trash.`
+            : "Task restored from Trash."
+          : `Restored ${deletedCount} tasks.`,
+        errorFallback: isSingle
+          ? "Could not delete task."
+          : "Could not delete the tasks.",
+        restoreErrorFallback: isSingle
+          ? "Could not restore task from Trash."
+          : "Could not restore tasks from Trash.",
+      });
     } finally {
       setSaving(false);
     }
   };
+
+  const deleteSelectedTasks = () =>
+    softDeleteTasks(selectedForDeletion, {
+      onAfterRemove: () => {
+        setSelectedForDeletion([]);
+        setSelectingTasks(false);
+      },
+    });
   const undoSelectedDeletion = async () => {
     if (!taskUndoToken || saving) return;
     setSaving(true);
@@ -908,71 +989,11 @@ export default function TasksView({
    * Restorable either via the Undo button or from Profile Menu → Trash (`/trash`).
    */
   const handleDeleteTask = async (taskId: string) => {
-    if (saving) return;
     const target = tasks.find((t) => t.id === taskId);
-    const targetTitle = target?.title;
-    setSaving(true);
-    try {
-      let token: string | null = null;
-      if (isElectron) {
-        const result = await workflow.tasks.removeMany([taskId]);
-        if (result.deleted) {
-          rememberTaskDeletion(result.token);
-          token = result.token;
-        }
-      } else {
-        await workflow.tasks.remove(taskId);
-      }
-      setSelectedTaskForDetail(null);
-      if (isElectron && token) {
-        let undone = false;
-        const undoToken = token;
-        pushToast(
-          targetTitle
-            ? `Moved "${targetTitle}" to Trash.`
-            : "Moved task to Trash.",
-          {
-            type: "success",
-            durationMs: 6000,
-            action: {
-              label: "Undo",
-              onClick: () => {
-                if (undone) return;
-                undone = true;
-                void (async () => {
-                  try {
-                    await workflow.tasks.undoRemove(undoToken);
-                    rememberTaskDeletion(null);
-                    showToast(
-                      targetTitle
-                        ? `Restored "${targetTitle}" from Trash.`
-                        : "Task restored from Trash.",
-                    );
-                  } catch (err) {
-                    pushToast(
-                      err instanceof Error
-                        ? err.message
-                        : "Could not restore task from Trash.",
-                      "error",
-                    );
-                  }
-                })();
-              },
-            },
-          },
-        );
-      } else {
-        showToast(
-          targetTitle ? `Task "${targetTitle}" deleted` : "Task deleted",
-        );
-      }
-    } catch (error) {
-      showToast(
-        error instanceof Error ? error.message : "Could not delete task.",
-      );
-    } finally {
-      setSaving(false);
-    }
+    await softDeleteTasks([taskId], {
+      singleTitle: target?.title ?? "",
+      onAfterRemove: () => setSelectedTaskForDetail(null),
+    });
   };
 
   return (
@@ -1031,12 +1052,7 @@ export default function TasksView({
           {/* Create Event Button */}
           <Button
             variant="secondary"
-            onClick={() => {
-              setCalendarTargetDate(localDateKey(new Date()));
-              setCalendarTargetTaskId("");
-              setSelectedEventToEdit(null);
-              setIsEventModalOpen(true);
-            }}
+            onClick={() => openEventModal(localDateKey(new Date()))}
             title="Schedule a client meeting, milestone review, or deadline"
           >
             <Calendar className="w-4 h-4" />
@@ -1110,8 +1126,8 @@ export default function TasksView({
             rows={[
               {
                 label: "To do",
-                value: tasks.filter((task) => task.status === "todo").length,
-                display: `${tasks.filter((task) => task.status === "todo").length}`,
+                value: stats.todo,
+                display: `${stats.todo}`,
               },
               {
                 label: "In progress",
@@ -1120,8 +1136,8 @@ export default function TasksView({
               },
               {
                 label: "Review",
-                value: tasks.filter((task) => task.status === "review").length,
-                display: `${tasks.filter((task) => task.status === "review").length}`,
+                value: stats.review,
+                display: `${stats.review}`,
                 tone: "pink",
               },
               {
@@ -1143,14 +1159,7 @@ export default function TasksView({
             label="Completed · last six months"
             tone="green"
             formatValue={String}
-            points={recentMonths().map((month) => ({
-              ...month,
-              value: tasks.filter(
-                (task) =>
-                  task.status === "done" &&
-                  task.completedAt?.startsWith(month.key),
-              ).length,
-            }))}
+            points={stats.completedByMonth}
           />
         </section>
         <section className="ui-card kpi-strip-card">
@@ -1175,18 +1184,14 @@ export default function TasksView({
             rows={[
               {
                 label: "In delivery",
-                value: tasks.filter(
-                  (task) => task.isOutsourced && task.status !== "done",
-                ).length,
-                display: `${tasks.filter((task) => task.isOutsourced && task.status !== "done").length} ${tasks.filter((task) => task.isOutsourced && task.status !== "done").length === 1 ? "task" : "tasks"}`,
+                value: stats.outsourcedInDelivery,
+                display: `${stats.outsourcedInDelivery} ${stats.outsourcedInDelivery === 1 ? "task" : "tasks"}`,
                 tone: "pink",
               },
               {
                 label: "Completed",
-                value: tasks.filter(
-                  (task) => task.isOutsourced && task.status === "done",
-                ).length,
-                display: `${tasks.filter((task) => task.isOutsourced && task.status === "done").length} ${tasks.filter((task) => task.isOutsourced && task.status === "done").length === 1 ? "task" : "tasks"}`,
+                value: stats.outsourcedDone,
+                display: `${stats.outsourcedDone} ${stats.outsourcedDone === 1 ? "task" : "tasks"}`,
                 tone: "green",
               },
             ]}
@@ -1276,14 +1281,7 @@ export default function TasksView({
               ? columnTasks.filter((t) => isTaskMatch(t.title)).length
               : 0;
             const isDropTarget = dragOverColumn === col.id;
-            const colStripeClass =
-              col.id === "done"
-                ? "zentra-stripe-green"
-                : col.id === "in-progress"
-                  ? "zentra-stripe-blue"
-                  : col.id === "review"
-                    ? "zentra-stripe-pink"
-                    : "zentra-stripe-amber";
+            const colStripeClass = col.stripeClass;
 
             return (
               <div
@@ -1629,26 +1627,7 @@ export default function TasksView({
                                   {task.category}
                                 </span>
 
-                                {(() => {
-                                  const priorityVisual = getPriorityVisual(
-                                    task.priority,
-                                  );
-                                  return (
-                                    <span
-                                      title={priorityVisual.title}
-                                      aria-label={priorityVisual.title}
-                                      className={`task-priority-badge task-priority-badge--${priorityVisual.tone}`}
-                                    >
-                                      <Flag
-                                        className="w-3 h-3"
-                                        strokeWidth={2.2}
-                                        fill="currentColor"
-                                        fillOpacity={0.28}
-                                        aria-hidden="true"
-                                      />
-                                    </span>
-                                  );
-                                })()}
+                                <TaskPriorityBadge priority={task.priority} />
 
                                 {matched && (
                                   <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-accent-soft text-accent uppercase tracking-wider">
@@ -1726,158 +1705,38 @@ export default function TasksView({
                                 </span>
 
                                 {hasLinkedInvoice && invoicePalette && (
-                                  <button
-                                    type="button"
+                                  <TaskInvoiceChip
+                                    code={resolvedInvoiceCode}
+                                    palette={invoicePalette}
+                                    highlighted={isInvoiceHoverLinked}
+                                    ariaLabel={`Linked to Invoice ${resolvedInvoiceCode}`}
                                     onClick={(e) =>
                                       handleOpenLinkedInvoicePreview(task, e)
                                     }
-                                    title={`Linked to Invoice ${resolvedInvoiceCode}`}
-                                    aria-label={`Linked to Invoice ${resolvedInvoiceCode}`}
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono tracking-tight border transition-all duration-150 cursor-pointer shrink-0 ${
-                                      isInvoiceHoverLinked
-                                        ? invoicePalette.activeChipClass
-                                        : "text-content-neutral-500 bg-transparent border-transparent hover:border-line-neutral-200 hover:bg-surface-neutral-100 hover:text-content-neutral-800 dark:hover:text-content-neutral-200"
-                                    }`}
-                                  >
-                                    #{resolvedInvoiceCode}
-                                  </button>
+                                  />
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {isUnbilledDone && (
-                                  <Button
-                                    variant="ghost"
-                                    size="small"
-                                    onClick={(e) =>
-                                      handleBillSingleTask(task, e)
-                                    }
-                                    title="Bill Task — Create an invoice directly from this task"
-                                    className="text-[11px] text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
-                                  >
-                                    <Receipt className="w-3 h-3" />
-                                    <span>Bill Task</span>
-                                  </Button>
-                                )}
-                                {(() => {
-                                  const transition = nextTaskStage(task.status);
-                                  if (
-                                    !transition ||
-                                    transition.next === "done"
-                                  ) {
-                                    return null;
-                                  }
-                                  return (
-                                    <Button
-                                      variant="ghost"
-                                      size="small"
-                                      onClick={(e) =>
-                                        void handleAdvanceStage(task, e)
-                                      }
-                                      title={`Move task to ${transition.next.replace("-", " ")}`}
-                                      className="text-[11px] text-content-neutral-700 hover:text-content-neutral-950 flex items-center gap-1 font-medium"
-                                    >
-                                      <span>{transition.label}</span>
-                                      <ArrowRight className="w-3 h-3" />
-                                    </Button>
-                                  );
-                                })()}
-                                {task.status !== "done" ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="small"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setTaskForSubmitWork(task);
-                                    }}
-                                    title="Submit work and move deliverable to Done"
-                                    className="text-[11px] text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1 font-medium"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Submit</span>
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    variant="ghost"
-                                    size="small"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setTaskForSubmitWork(task);
-                                    }}
-                                    title="View handover details or update link"
-                                    className="text-[11px] text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1 font-medium"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Handover</span>
-                                  </Button>
-                                )}
-                                {(() => {
-                                  const resolved = resolveDeliveryUrl(task, {
-                                    invoices,
-                                    clients,
-                                  });
-                                  if (!resolved.hasLink) return null;
-                                  return (
-                                    <Button
-                                      variant="ghost"
-                                      size="small"
-                                      onClick={(e) =>
-                                        openExternalLink(
-                                          resolved.formattedUrl,
-                                          e,
-                                        )
-                                      }
-                                      title={`${resolved.label}: ${resolved.url}`}
-                                      className="text-[11px] text-accent flex items-center gap-1"
-                                    >
-                                      <Link2 className="w-3 h-3" />
-                                      <span className="truncate max-w-[72px]">
-                                        {resolved.label}
-                                      </span>
-                                    </Button>
-                                  );
-                                })()}
-                                <Button
-                                  variant="secondary"
-                                  size="small"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOutsourceTask(task);
-                                  }}
-                                  title={
-                                    task.isOutsourced
-                                      ? `Outsourced to ${task.outsourcedVendor || "Vendor"}. Click to view or create voucher.`
-                                      : "Outsource this task to external subcontractor"
-                                  }
-                                >
-                                  <GitFork
-                                    className={`w-3 h-3 transition-transform duration-200 ${
-                                      task.isOutsourced ? "text-accent" : ""
-                                    }`}
-                                  />
-                                  <span className="text-[11px]">
-                                    {task.isOutsourced
-                                      ? "Outsourced"
-                                      : "Outsource"}
-                                  </span>
-                                </Button>
-                                <button
-                                  type="button"
-                                  disabled={!isElectron || isLoading || saving}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleDeleteTask(task.id);
-                                  }}
-                                  title={`Delete task "${task.title}"`}
-                                  aria-label={`Delete task ${task.title}`}
-                                  className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
-                                >
-                                  <i
-                                    className="fa-solid fa-trash"
-                                    aria-hidden="true"
-                                  />
-                                </button>
-                              </div>
+                              <TaskRowActions
+                                task={task}
+                                variant="kanban"
+                                isUnbilledDone={isUnbilledDone}
+                                deliveryLink={resolveDeliveryUrl(task, {
+                                  invoices,
+                                  clients,
+                                })}
+                                deleteDisabled={
+                                  !isElectron || isLoading || saving
+                                }
+                                onBillTask={handleBillSingleTask}
+                                onAdvanceStage={(t, e) =>
+                                  void handleAdvanceStage(t, e)
+                                }
+                                onSubmitWork={setTaskForSubmitWork}
+                                onOpenDelivery={openExternalLink}
+                                onOutsource={handleOutsourceTask}
+                                onDelete={(id) => void handleDeleteTask(id)}
+                              />
                             </div>
                           </div>
                         </div>
@@ -1991,20 +1850,14 @@ export default function TasksView({
                             />
                           </div>
                           {hasLinkedInvoice && invoicePalette && (
-                            <button
-                              type="button"
+                            <TaskInvoiceChip
+                              code={resolvedInvoiceCode}
+                              palette={invoicePalette}
+                              highlighted={isInvoiceHoverLinked}
                               onClick={(e) =>
                                 handleOpenLinkedInvoicePreview(task, e)
                               }
-                              title={`Linked to Invoice ${resolvedInvoiceCode}`}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono tracking-tight border transition-colors cursor-pointer shrink-0 ${
-                                isInvoiceHoverLinked
-                                  ? invoicePalette.activeChipClass
-                                  : "text-content-neutral-500 border-transparent hover:border-line-neutral-200 hover:bg-surface-neutral-100"
-                              }`}
-                            >
-                              #{resolvedInvoiceCode}
-                            </button>
+                            />
                           )}
                         </div>
                         <div className="text-xs text-content-neutral-400 truncate">
@@ -2034,94 +1887,25 @@ export default function TasksView({
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        {(() => {
-                          const priorityVisual = getPriorityVisual(
-                            task.priority,
-                          );
-                          return (
-                            <span
-                              title={priorityVisual.title}
-                              className={`task-priority-pill task-priority-badge--${priorityVisual.tone}`}
-                            >
-                              <Flag
-                                className="w-3 h-3"
-                                strokeWidth={2.2}
-                                fill="currentColor"
-                                fillOpacity={0.28}
-                                aria-hidden="true"
-                              />
-                              <span>{priorityVisual.label}</span>
-                            </span>
-                          );
-                        })()}
+                        <TaskPriorityBadge
+                          priority={task.priority}
+                          showLabel
+                        />
                       </td>
                       <td className="py-3.5 px-4 text-xs text-content-neutral-500">
                         {task.dueDate || "No due date"}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {isUnbilledDone && (
-                            <Button
-                              variant="ghost"
-                              size="small"
-                              onClick={(e) => handleBillSingleTask(task, e)}
-                              className="text-xs text-accent hover:bg-accent/10 flex items-center gap-1 font-semibold"
-                              title="Bill Task — Create an invoice directly from this task"
-                            >
-                              <Receipt className="w-3.5 h-3.5" />
-                              <span>Bill Task</span>
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTaskForSubmitWork(task);
-                            }}
-                            className="text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1 font-medium"
-                            title={
-                              task.status === "done"
-                                ? "View handover details"
-                                : "Submit work and complete deliverable"
-                            }
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>
-                              {task.status === "done" ? "Handover" : "Submit"}
-                            </span>
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOutsourceTask(task);
-                            }}
-                          >
-                            <GitFork className="w-3.5 h-3.5" />
-                            <span>
-                              {task.isOutsourced ? "Outsourced" : "Outsource"}
-                            </span>
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="small"
-                            disabled={!isElectron || isLoading || saving}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDeleteTask(task.id);
-                            }}
-                            title={`Delete task "${task.title}"`}
-                            aria-label={`Delete task ${task.title}`}
-                            className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
-                          >
-                            <i
-                              className="fa-solid fa-trash"
-                              aria-hidden="true"
-                            />
-                          </Button>
-                        </div>
+                        <TaskRowActions
+                          task={task}
+                          variant="list"
+                          isUnbilledDone={isUnbilledDone}
+                          deleteDisabled={!isElectron || isLoading || saving}
+                          onBillTask={handleBillSingleTask}
+                          onSubmitWork={setTaskForSubmitWork}
+                          onOutsource={handleOutsourceTask}
+                          onDelete={(id) => void handleDeleteTask(id)}
+                        />
                       </td>
                     </tr>
                   );
@@ -2162,12 +1946,7 @@ export default function TasksView({
             <div className="flex items-center gap-2">
               <Button
                 variant="secondary"
-                onClick={() => {
-                  setCalendarTargetDate(localDateKey(new Date()));
-                  setCalendarTargetTaskId("");
-                  setSelectedEventToEdit(null);
-                  setIsEventModalOpen(true);
-                }}
+                onClick={() => openEventModal(localDateKey(new Date()))}
                 className="gap-1.5"
               >
                 <Calendar className="w-3.5 h-3.5" />
@@ -2185,15 +1964,9 @@ export default function TasksView({
               setIsEventModalOpen(true);
             }}
             onAddTaskForDate={(dateStr) => {
-              setNewDueDate(dateStr);
-              openAddTaskModal("todo");
+              void openAddTaskModal("todo", { newDueDate: dateStr });
             }}
-            onAddEventForDate={(dateStr) => {
-              setCalendarTargetDate(dateStr);
-              setCalendarTargetTaskId("");
-              setSelectedEventToEdit(null);
-              setIsEventModalOpen(true);
-            }}
+            onAddEventForDate={(dateStr) => openEventModal(dateStr)}
             onRescheduleTask={async (taskId, newDate) => {
               const ok = await saveTask(taskId, { dueDate: newDate });
               if (ok) showToast(`Rescheduled task to ${newDate}`);
@@ -2219,12 +1992,6 @@ export default function TasksView({
               }
             }}
             onQuickCreateTask={async (input) => {
-              const assignee = {
-                name: leadFreelancerName,
-                avatarLetter: (leadFreelancerName[0] || "L").toUpperCase(),
-                bgColor: "bg-surface-purple-100",
-                textColor: "text-content-purple-700",
-              };
               const taskId = crypto.randomUUID();
               await workflow.tasks.create({
                 id: taskId,
@@ -2235,7 +2002,7 @@ export default function TasksView({
                 status: input.status || "todo",
                 priority: input.priority,
                 category: input.category,
-                assignee,
+                assignee: buildLeadAssignee(),
                 dueDate: input.dueDate,
                 clientId: null,
                 currency: settings?.defaultCurrency || activeCurrency || "LKR",
@@ -2270,12 +2037,12 @@ export default function TasksView({
             <div className="app-dialog-header">
               <div>
                 <h2 className="text-xl font-newspaper font-semibold text-content-neutral-900">
-                  {newRecordType === "task"
+                  {newDraft.newRecordType === "task"
                     ? "Create New Deliverable"
                     : "Schedule Calendar Event"}
                 </h2>
                 <p className="text-xs text-content-neutral-500 mt-0.5">
-                  {newRecordType === "task"
+                  {newDraft.newRecordType === "task"
                     ? "Add a task with scheduled date, time, and optional subcontractor outsourcing."
                     : "Schedule a local calendar event with date, start/end time, and client link."}
                 </p>
@@ -2304,30 +2071,26 @@ export default function TasksView({
                     Select Type (Task or Event)
                   </span>
                   <div className="grid grid-cols-2 gap-2.5 p-1 rounded-xl bg-surface-neutral-100 border border-line-neutral-200/80">
-                    <button
-                      type="button"
-                      onClick={() => setNewRecordType("task")}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                        newRecordType === "task"
-                          ? "bg-accent text-white shadow-xs"
-                          : "text-content-neutral-700 hover:text-content-neutral-900"
-                      }`}
-                    >
-                      <CheckSquare className="w-3.5 h-3.5" />
-                      <span>Task Deliverable</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNewRecordType("event")}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                        newRecordType === "event"
-                          ? "bg-accent text-white shadow-xs"
-                          : "text-content-neutral-700 hover:text-content-neutral-900"
-                      }`}
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>Calendar Event</span>
-                    </button>
+                    {(
+                      [
+                        { id: "task", label: "Task Deliverable", Icon: CheckSquare },
+                        { id: "event", label: "Calendar Event", Icon: Calendar },
+                      ] as const
+                    ).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => patchDraft({ newRecordType: id })}
+                        className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                          newDraft.newRecordType === id
+                            ? "bg-accent text-white shadow-xs"
+                            : "text-content-neutral-700 hover:text-content-neutral-900"
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -2337,17 +2100,19 @@ export default function TasksView({
                     htmlFor="new-task-title"
                     className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
                   >
-                    {newRecordType === "task" ? "Task Title" : "Event Title"}{" "}
+                    {newDraft.newRecordType === "task"
+                      ? "Task Title"
+                      : "Event Title"}{" "}
                     <span className="text-content-rose-500 font-bold">*</span>
                   </label>
                   <input
                     id="new-task-title"
                     type="text"
                     required
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
+                    value={newDraft.newTitle}
+                    onChange={(e) => patchDraft({ newTitle: e.target.value })}
                     placeholder={
-                      newRecordType === "task"
+                      newDraft.newRecordType === "task"
                         ? "e.g. Production Database Migration"
                         : "e.g. Client Sprint Review & AI Architecture Demo"
                     }
@@ -2366,8 +2131,10 @@ export default function TasksView({
                   <textarea
                     id="tasks-view-description"
                     rows={3}
-                    value={newDescription}
-                    onChange={(e) => setNewDescription(e.target.value)}
+                    value={newDraft.newDescription}
+                    onChange={(e) =>
+                      patchDraft({ newDescription: e.target.value })
+                    }
                     placeholder="Detailed requirements, acceptance criteria, or external links..."
                     className="ui-field ui-textarea w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all resize-none"
                   />
@@ -2382,8 +2149,10 @@ export default function TasksView({
                     <label className="inline-flex items-center gap-2 text-xs font-medium text-content-neutral-700 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={newIsAllDay}
-                        onChange={(e) => setNewIsAllDay(e.target.checked)}
+                        checked={newDraft.newIsAllDay}
+                        onChange={(e) =>
+                          patchDraft({ newIsAllDay: e.target.checked })
+                        }
                         className="w-3.5 h-3.5 rounded text-accent focus:ring-accent"
                       />
                       <span>All-day (no specific time)</span>
@@ -2396,18 +2165,22 @@ export default function TasksView({
                         htmlFor="new-task-date"
                         className="block text-[11px] font-semibold text-content-neutral-600 mb-1"
                       >
-                        {newRecordType === "task" ? "Due Date" : "Event Date"}
+                        {newDraft.newRecordType === "task"
+                          ? "Due Date"
+                          : "Event Date"}
                       </label>
                       <input
                         id="new-task-date"
                         type="date"
-                        value={newDueDate}
-                        onChange={(e) => setNewDueDate(e.target.value)}
+                        value={newDraft.newDueDate}
+                        onChange={(e) =>
+                          patchDraft({ newDueDate: e.target.value })
+                        }
                         className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all cursor-pointer"
                       />
                     </div>
 
-                    {!newIsAllDay && (
+                    {!newDraft.newIsAllDay && (
                       <>
                         <div>
                           <label
@@ -2419,8 +2192,10 @@ export default function TasksView({
                           <TimePickerInput
                             id="tasks-view-start-time"
                             aria-label="Start time"
-                            value={newStartTime}
-                            onChange={(e) => setNewStartTime(e.target.value)}
+                            value={newDraft.newStartTime}
+                            onChange={(e) =>
+                              patchDraft({ newStartTime: e.target.value })
+                            }
                             className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all"
                           />
                         </div>
@@ -2435,8 +2210,10 @@ export default function TasksView({
                           <TimePickerInput
                             id="tasks-view-end-time"
                             aria-label="End time"
-                            value={newEndTime}
-                            onChange={(e) => setNewEndTime(e.target.value)}
+                            value={newDraft.newEndTime}
+                            onChange={(e) =>
+                              patchDraft({ newEndTime: e.target.value })
+                            }
                             className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all"
                           />
                         </div>
@@ -2445,7 +2222,7 @@ export default function TasksView({
                   </div>
                 </div>
 
-                {newRecordType === "task" ? (
+                {newDraft.newRecordType === "task" ? (
                   <>
                     {/* Status & Priority Row */}
                     <div className="grid grid-cols-2 gap-4">
@@ -2458,16 +2235,19 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-initial-column-status"
-                          value={newStatus}
+                          value={newDraft.newStatus}
                           onChange={(e) =>
-                            setNewStatus(e.target.value as TaskStatus)
+                            patchDraft({
+                              newStatus: e.target.value as TaskStatus,
+                            })
                           }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
-                          <option value="todo">To Do</option>
-                          <option value="in-progress">In Progress</option>
-                          <option value="review">Under Review</option>
-                          <option value="done">Done</option>
+                          {columnDefinitions.map((col) => (
+                            <option key={col.id} value={col.id}>
+                              {col.title}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -2480,16 +2260,19 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-priority"
-                          value={newPriority}
+                          value={newDraft.newPriority}
                           onChange={(e) =>
-                            setNewPriority(e.target.value as TaskPriority)
+                            patchDraft({
+                              newPriority: e.target.value as TaskPriority,
+                            })
                           }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
-                          <option value="low">Low</option>
-                          <option value="medium">Medium</option>
-                          <option value="high">High</option>
-                          <option value="urgent">Urgent</option>
+                          {TASK_PRIORITY_VALUES.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -2505,18 +2288,19 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-category"
-                          value={newCategory}
+                          value={newDraft.newCategory}
                           onChange={(e) =>
-                            setNewCategory(e.target.value as TaskCategory)
+                            patchDraft({
+                              newCategory: e.target.value as TaskCategory,
+                            })
                           }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
-                          <option value="Development">Development</option>
-                          <option value="Design">Design</option>
-                          <option value="Infrastructure">Infrastructure</option>
-                          <option value="Legal">Legal</option>
-                          <option value="Client Ops">Client Ops</option>
-                          <option value="Documentation">Documentation</option>
+                          {TASK_CATEGORY_VALUES.map((category) => (
+                            <option key={category} value={category}>
+                              {category}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -2529,8 +2313,10 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-client-association"
-                          value={newClientName}
-                          onChange={(e) => setNewClientName(e.target.value)}
+                          value={newDraft.newClientName}
+                          onChange={(e) =>
+                            patchDraft({ newClientName: e.target.value })
+                          }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
                           <option value="">No client / Internal</option>
@@ -2548,8 +2334,10 @@ export default function TasksView({
                       <label className="flex items-center gap-2.5 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={newIsOutsourced}
-                          onChange={(e) => setNewIsOutsourced(e.target.checked)}
+                          checked={newDraft.newIsOutsourced}
+                          onChange={(e) =>
+                            patchDraft({ newIsOutsourced: e.target.checked })
+                          }
                           className="w-4 h-4 rounded text-accent focus:ring-accent border-line-neutral-300"
                         />
                         <div className="flex items-center gap-1.5 text-sm font-semibold text-content-neutral-900">
@@ -2558,7 +2346,7 @@ export default function TasksView({
                         </div>
                       </label>
 
-                      {newIsOutsourced && (
+                      {newDraft.newIsOutsourced && (
                         <div className="motion-page mt-3.5 p-3.5 bg-surface-tinted rounded-xl border border-line-purple-200/60 grid grid-cols-2 gap-3.5">
                           <div>
                             <label
@@ -2569,9 +2357,11 @@ export default function TasksView({
                             </label>
                             <select
                               id="tasks-view-subcontractor-vendor"
-                              value={newOutsourcedVendor}
+                              value={newDraft.newOutsourcedVendor}
                               onChange={(e) =>
-                                setNewOutsourcedVendor(e.target.value)
+                                patchDraft({
+                                  newOutsourcedVendor: e.target.value,
+                                })
                               }
                               className="ui-field w-full px-3 border border-line-neutral-200 font-medium focus:outline-none focus:border-accent"
                             >
@@ -2591,7 +2381,7 @@ export default function TasksView({
                             >
                               Estimated Budget (
                               {clients.find(
-                                (client) => client.id === newClientName,
+                                (client) => client.id === newDraft.newClientName,
                               )?.currency ||
                                 settings?.defaultCurrency ||
                                 activeCurrency ||
@@ -2603,9 +2393,11 @@ export default function TasksView({
                               type="number"
                               min="0"
                               step="0.01"
-                              value={newOutsourceBudget}
+                              value={newDraft.newOutsourceBudget}
                               onChange={(e) =>
-                                setNewOutsourceBudget(e.target.value)
+                                patchDraft({
+                                  newOutsourceBudget: e.target.value,
+                                })
                               }
                               placeholder="0"
                               className="ui-field w-full px-3 border border-line-neutral-200 font-medium focus:outline-none focus:border-accent"
@@ -2628,22 +2420,19 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-event-type"
-                          value={newEventCategory}
+                          value={newDraft.newEventCategory}
                           onChange={(e) =>
-                            setNewEventCategory(e.target.value as EventCategory)
+                            patchDraft({
+                              newEventCategory: e.target.value as EventCategory,
+                            })
                           }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
-                          <option value="meeting">👥 Client Meeting</option>
-                          <option value="milestone">
-                            🚩 Project Milestone
-                          </option>
-                          <option value="review">🔍 Deliverable Review</option>
-                          <option value="deadline">⏰ Hard Deadline</option>
-                          <option value="reminder">
-                            🔔 Follow-up Reminder
-                          </option>
-                          <option value="general">📅 General Schedule</option>
+                          {EVENT_CATEGORY_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.icon} {opt.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -2656,8 +2445,10 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-client-association-2"
-                          value={newClientName}
-                          onChange={(e) => setNewClientName(e.target.value)}
+                          value={newDraft.newClientName}
+                          onChange={(e) =>
+                            patchDraft({ newClientName: e.target.value })
+                          }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
                           <option value="">No client / Internal</option>
@@ -2680,18 +2471,19 @@ export default function TasksView({
                         </label>
                         <select
                           id="tasks-view-badge-color"
-                          value={newEventColor}
+                          value={newDraft.newEventColor}
                           onChange={(e) =>
-                            setNewEventColor(e.target.value as EventColor)
+                            patchDraft({
+                              newEventColor: e.target.value as EventColor,
+                            })
                           }
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
                         >
-                          <option value="blue">Ocean Blue</option>
-                          <option value="emerald">Emerald</option>
-                          <option value="amber">Amber Gold</option>
-                          <option value="purple">Royal Purple</option>
-                          <option value="rose">Crimson Rose</option>
-                          <option value="cyan">Sky Cyan</option>
+                          {EVENT_COLOR_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.selectLabel}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -2705,8 +2497,10 @@ export default function TasksView({
                         <input
                           id="tasks-view-location-meeting-link"
                           type="text"
-                          value={newEventLocation}
-                          onChange={(e) => setNewEventLocation(e.target.value)}
+                          value={newDraft.newEventLocation}
+                          onChange={(e) =>
+                            patchDraft({ newEventLocation: e.target.value })
+                          }
                           placeholder="e.g. Google Meet, Zoom, or Office"
                           className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent"
                         />
@@ -2731,7 +2525,7 @@ export default function TasksView({
                 >
                   <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
                   <span>
-                    {newRecordType === "task"
+                    {newDraft.newRecordType === "task"
                       ? "Create Deliverable"
                       : "Schedule Event"}
                   </span>
@@ -2752,26 +2546,10 @@ export default function TasksView({
                   <span className="task-category-tag">
                     {selectedTaskForDetail.category}
                   </span>
-                  {(() => {
-                    const priorityVisual = getPriorityVisual(
-                      selectedTaskForDetail.priority,
-                    );
-                    return (
-                      <span
-                        title={priorityVisual.title}
-                        className={`task-priority-pill task-priority-badge--${priorityVisual.tone}`}
-                      >
-                        <Flag
-                          className="w-3 h-3"
-                          strokeWidth={2.2}
-                          fill="currentColor"
-                          fillOpacity={0.28}
-                          aria-hidden="true"
-                        />
-                        <span>{priorityVisual.label}</span>
-                      </span>
-                    );
-                  })()}
+                  <TaskPriorityBadge
+                    priority={selectedTaskForDetail.priority}
+                    showLabel
+                  />
                   {selectedTaskForDetail.clientName && (
                     <span className="text-xs text-content-neutral-400">
                       Client: {selectedTaskForDetail.clientName}
@@ -3141,10 +2919,11 @@ export default function TasksView({
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
                     >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
+                      {TASK_PRIORITY_VALUES.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -3167,12 +2946,11 @@ export default function TasksView({
                       }}
                       className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
                     >
-                      <option value="Development">Development</option>
-                      <option value="Design">Design</option>
-                      <option value="Infrastructure">Infrastructure</option>
-                      <option value="Legal">Legal</option>
-                      <option value="Client Ops">Client Ops</option>
-                      <option value="Documentation">Documentation</option>
+                      {TASK_CATEGORY_VALUES.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -3281,14 +3059,12 @@ export default function TasksView({
               <div className="flex items-center gap-2">
                 <Button
                   variant="secondary"
-                  onClick={() => {
-                    setCalendarTargetDate(
+                  onClick={() =>
+                    openEventModal(
                       selectedTaskForDetail.dueDate || localDateKey(new Date()),
-                    );
-                    setCalendarTargetTaskId(selectedTaskForDetail.id);
-                    setSelectedEventToEdit(null);
-                    setIsEventModalOpen(true);
-                  }}
+                      selectedTaskForDetail.id,
+                    )
+                  }
                 >
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Schedule Event</span>
@@ -3338,14 +3114,6 @@ export default function TasksView({
           <InvoiceDocumentSheet
             invoice={previewInvoice}
             onClose={() => setPreviewInvoice(null)}
-            onOpenPdf={() => {
-              const inv = previewInvoice;
-              if (workflow?.files?.openInvoicePdf) {
-                void workflow.files.openInvoicePdf(inv.id);
-              } else {
-                window.print();
-              }
-            }}
             onRecordPayment={() => {
               const inv = previewInvoice;
               setPreviewInvoice(null);

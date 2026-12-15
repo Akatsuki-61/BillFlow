@@ -24,8 +24,6 @@ dialog.smart-capture-sheet {
 }
 
 :root[data-theme="dark"] dialog.smart-capture-sheet {
-  background: var(--ui-surface);
-  border-color: var(--ui-card-rim);
   box-shadow:
     0 28px 72px -12px rgba(0, 0, 0, 0.78),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -116,7 +114,6 @@ dialog.smart-capture-sheet::backdrop {
 .smart-capture-tool-btn:focus-visible,
 .smart-capture-extract-btn:focus-visible,
 .smart-capture-segment:focus-visible,
-.smart-capture-settings-link:focus-visible,
 .smart-capture-engine-trigger:focus-visible,
 .smart-capture-engine-option:focus-visible,
 .smart-capture-engine-settings:focus-visible,
@@ -149,12 +146,6 @@ dialog.smart-capture-sheet::backdrop {
     border-color 160ms ease,
     box-shadow 160ms ease,
     background-color 160ms ease;
-}
-
-:root[data-theme="dark"] .smart-capture-composer {
-  background: var(--ui-surface-pure);
-  border-color: var(--ui-border);
-  box-shadow: var(--ui-white-pill-shadow);
 }
 
 .smart-capture-composer:focus-within {
@@ -257,8 +248,7 @@ dialog.smart-capture-sheet::backdrop {
   box-shadow: var(--accent-btn-shadow-hover);
 }
 
-.smart-capture-extract-btn:disabled,
-:root[data-theme="dark"] .smart-capture-extract-btn:disabled {
+.smart-capture-extract-btn:disabled {
   background: var(--ui-control-muted);
   box-shadow: none;
   color: var(--ui-muted);
@@ -346,16 +336,6 @@ dialog.smart-capture-sheet::backdrop {
   border: 1px solid var(--ui-border);
 }
 
-.smart-capture-meta-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  border-radius: 14px;
-  background: var(--ui-surface-pure);
-  border: 1px solid var(--ui-border);
-}
-
 .smart-capture-currency-chip {
   display: inline-flex;
   align-items: center;
@@ -369,14 +349,6 @@ dialog.smart-capture-sheet::backdrop {
   background: var(--ui-subtle);
   border: 1px solid var(--ui-border);
   flex-shrink: 0;
-}
-
-.smart-capture-meta-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--ui-border);
 }
 
 .smart-capture-meta-chip {
@@ -686,11 +658,6 @@ dialog.smart-capture-sheet::backdrop {
   background: color-mix(in oklab, var(--ui-accent) 12%, transparent);
 }
 
-.smart-capture-source-pill--message {
-  color: #10b981;
-  background: color-mix(in oklab, #10b981 12%, transparent);
-}
-
 .smart-capture-total-bar {
   display: flex;
   align-items: center;
@@ -848,21 +815,6 @@ dialog.smart-capture-sheet::backdrop {
 
 .smart-capture-engine-settings:hover {
   background: var(--ui-hover);
-  color: var(--ui-text);
-}
-
-.smart-capture-settings-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-muted);
-  text-decoration: none;
-  transition: color 150ms ease;
-}
-
-.smart-capture-settings-link:hover {
   color: var(--ui-text);
 }
 

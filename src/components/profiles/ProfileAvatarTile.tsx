@@ -133,6 +133,7 @@ interface ProfileAvatarTileProps {
   isManageMode?: boolean;
   interactiveHover?: boolean;
   layoutId?: string;
+  shape?: "rounded" | "circle";
   className?: string;
 }
 
@@ -190,6 +191,7 @@ export function ProfileAvatarTile({
   isManageMode = false,
   interactiveHover = false,
   layoutId,
+  shape = "rounded",
   className = "",
 }: ProfileAvatarTileProps) {
   const sheenId = useId();
@@ -204,7 +206,13 @@ export function ProfileAvatarTile({
       <m.div
         layoutId={layoutId}
         transition={layoutId ? SPRING_NAV_GLIDE : undefined}
-        className={`${sizeSpec.box} relative overflow-hidden flex items-center justify-center transition-[box-shadow,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_12px_28px_-8px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.12)_inset] ${
+        className={`${
+          shape === "circle" ? "w-full h-full rounded-full" : sizeSpec.box
+        } relative overflow-hidden flex items-center justify-center transition-[box-shadow,border-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          shape === "circle"
+            ? ""
+            : "shadow-[0_12px_28px_-8px_rgba(0,0,0,0.55),0_0_0_1px_rgba(255,255,255,0.12)_inset]"
+        } ${
           interactiveHover
             ? "group-hover:ring-[3px] group-hover:ring-white group-focus-visible:ring-[3px] group-focus-visible:ring-white"
             : ""

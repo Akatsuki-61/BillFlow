@@ -1,8 +1,12 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { Phone, Mail, MapPin } from "@/components/icons";
-import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
+import {
+  TemplateContactBar,
+  TemplateMetaRows,
+  TemplateRecipientHeader,
+} from "./shared";
+import { prepareTemplateModel, type InvoiceTemplateProps } from "./types";
 
 export function ApexOrangeTemplate({
   invoice,
@@ -15,69 +19,27 @@ export function ApexOrangeTemplate({
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
-  const labels = getTemplateDocumentLabels(documentKind);
-  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
-  const subtotalCents =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items.reduce(
-          (sum, item) => sum + item.quantity * item.unitPriceCents,
-          0,
-        )
-      : invoice.amountCents;
-
-  const paidCents =
-    invoice.payments && invoice.payments.length > 0
-      ? invoice.payments
-          .filter((payment) => !payment.correction)
-          .reduce((sum, p) => sum + p.amountCents, 0)
-      : invoice.paidCents || 0;
-
-  const displayItems =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items
-      : [
-          {
-            description: "Professional Services & Development Sprint",
-            quantity: 1,
-            unitPriceCents: invoice.amountCents,
-          },
-        ];
+  const { labels, contactPerson, subtotalCents, paidCents, displayItems } =
+    prepareTemplateModel(invoice, client, documentKind);
 
   return (
     <div
       id="invoice-document-sheet"
       className="w-full max-w-[720px] bg-white text-[#1F242D] rounded-sm shadow-xl min-h-[1020px] relative overflow-hidden select-text border border-black/5 flex flex-col font-sans"
     >
-      {/* 1. TOP DIAGONAL APEX HEADER */}
       <div className="relative w-full h-[125px] overflow-hidden select-none">
-        {/* Background SVG Polygons */}
         <div className="absolute inset-0 pointer-events-none z-0">
-          <svg
-            viewBox="0 0 720 125"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full"
-            preserveAspectRatio="none"
-          >
-            {/* 1. Main Orange Banner (Stops at y=96, pure white underneath) */}
+          <svg viewBox="0 0 720 125" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full" preserveAspectRatio="none">
             <polygon points="0,0 280,0 370,96 0,96" fill="#F25C05" />
-            {/* 2. Parallel Orange Accent Stripe (Height 110) */}
             <polygon points="310,0 346,0 449,110 413,110" fill="#F25C05" />
-            {/* 3. Black Polygon (Height 125, directly flush against Orange Stripe) */}
             <polygon points="346,0 720,0 720,125 463,125" fill="#111315" />
           </svg>
         </div>
 
-        {/* Content Over Header */}
         <div className="relative z-10 flex justify-between items-start h-full px-8 text-white">
-          {/* Left: Brand Identity & Full Name inside Orange Banner (height 96px) */}
           <div className="flex items-center gap-3.5 max-w-[340px] h-[96px]">
             <div className="w-9 h-9 rounded-md bg-white/10 flex items-center justify-center p-1.5 shadow-sm shrink-0 border border-white/20">
-              <img
-                src="/brand/logo-white.png"
-                alt="Logo"
-                className="w-5 h-5 object-contain"
-              />
+              <img src="/brand/logo-white.png" alt="Logo" className="w-5 h-5 object-contain" />
             </div>
             <div className="min-w-0 pr-4">
               <h1 className="text-[17px] font-black uppercase tracking-wider leading-tight text-white whitespace-nowrap">
@@ -89,104 +51,53 @@ export function ApexOrangeTemplate({
             </div>
           </div>
 
-          {/* Right: INVOICE Title & Metadata inside Black Polygon (height 125px) */}
           <div className="text-right h-[125px] flex flex-col justify-center">
             <div className="text-[30px] font-black tracking-[2.5px] text-white uppercase leading-none mb-2">
               {labels.title}
             </div>
             <div className="space-y-1.5 text-xs text-white/90">
-              <div className="flex justify-end gap-4">
-                <span className="text-white/75 font-bold">{labels.codeLabel}</span>
-                <span className="font-extrabold text-white tabular-nums min-w-[95px] text-right">
-                  {invoice.code}
-                </span>
-              </div>
-              <div className="flex justify-end gap-4">
-                <span className="text-white/75 font-bold">Date:</span>
-                <span className="font-semibold text-white min-w-[95px] text-right">
-                  {formatDate(invoice.issueDate)}
-                </span>
-              </div>
-              {invoice.dueDate && (
-                <div className="flex justify-end gap-4">
-                  <span className="text-white/75 font-bold">{labels.dueDateLabel}</span>
-                  <span className="font-semibold text-white min-w-[95px] text-right">
-                    {formatDate(invoice.dueDate)}
-                  </span>
-                </div>
-              )}
+              <TemplateMetaRows
+                invoice={invoice}
+                labels={labels}
+                formatDate={formatDate}
+                labelClass="text-white/75 font-bold"
+                valueClass="text-white"
+              />
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2. BODY CONTENT */}
       <div className="relative z-10 px-8 pt-6 pb-4 flex-1 flex flex-col">
-        {/* Client Header */}
         <div className="mb-6">
-          {/* Left: INVOICE TO */}
-          <div>
-            <div className="text-[11px] font-black text-[#F25C05] uppercase tracking-wider mb-1">
-              {labels.recipientHeadingUpper}
-            </div>
-            <h2 className="text-lg font-black text-slate-900 tracking-tight">
-              {invoice.clientName}
-            </h2>
-            {contactPerson && (
-              <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                {contactPerson}
-                {client?.contactRole ? `, ${client.contactRole}` : ""}
-              </p>
-            )}
-            {client?.phone && (
-              <p className="text-xs text-slate-600 mt-0.5">
-                Phone: {client.phone}
-              </p>
-            )}
-            {invoice.clientEmail && (
-              <p className="text-xs text-slate-600 mt-0.5">
-                {invoice.clientEmail}
-              </p>
-            )}
-          </div>
+          <TemplateRecipientHeader
+            heading={labels.recipientHeadingUpper}
+            headingClass="text-[11px] font-black text-[#F25C05] uppercase tracking-wider mb-1"
+            invoice={invoice}
+            client={client}
+            contactPerson={contactPerson}
+          />
         </div>
 
-        {/* 3. LINE ITEMS TABLE (Solid Full Orange Bar, Full Grid Borders) */}
         <div className="w-full mb-6">
           <table className="w-full border-collapse border border-slate-200 text-left">
             <thead>
               <tr className="text-xs font-black uppercase tracking-wider text-white bg-[#F25C05]">
-                <th className="py-2.5 px-3 border border-orange-600 text-white w-12 text-center">
-                  NO.
-                </th>
-                <th className="py-2.5 px-4 border border-orange-600 text-white">
-                  PRODUCT DESCRIPTION
-                </th>
-                <th className="py-2.5 px-4 border border-orange-600 text-right w-28 text-white">
-                  PRICE
-                </th>
-                <th className="py-2.5 px-3 border border-orange-600 text-center w-16 text-white">
-                  QTY.
-                </th>
-                <th className="py-2.5 px-4 border border-orange-600 text-right w-28 text-white">
-                  TOTAL
-                </th>
+                <th className="py-2.5 px-3 border border-orange-600 text-white w-12 text-center">NO.</th>
+                <th className="py-2.5 px-4 border border-orange-600 text-white">PRODUCT DESCRIPTION</th>
+                <th className="py-2.5 px-4 border border-orange-600 text-right w-28 text-white">PRICE</th>
+                <th className="py-2.5 px-3 border border-orange-600 text-center w-16 text-white">QTY.</th>
+                <th className="py-2.5 px-4 border border-orange-600 text-right w-28 text-white">TOTAL</th>
               </tr>
             </thead>
             <tbody>
               {displayItems.map((item, index) => (
-                <tr
-                  key={index}
-                  className="hover:bg-slate-50/60 transition-colors"
-                >
+                <tr key={index} className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-3 px-3 border border-slate-200 text-center text-xs font-bold text-slate-500 tabular-nums align-top">
                     {String(index + 1).padStart(2, "0")}
                   </td>
                   <td className="py-3 px-4 border border-slate-200 align-top">
-                    <div className="text-xs font-bold text-slate-900">
-                      {item.description}
-                    </div>
-                    <div className="text-[10.5px] text-slate-500 mt-0.5"></div>
+                    <div className="text-xs font-bold text-slate-900">{item.description}</div>
                   </td>
                   <td className="py-3 px-4 border border-slate-200 text-right text-xs font-semibold text-slate-700 tabular-nums align-top">
                     {formatMoney(item.unitPriceCents, invoice.currency)}
@@ -195,10 +106,7 @@ export function ApexOrangeTemplate({
                     {item.quantity}
                   </td>
                   <td className="py-3 px-4 border border-slate-200 text-right text-xs font-bold text-slate-900 tabular-nums align-top">
-                    {formatMoney(
-                      item.quantity * item.unitPriceCents,
-                      invoice.currency,
-                    )}
+                    {formatMoney(item.quantity * item.unitPriceCents, invoice.currency)}
                   </td>
                 </tr>
               ))}
@@ -206,32 +114,21 @@ export function ApexOrangeTemplate({
           </table>
         </div>
 
-        {/* 4. TOTALS & SUMMARY */}
         <div className="grid grid-cols-2 gap-8 items-start mb-6">
-          {/* Left: Numbered Terms & Conditions */}
           <div>
             <div className="text-xs font-black text-[#F25C05] uppercase tracking-wider mb-1.5">
               Terms &amp; Conditions:
             </div>
             <div className="text-[10.5px] text-slate-600 leading-relaxed font-medium space-y-1">
-              <p>
-                01. Payment is due within agreed terms. Development proceeds
-                upon confirmation of payment.
-              </p>
-              <p>
-                02. All deliverable milestones, intellectual property, and
-                documentation transfer upon settlement.
-              </p>
+              <p>01. Payment is due within agreed terms. Development proceeds upon confirmation of payment.</p>
+              <p>02. All deliverable milestones, intellectual property, and documentation transfer upon settlement.</p>
               {publicTerms && <p>03. {publicTerms}</p>}
             </div>
-
-            {/* Closing Notice */}
             <div className="text-xs font-black text-[#F25C05] mt-4 tracking-wide">
               Thank you for your business with us.
             </div>
           </div>
 
-          {/* Right: Subtotal, Discount, Tax & Solid Orange Total Bar */}
           <div>
             <div className="space-y-1.5 text-xs pb-3">
               <div className="flex justify-between text-slate-600 py-0.5">
@@ -240,7 +137,6 @@ export function ApexOrangeTemplate({
                   {formatMoney(subtotalCents, invoice.currency)}
                 </span>
               </div>
-
               {invoice.discountCents ? (
                 <div className="flex justify-between text-rose-600 py-0.5">
                   <span className="font-semibold">Discount:</span>
@@ -249,7 +145,6 @@ export function ApexOrangeTemplate({
                   </span>
                 </div>
               ) : null}
-
               {invoice.taxCents ? (
                 <div className="flex justify-between text-slate-600 py-0.5">
                   <span className="font-semibold">Tax:</span>
@@ -258,7 +153,6 @@ export function ApexOrangeTemplate({
                   </span>
                 </div>
               ) : null}
-
               {invoice.advanceCents ? (
                 <div className="flex justify-between text-slate-700 py-0.5">
                   <span className="font-semibold">Required Advance:</span>
@@ -267,7 +161,6 @@ export function ApexOrangeTemplate({
                   </span>
                 </div>
               ) : null}
-
               {!labels.isQuote && paidCents > 0 ? (
                 <div className="flex justify-between text-emerald-600 py-0.5">
                   <span className="font-semibold">Amount Paid:</span>
@@ -278,7 +171,6 @@ export function ApexOrangeTemplate({
               ) : null}
             </div>
 
-            {/* Solid Orange Grand Total Bar */}
             <div className="w-full bg-[#F25C05] text-white px-4 py-2.5 rounded-sm flex justify-between items-center shadow-sm">
               <span className="text-sm font-black uppercase tracking-wider text-white">
                 {labels.totalLabel}
@@ -291,54 +183,15 @@ export function ApexOrangeTemplate({
         </div>
       </div>
 
-      <InvoiceSupplement
-        invoice={invoice}
-        client={client}
-        settings={settings}
-      />
-      {/* 5. BOTTOM GEOMETRIC FOOTER */}
+      <InvoiceSupplement invoice={invoice} client={client} settings={settings} />
+
       <div className="relative w-full h-[40px] overflow-hidden select-none mt-auto">
         <div className="absolute inset-0 pointer-events-none z-0">
-          <svg
-            viewBox="0 0 720 40"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full"
-            preserveAspectRatio="none"
-          >
-            {/* Orange Angled Footer on Left */}
+          <svg viewBox="0 0 720 40" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full" preserveAspectRatio="none">
             <polygon points="0,0 450,0 495,40 0,40" fill="#F25C05" />
           </svg>
         </div>
-
-        <div className="relative z-10 flex items-center justify-between h-full px-8 text-white text-[11px] font-semibold">
-          {/* Contact Icons Inside Orange Bar */}
-          <div className="flex items-center gap-6 text-white">
-            {settings?.phone && (
-              <div className="flex items-center gap-1.5">
-                <Phone variant="solid" className="w-3.5 h-3.5 text-white opacity-90" />
-                <span>{settings.phone}</span>
-              </div>
-            )}
-            {(settings?.email || settings?.website) && (
-              <div className="flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-white opacity-90" />
-                <span>{settings?.email || settings?.website}</span>
-              </div>
-            )}
-            {settings?.address && (
-              <div className="flex items-center gap-1.5 truncate max-w-[200px]">
-                <MapPin className="w-3.5 h-3.5 text-white opacity-90 flex-shrink-0" />
-                <span className="truncate">{settings.address}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Right Text */}
-          <div className="text-slate-400 text-[10px] font-bold tracking-wider uppercase">
-            BillFlow
-          </div>
-        </div>
+        <TemplateContactBar settings={settings} brandClass="text-slate-400" />
       </div>
     </div>
   );

@@ -69,14 +69,111 @@ export const STATUS_BADGES: Record<
   },
 };
 
-export const EVENT_CATEGORY_ICONS: Record<EventCategory, string> = {
-  meeting: "👥",
-  milestone: "🚩",
-  review: "🔍",
-  deadline: "⏰",
-  reminder: "🔔",
-  general: "📅",
-};
+export const EVENT_CATEGORY_OPTIONS: {
+  id: EventCategory;
+  label: string;
+  shortLabel: string;
+  filterLabel: string;
+  icon: string;
+}[] = [
+  {
+    id: "meeting",
+    label: "Client Meeting",
+    shortLabel: "Meeting",
+    filterLabel: "Meetings",
+    icon: "👥",
+  },
+  {
+    id: "milestone",
+    label: "Project Milestone",
+    shortLabel: "Milestone",
+    filterLabel: "Milestones",
+    icon: "🚩",
+  },
+  {
+    id: "review",
+    label: "Deliverable Review",
+    shortLabel: "Review",
+    filterLabel: "Reviews",
+    icon: "🔍",
+  },
+  {
+    id: "deadline",
+    label: "Hard Deadline",
+    shortLabel: "Deadline",
+    filterLabel: "Deadlines",
+    icon: "⏰",
+  },
+  {
+    id: "reminder",
+    label: "Follow-up / Reminder",
+    shortLabel: "Reminder",
+    filterLabel: "Reminders",
+    icon: "🔔",
+  },
+  {
+    id: "general",
+    label: "General Event",
+    shortLabel: "General",
+    filterLabel: "General",
+    icon: "📅",
+  },
+];
+
+export const EVENT_CATEGORY_ICONS = Object.fromEntries(
+  EVENT_CATEGORY_OPTIONS.map((opt) => [opt.id, opt.icon]),
+) as Record<EventCategory, string>;
+
+export const EVENT_COLOR_OPTIONS: {
+  id: EventColor;
+  label: string;
+  selectLabel: string;
+  bgClass: string;
+  hex: string;
+}[] = [
+  {
+    id: "blue",
+    label: "Blue",
+    selectLabel: "Ocean Blue",
+    bgClass: "bg-blue-500",
+    hex: "#3b82f6",
+  },
+  {
+    id: "emerald",
+    label: "Emerald",
+    selectLabel: "Emerald",
+    bgClass: "bg-emerald-500",
+    hex: "#10b981",
+  },
+  {
+    id: "purple",
+    label: "Purple",
+    selectLabel: "Royal Purple",
+    bgClass: "bg-purple-500",
+    hex: "#a855f7",
+  },
+  {
+    id: "amber",
+    label: "Amber",
+    selectLabel: "Amber Gold",
+    bgClass: "bg-amber-500",
+    hex: "#f59e0b",
+  },
+  {
+    id: "rose",
+    label: "Rose",
+    selectLabel: "Crimson Rose",
+    bgClass: "bg-rose-500",
+    hex: "#f43f5e",
+  },
+  {
+    id: "cyan",
+    label: "Cyan",
+    selectLabel: "Sky Cyan",
+    bgClass: "bg-cyan-500",
+    hex: "#06b6d4",
+  },
+];
 
 export const COLOR_PILL_CLASSES: Record<
   EventColor,

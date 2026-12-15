@@ -1,9 +1,5 @@
-/* ==========================================================================
-   Outsourcing Module Stylesheet
-   External CSS for Outsourcing Directory, Metrics, Modals & Components
-   ========================================================================== */
+/* Outsourcing Module Stylesheet */
 
-/* Main Page Container */
 .outsourcing-page-container {
   display: flex;
   flex-direction: column;
@@ -11,7 +7,6 @@
   width: 100%;
 }
 
-/* Header Action Buttons Group */
 .outsourcing-header-actions {
   display: flex;
   align-items: center;
@@ -22,33 +17,6 @@
 .outsourcing-action-icon {
   font-size: 12px;
   color: var(--theme-text-secondary);
-}
-
-.outsourcing-currency-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.625rem;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--theme-content-purple-900);
-  background-color: var(--theme-surface-purple-100);
-  border: 1px solid var(--theme-line-purple-200);
-  border-radius: 9999px;
-  letter-spacing: 0.01em;
-}
-
-/* Metrics 4-Column Grid */
-.outsourcing-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-@media (min-width: 768px) {
-  .outsourcing-metrics-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 
 /* Vendor Directory Card */
@@ -62,12 +30,13 @@
 }
 
 .vendor-directory-header {
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--theme-surface-neutral-100);
+  padding: 24px 1.5rem;
+  border-bottom: 0;
   display: flex;
   flex-direction: column;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 20px;
 }
 
 @media (min-width: 640px) {
@@ -77,17 +46,11 @@
   }
 }
 
-.vendor-directory-title {
-  font-size: 17px;
-  font-weight: 500;
-  color: var(--theme-text-primary);
-  letter-spacing: -0.02em;
-}
-
 .vendor-directory-subtitle {
   font-size: 12.5px;
   color: var(--ui-muted);
-  margin-top: 0.125rem;
+  margin-top: 10px;
+  line-height: 1.6;
   font-weight: 400;
 }
 
@@ -95,7 +58,9 @@
 .vendor-controls-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.625rem;
+  margin-left: auto;
 }
 
 .vendor-search-wrapper {
@@ -141,42 +106,7 @@
   box-shadow: 0 0 0 2px var(--theme-accent-soft);
 }
 
-.vendor-status-filter {
-  display: flex;
-  align-items: center;
-  background-color: var(--ui-inset);
-  padding: 3px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font-size: 12px;
-}
-
-.vendor-filter-btn {
-  padding: 0.3rem 0.7rem;
-  border-radius: 7px;
-  font-weight: 500;
-  color: var(--ui-muted);
-  transition: all 150ms ease;
-  cursor: pointer;
-  border: none;
-  background: transparent;
-}
-
-.vendor-filter-btn:hover {
-  color: var(--theme-text-primary);
-}
-
-.vendor-filter-btn.active {
-  background-color: var(--theme-surface);
-  color: var(--theme-text-primary);
-  box-shadow: var(--ui-shadow);
-}
-
-/* Vendor List Container & Rows */
-.vendor-list-container {
-  background-color: var(--theme-surface);
-}
-
+/* Vendor Rows */
 .vendor-list-row {
   padding: 1.1rem 1.5rem;
   display: flex;
@@ -235,25 +165,6 @@
   letter-spacing: -0.01em;
 }
 
-.vendor-client-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.55rem;
-  border-radius: 9999px;
-  background-color: var(--theme-accent-pale);
-  color: var(--theme-accent);
-  font-size: 11px;
-  font-weight: 500;
-  border: 1px solid var(--theme-accent-soft);
-  text-decoration: none;
-  transition: background-color 150ms ease;
-}
-
-.vendor-client-badge:hover {
-  background-color: var(--theme-accent-soft);
-}
-
 .vendor-service-desc {
   font-size: 12px;
   color: var(--ui-muted);
@@ -261,7 +172,6 @@
   font-weight: 400;
 }
 
-/* Right-side balance and actions */
 .vendor-actions-group {
   display: flex;
   align-items: center;
@@ -280,69 +190,7 @@
   min-width: 78px;
 }
 
-.vendor-balance-box {
-  text-align: right;
-}
-
-.vendor-balance-label {
-  font-size: 10.5px;
-  color: var(--ui-muted);
-  font-weight: 400;
-  display: block;
-  line-height: 1.2;
-}
-
-.vendor-balance-amount {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--theme-text-primary);
-  margin-top: 0.125rem;
-  display: block;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-
-/* Modals Overlay & Common Layout */
-.outsourcing-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-  background-color: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(5px);
-}
-
-.outsourcing-modal-panel {
-  background-color: var(--ui-surface);
-  border-radius: var(--ui-radius-card, 26px);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--ui-card-rim);
-  width: 100%;
-  max-width: 32rem;
-  overflow: hidden;
-}
-
-.outsourcing-modal-panel.voucher-panel {
-  background-color: var(--theme-canvas);
-  max-width: 28rem;
-}
-
-.outsourcing-modal-header {
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid var(--theme-surface-muted);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background-color: color-mix(
-    in srgb,
-    var(--theme-surface-neutral-50) 60%,
-    transparent
-  );
-}
-
+/* Modal Content Helpers */
 .outsourcing-modal-title {
   font-weight: 700;
   font-size: 14px;
@@ -362,104 +210,6 @@
   gap: 0.25rem;
 }
 
-.outsourcing-form-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--theme-text-secondary);
-}
-
-.outsourcing-input-field {
-  width: 100%;
-  font-size: 13px;
-  padding: 0.625rem 0.875rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--theme-border-muted);
-  color: var(--theme-text-primary);
-  background-color: var(--theme-surface);
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.outsourcing-input-field:focus {
-  outline: none;
-  border-color: var(--theme-focus);
-  box-shadow: 0 0 0 2px var(--theme-accent-soft);
-}
-
-.outsourcing-input-field.input-error {
-  border-color: var(--theme-line-rose-400);
-  background-color: color-mix(
-    in srgb,
-    var(--theme-surface-rose-50) 40%,
-    transparent
-  );
-  color: var(--theme-content-rose-950);
-}
-
-.outsourcing-input-field.input-error:focus {
-  border-color: var(--theme-line-rose-500);
-  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.2);
-}
-
-.outsourcing-error-text {
-  color: var(--theme-content-rose-600);
-  font-size: 11px;
-  margin-top: 0.25rem;
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-weight: 500;
-}
-
-.outsourcing-grid-2col {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.875rem;
-}
-
-.outsourcing-modal-footer {
-  padding-top: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.625rem;
-  border-top: 1px solid var(--theme-surface-neutral-100);
-}
-
-/* Statement Voucher Specific */
-.voucher-client-box {
-  padding: 0.75rem;
-  background-color: color-mix(
-    in srgb,
-    var(--theme-accent-pale) 60%,
-    transparent
-  );
-  border-radius: 0.75rem;
-  border: 1px solid var(--theme-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.voucher-settlement-card {
-  padding: 0.875rem;
-  background-color: var(--theme-surface-muted);
-  border-radius: 0.75rem;
-  border: 1px solid var(--theme-border-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.voucher-settlement-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-}
-
-/* Review Dialog and Deliverables Box */
 .deliverable-review-box {
   padding: 0.875rem;
   background-color: var(--theme-surface-neutral-50);
@@ -470,43 +220,11 @@
   gap: 0.5rem;
 }
 
-/* Payout Receipt Attachment List */
-.payout-receipt-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.payout-receipt-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
-  background-color: var(--theme-surface);
-  border: 1px solid var(--theme-line-neutral-200);
-  font-size: 11.5px;
-}
-
 .work-order-table {
   min-width: 880px;
 }
 .work-order-scope {
   width: 40%;
-}
-.vendor-directory-header {
-  flex-wrap: wrap;
-  gap: 20px;
-  padding-block: 24px;
-  border-bottom: 0;
-}
-.vendor-directory-subtitle {
-  margin-top: 10px;
-  line-height: 1.6;
-}
-.vendor-controls-group {
-  flex-wrap: wrap;
-  margin-left: auto;
 }
 .work-order-table .record-actions {
   padding-left: 8px;

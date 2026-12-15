@@ -20,6 +20,10 @@ import {
   normalizeAndAutoFixDate,
   normalizeAndAutoFixTimeRange,
 } from "@/lib/local-calendar";
+import {
+  EVENT_CATEGORY_OPTIONS,
+  EVENT_COLOR_OPTIONS,
+} from "./calendar-presentation";
 import type {
   CalendarEventItem,
   NewCalendarEventInput,
@@ -36,65 +40,7 @@ interface EventModalProps {
   onSaved?: (message: string) => void;
 }
 
-const CATEGORY_OPTIONS: { id: EventCategory; label: string; icon: string }[] = [
-  { id: "meeting", label: "Client Meeting", icon: "👥" },
-  { id: "milestone", label: "Project Milestone", icon: "🚩" },
-  { id: "review", label: "Deliverable Review", icon: "🔍" },
-  { id: "deadline", label: "Hard Deadline", icon: "⏰" },
-  { id: "reminder", label: "Follow-up / Reminder", icon: "🔔" },
-  { id: "general", label: "General Event", icon: "📅" },
-];
 
-const COLOR_OPTIONS: {
-  id: EventColor;
-  label: string;
-  bgClass: string;
-  borderClass: string;
-  hex: string;
-}[] = [
-  {
-    id: "blue",
-    label: "Blue",
-    bgClass: "bg-blue-500",
-    borderClass: "border-blue-400",
-    hex: "#3b82f6",
-  },
-  {
-    id: "emerald",
-    label: "Emerald",
-    bgClass: "bg-emerald-500",
-    borderClass: "border-emerald-400",
-    hex: "#10b981",
-  },
-  {
-    id: "purple",
-    label: "Purple",
-    bgClass: "bg-purple-500",
-    borderClass: "border-purple-400",
-    hex: "#a855f7",
-  },
-  {
-    id: "amber",
-    label: "Amber",
-    bgClass: "bg-amber-500",
-    borderClass: "border-amber-400",
-    hex: "#f59e0b",
-  },
-  {
-    id: "rose",
-    label: "Rose",
-    bgClass: "bg-rose-500",
-    borderClass: "border-rose-400",
-    hex: "#f43f5e",
-  },
-  {
-    id: "cyan",
-    label: "Cyan",
-    bgClass: "bg-cyan-500",
-    borderClass: "border-cyan-400",
-    hex: "#06b6d4",
-  },
-];
 
 function EventForm({
   onClose,
@@ -288,7 +234,7 @@ function EventForm({
                 onChange={(e) => setCategory(e.target.value as EventCategory)}
                 className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
               >
-                {CATEGORY_OPTIONS.map((opt) => (
+                {EVENT_CATEGORY_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
                     {opt.icon} {opt.label}
                   </option>
@@ -301,7 +247,7 @@ function EventForm({
                 Badge Color
               </span>
               <div className="flex items-center gap-2.5 pt-1">
-                {COLOR_OPTIONS.map((opt) => (
+                {EVENT_COLOR_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"

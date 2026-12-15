@@ -1,15 +1,7 @@
 "use client";
-import { activeProfileScope } from "@/lib/profile-scope";
-import {
-  openMessageDraft,
-  smsDraft,
-  whatsAppDraft,
-  type WhatsAppTarget,
-} from "@/lib/message-drafts";
-import { profileStorageKey } from "@/lib/profile-scope";
 
-import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
+import { AnimatePresence, m } from "motion/react";
 import {
   Printer,
   CreditCard,
@@ -23,37 +15,45 @@ import {
   LayoutTemplate,
 } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
+import { FloatingMenu, openMenuOnArrow } from "@/components/ui/FloatingMenu";
 import { Button } from "@/components/ui/Workspace";
-import { AnimatePresence, m } from "motion/react";
+import { useSettings, useClients, useInvoices } from "@/lib/data/DataProvider";
+import { resolveDeliveryUrl } from "@/lib/deliveryUrl";
+import { formatCents, formatDateDisplay } from "@/lib/format";
+import {
+  openMessageDraft,
+  smsDraft,
+  whatsAppDraft,
+  type WhatsAppTarget,
+} from "@/lib/message-drafts";
 import {
   ENTER_DETAILS,
   EXIT_DETAILS,
   listRowTransition,
 } from "@/lib/motion";
-import { formatCents, formatDateDisplay } from "@/lib/format";
+import { INVOICE_TEMPLATE_OPTIONS } from "@/lib/options";
+import { activeProfileScope, profileStorageKey } from "@/lib/profile-scope";
+import {
+  buildInvoiceWhatsAppMessage,
+  generateInvoiceEmailLink,
+} from "@/lib/whatsapp";
 import type {
   InvoiceWithClient,
   InvoiceTemplateId,
   NewInvoiceInput,
 } from "@/types/billing";
-import { useSettings, useClients, useInvoices } from "@/lib/data/DataProvider";
-import { resolveDeliveryUrl } from "@/lib/deliveryUrl";
-import {
-  buildInvoiceWhatsAppMessage,
-  generateInvoiceEmailLink,
-} from "@/lib/whatsapp";
 import {
   GeometricTealTemplate,
   ExecutiveWaveTemplate,
   ScarletModernTemplate,
   ApexOrangeTemplate,
   NoirCrimsonTemplate,
+  type InvoiceTemplateProps,
 } from "./templates";
 
 interface InvoiceDocumentSheetProps {
   invoice: InvoiceWithClient;
   onClose: () => void;
-  onOpenPdf?: () => void;
   onRecordPayment?: () => void;
   initialTemplate?: InvoiceTemplateId;
   onSelectTemplate?: (templateId: InvoiceTemplateId) => void;
@@ -65,49 +65,16 @@ interface InvoiceDocumentSheetProps {
   >;
 }
 
-const TEMPLATES: Array<{
-  id: InvoiceTemplateId;
-  name: string;
-  surface: string;
-  color: string;
-  description: string;
-}> = [
-  {
-    id: "geometric-teal",
-    name: "Geometric Teal",
-    surface: "Light",
-    color: "#00A887",
-    description: "Teal and slate angled header on white",
-  },
-  {
-    id: "executive-wave",
-    name: "Executive Wave",
-    surface: "Light",
-    color: "#EAA828",
-    description: "Charcoal wave header and amber table",
-  },
-  {
-    id: "scarlet-modern",
-    name: "Scarlet Modern",
-    surface: "Light",
-    color: "#E5252A",
-    description: "Split red header and dotted item rows",
-  },
-  {
-    id: "apex-orange",
-    name: "Apex Orange",
-    surface: "Light",
-    color: "#F25C05",
-    description: "Orange diagonal header and bordered grid",
-  },
-  {
-    id: "noir-crimson",
-    name: "Noir Crimson",
-    surface: "Dark",
-    color: "#D9383A",
-    description: "Dark page with red pill rows",
-  },
-];
+const TEMPLATE_MAP: Record<
+  InvoiceTemplateId,
+  ComponentType<InvoiceTemplateProps>
+> = {
+  "geometric-teal": GeometricTealTemplate,
+  "executive-wave": ExecutiveWaveTemplate,
+  "scarlet-modern": ScarletModernTemplate,
+  "apex-orange": ApexOrangeTemplate,
+  "noir-crimson": NoirCrimsonTemplate,
+};
 
 export default function InvoiceDocumentSheet({
   invoice,
@@ -138,31 +105,27 @@ export default function InvoiceDocumentSheet({
 
   const [selectedTemplate, setSelectedTemplate] = useState<InvoiceTemplateId>(
     () => {
-      if (initialTemplate) {
-        return initialTemplate;
-      }
+      if (initialTemplate) return initialTemplate;
       if (typeof window !== "undefined") {
         const stored = localStorage.getItem(
           profileStorageKey("billflow_invoice_template"),
-        );
-        if (
-          stored === "geometric-teal" ||
-          stored === "executive-wave" ||
-          stored === "scarlet-modern" ||
-          stored === "apex-orange" ||
-          stored === "noir-crimson"
-        ) {
-          return stored;
-        }
+        ) as InvoiceTemplateId | null;
+        if (stored && stored in TEMPLATE_MAP) return stored;
       }
       return settings?.defaultInvoiceTemplate || "geometric-teal";
     },
   );
 
-  const [isShareOpen, setIsShareOpen] = useState<HTMLButtonElement|null>(null);
-  const [isTemplateDropdownOpen, setIsTemplateDropdownOpen] = useState<HTMLButtonElement|null>(null);
+  const [isShareOpen, setIsShareOpen] = useState<HTMLButtonElement | null>(null);
+  const [isTemplateDropdownOpen, setIsTemplateDropdownOpen] =
+    useState<HTMLButtonElement | null>(null);
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const activeTemplateMeta =
+    INVOICE_TEMPLATE_OPTIONS.find((t) => t.id === selectedTemplate) ??
+    INVOICE_TEMPLATE_OPTIONS[0];
+  const ActiveTemplate = TEMPLATE_MAP[selectedTemplate] ?? GeometricTealTemplate;
 
   const handleSelectTemplate = (templateId: InvoiceTemplateId) => {
     setSelectedTemplate(templateId);
@@ -185,7 +148,6 @@ export default function InvoiceDocumentSheet({
           .filter((payment) => !payment.correction)
           .reduce((sum, p) => sum + p.amountCents, 0)
       : invoice.paidCents || 0;
-
   const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
 
   const delivery = resolveDeliveryUrl(invoice, { clients });
@@ -195,10 +157,55 @@ export default function InvoiceDocumentSheet({
       : settings?.defaultNotes;
   const client = clients.find((c) => c.id === invoice.clientId);
 
-  // Close dropdowns when clicking outside
-  const handlePrint = () => {
-    window.print();
+  const showTransientNotice = (msg: string, ms = 5000) => {
+    setSavedNotice(msg);
+    setTimeout(() => setSavedNotice(null), ms);
   };
+
+  const recordShareActivity = (detail: string) => {
+    void window.billflow?.workspace
+      ?.recordActivity?.(activityProfile, {
+        kind: "communication",
+        recordId: invoice.id,
+        label: invoice.code,
+        detail,
+      })
+      .catch(console.error);
+  };
+
+  const exportAndRevealForShare = async (): Promise<boolean> => {
+    try {
+      if (
+        window.billflow?.invoices?.exportPdf &&
+        invoice.id !== "sample-preview" &&
+        invoice.id !== "draft-preview"
+      ) {
+        await window.billflow.invoices.exportPdf(invoice.id, selectedTemplate);
+        if (window.billflow?.files?.openInvoicePdf) {
+          await window.billflow.files.openInvoicePdf(invoice.id, true);
+          return true;
+        }
+      }
+    } catch (err) {
+      console.warn("Could not auto-reveal exported PDF:", err);
+    }
+    return false;
+  };
+
+  const shareSummaryPayload = () => ({
+    clientName: invoice.clientName,
+    invoiceCode: invoice.code,
+    totalFormatted: formatCents(invoice.amountCents, invoice.currency),
+    advanceFormatted: invoice.advanceCents
+      ? formatCents(invoice.advanceCents, invoice.currency)
+      : null,
+    balanceFormatted: formatCents(balanceDueCents, invoice.currency),
+    dueDate: invoice.dueDate ? formatDateDisplay(invoice.dueDate) : null,
+    deliveryUrl: delivery.hasLink ? delivery.formattedUrl : null,
+    paymentDetails: settings?.paymentDetails,
+    paymentUrl: invoice.paymentUrl,
+    businessName,
+  });
 
   const handleSavePdfAs = async () => {
     setIsSavingPdf(true);
@@ -209,8 +216,7 @@ export default function InvoiceDocumentSheet({
         if (result?.success && result.filePath) {
           const fileName =
             result.filePath.split(/[\\/]/).pop() || "document.pdf";
-          setSavedNotice(`Saved: ${fileName}`);
-          setTimeout(() => setSavedNotice(null), 4500);
+          showTransientNotice(`Saved: ${fileName}`, 4500);
         }
         return;
       }
@@ -243,36 +249,15 @@ export default function InvoiceDocumentSheet({
               status: "DRAFT",
             }
           : undefined;
-      if (window.billflow?.invoices?.savePdfAs) {
-        const result = await window.billflow.invoices.savePdfAs(
-          invoice.id,
-          selectedTemplate,
-          draft,
-        );
+      const saver = window.billflow?.invoices?.savePdfAs ?? saveInvoicePdfAs;
+      if (saver) {
+        const result = await saver(invoice.id, selectedTemplate, draft);
         if (result.success && result.filePath) {
           const fileName =
             result.filePath.split(/[\\/]/).pop() || "invoice.pdf";
-          setSavedNotice(`Saved: ${fileName}`);
-          setTimeout(() => setSavedNotice(null), 4500);
-          return;
-        }
-        return;
-      } else if (saveInvoicePdfAs) {
-        const result = await saveInvoicePdfAs(
-          invoice.id,
-          selectedTemplate,
-          draft,
-        );
-        if (result.success && result.filePath) {
-          const fileName =
-            result.filePath.split(/[\\/]/).pop() || "invoice.pdf";
-          setSavedNotice(`Saved: ${fileName}`);
-          setTimeout(() => setSavedNotice(null), 4500);
-          return;
+          showTransientNotice(`Saved: ${fileName}`, 4500);
         }
       }
-
-      return;
     } catch (err) {
       setSavedNotice(
         err instanceof Error
@@ -287,71 +272,27 @@ export default function InvoiceDocumentSheet({
   const handleShareWhatsApp = async (target: WhatsAppTarget) => {
     setIsShareOpen(null);
     setSavedNotice("Preparing invoice PDF...");
-
-    let pdfExported = false;
-    try {
-      if (
-        window.billflow?.invoices?.exportPdf &&
-        invoice.id !== "sample-preview" &&
-        invoice.id !== "draft-preview"
-      ) {
-        await window.billflow.invoices.exportPdf(invoice.id, selectedTemplate);
-        if (window.billflow?.files?.openInvoicePdf) {
-          await window.billflow.files.openInvoicePdf(invoice.id, true);
-          pdfExported = true;
-        }
-      }
-    } catch (err) {
-      console.warn("Could not auto-reveal exported PDF:", err);
-    }
-
+    const pdfExported = await exportAndRevealForShare();
+    const phone =
+      client?.whatsappPhone ||
+      invoice.clientWhatsAppPhone ||
+      client?.phone ||
+      invoice.clientPhone;
     const message = buildInvoiceWhatsAppMessage({
-      clientName: invoice.clientName,
-      clientPhone:
-        client?.whatsappPhone ||
-        invoice.clientWhatsAppPhone ||
-        client?.phone ||
-        invoice.clientPhone,
-      invoiceCode: invoice.code,
-      totalFormatted: formatCents(invoice.amountCents, invoice.currency),
-      advanceFormatted: invoice.advanceCents
-        ? formatCents(invoice.advanceCents, invoice.currency)
-        : null,
-      balanceFormatted: formatCents(balanceDueCents, invoice.currency),
-      dueDate: invoice.dueDate ? formatDateDisplay(invoice.dueDate) : null,
-      deliveryUrl: delivery.hasLink ? delivery.formattedUrl : null,
-      paymentDetails: settings?.paymentDetails,
-      paymentUrl: invoice.paymentUrl,
-      businessName,
+      ...shareSummaryPayload(),
+      clientPhone: phone,
     });
     try {
-      await openMessageDraft(
-        whatsAppDraft(
-          client?.whatsappPhone ||
-            invoice.clientWhatsAppPhone ||
-            client?.phone ||
-            invoice.clientPhone,
-          message,
-          target,
-        ),
-      );
-      void window.billflow?.workspace
-        ?.recordActivity?.(activityProfile, {
-          kind: "communication",
-          recordId: invoice.id,
-          label: invoice.code,
-          detail: "WhatsApp draft requested",
-        })
-        .catch(console.error);
-      setSavedNotice(
+      await openMessageDraft(whatsAppDraft(phone, message, target));
+      recordShareActivity("WhatsApp draft requested");
+      showTransientNotice(
         pdfExported ? "PDF ready to attach." : "WhatsApp draft opened.",
       );
     } catch (error) {
-      setSavedNotice(
+      showTransientNotice(
         error instanceof Error ? error.message : "Could not open WhatsApp.",
       );
     }
-    setTimeout(() => setSavedNotice(null), 5000);
   };
 
   const handleShareSms = async () => {
@@ -361,81 +302,36 @@ export default function InvoiceDocumentSheet({
       await openMessageDraft(
         smsDraft(client?.phone || invoice.clientPhone, body),
       );
-      void window.billflow?.workspace
-        ?.recordActivity?.(activityProfile, {
-          kind: "communication",
-          recordId: invoice.id,
-          label: invoice.code,
-          detail: "SMS draft requested",
-        })
-        .catch(console.error);
-      setSavedNotice("SMS draft opened.");
+      recordShareActivity("SMS draft requested");
+      showTransientNotice("SMS draft opened.");
     } catch (error) {
-      setSavedNotice(
+      showTransientNotice(
         error instanceof Error
           ? error.message
           : "Could not open the SMS draft.",
       );
     }
-    setTimeout(() => setSavedNotice(null), 5000);
   };
 
   const handleShareEmail = async () => {
     setIsShareOpen(null);
     setSavedNotice("Preparing invoice PDF...");
-
-    let pdfExported = false;
-    try {
-      if (
-        window.billflow?.invoices?.exportPdf &&
-        invoice.id !== "sample-preview" &&
-        invoice.id !== "draft-preview"
-      ) {
-        await window.billflow.invoices.exportPdf(invoice.id, selectedTemplate);
-        if (window.billflow?.files?.openInvoicePdf) {
-          await window.billflow.files.openInvoicePdf(invoice.id, true);
-          pdfExported = true;
-        }
-      }
-    } catch (err) {
-      console.warn("Could not auto-reveal exported PDF:", err);
-    }
-
+    const pdfExported = await exportAndRevealForShare();
     const link = generateInvoiceEmailLink({
+      ...shareSummaryPayload(),
       clientEmail: invoice.clientEmail,
-      clientName: invoice.clientName,
-      invoiceCode: invoice.code,
-      totalFormatted: formatCents(invoice.amountCents, invoice.currency),
-      advanceFormatted: invoice.advanceCents
-        ? formatCents(invoice.advanceCents, invoice.currency)
-        : null,
-      balanceFormatted: formatCents(balanceDueCents, invoice.currency),
-      dueDate: invoice.dueDate ? formatDateDisplay(invoice.dueDate) : null,
-      deliveryUrl: delivery.hasLink ? delivery.formattedUrl : null,
-      paymentDetails: settings?.paymentDetails,
-      paymentUrl: invoice.paymentUrl,
-      businessName,
     });
     window.open(link, "_blank", "noopener,noreferrer");
-    void window.billflow?.workspace
-      ?.recordActivity?.(activityProfile, {
-        kind: "communication",
-        recordId: invoice.id,
-        label: invoice.code,
-        detail: "Email draft requested",
-      })
-      .catch(console.error);
-    setSavedNotice(
+    recordShareActivity("Email draft requested");
+    showTransientNotice(
       pdfExported
         ? "Invoice PDF ready in Explorer to attach to your email!"
         : "Email draft opened with invoice message!",
     );
-    setTimeout(() => setSavedNotice(null), 5000);
   };
 
   return (
     <Dialog onClose={onClose} width={880}>
-      {/* 1. DIALOG HEADER WITH TEMPLATE PICKER */}
       <div className="app-dialog-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3>
@@ -447,26 +343,26 @@ export default function InvoiceDocumentSheet({
           </h3>
           <p className="flex items-center gap-2 mt-1 text-xs">
             <span className="font-bold text-accent">{invoice.code}</span>
-            <span className="text-content-neutral-300 dark:text-neutral-600">
-              •
-            </span>
+            <span className="text-content-neutral-300 dark:text-neutral-600">•</span>
             <span className="font-medium text-content-neutral-600 dark:text-neutral-300">
               {invoice.clientName}
             </span>
-            <span className="text-content-neutral-300 dark:text-neutral-600">
-              •
-            </span>
+            <span className="text-content-neutral-300 dark:text-neutral-600">•</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-accent/10 text-accent border border-accent/20">
               {invoice.status.replace("_", " ")}
             </span>
           </p>
         </div>
 
-        {/* Template Dropdown Picker */}
         <div className="relative mr-10">
           <button
             type="button"
-            onKeyDown={openMenuOnArrow} onClick={e => setIsTemplateDropdownOpen(isTemplateDropdownOpen?null:e.currentTarget)}
+            onKeyDown={openMenuOnArrow}
+            onClick={(e) =>
+              setIsTemplateDropdownOpen(
+                isTemplateDropdownOpen ? null : e.currentTarget,
+              )
+            }
             className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-neutral-100 hover:bg-surface-neutral-200 dark:bg-white/5 dark:hover:bg-white/10 border border-line-neutral-200 dark:border-white/10 text-xs font-semibold text-content-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer shadow-sm select-none"
             aria-expanded={!!isTemplateDropdownOpen}
             aria-haspopup="listbox"
@@ -475,30 +371,9 @@ export default function InvoiceDocumentSheet({
             <LayoutTemplate className="w-3.5 h-3.5 text-accent opacity-90" />
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
-              style={{
-                backgroundColor:
-                  selectedTemplate === "noir-crimson"
-                    ? "#D9383A"
-                    : selectedTemplate === "apex-orange"
-                      ? "#F25C05"
-                      : selectedTemplate === "scarlet-modern"
-                        ? "#E5252A"
-                        : selectedTemplate === "executive-wave"
-                          ? "#EAA828"
-                          : "#00A887",
-              }}
+              style={{ backgroundColor: activeTemplateMeta.color }}
             />
-            <span className="font-bold">
-              {selectedTemplate === "noir-crimson"
-                ? "Noir Crimson"
-                : selectedTemplate === "apex-orange"
-                  ? "Apex Orange"
-                  : selectedTemplate === "scarlet-modern"
-                    ? "Scarlet Modern"
-                    : selectedTemplate === "executive-wave"
-                      ? "Executive Wave"
-                      : "Geometric Teal"}
-            </span>
+            <span className="font-bold">{activeTemplateMeta.name}</span>
             <ChevronDown
               className={`w-3.5 h-3.5 text-content-neutral-400 transition-transform duration-200 ${
                 isTemplateDropdownOpen ? "rotate-180" : ""
@@ -506,19 +381,25 @@ export default function InvoiceDocumentSheet({
             />
           </button>
 
-          {/* Dropdown Popover */}
           <AnimatePresence initial={false}>
             {isTemplateDropdownOpen && (
-              <FloatingMenu label="Invoice template" listbox align="right" anchor={isTemplateDropdownOpen}
-                 onClose={()=>setIsTemplateDropdownOpen(null)}>
+              <FloatingMenu
+                label="Invoice template"
+                listbox
+                align="right"
+                anchor={isTemplateDropdownOpen}
+                onClose={() => setIsTemplateDropdownOpen(null)}
+              >
                 <div className="px-2.5 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
                   Invoice Template
                 </div>
-                {TEMPLATES.map((tmpl, idx) => {
+                {INVOICE_TEMPLATE_OPTIONS.map((tmpl, idx) => {
                   const isSelected = selectedTemplate === tmpl.id;
                   return (
                     <m.button
-                      key={tmpl.id} role="option" aria-selected={isSelected}
+                      key={tmpl.id}
+                      role="option"
+                      aria-selected={isSelected}
                       type="button"
                       initial={{ opacity: 0, y: -3 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -542,7 +423,7 @@ export default function InvoiceDocumentSheet({
                           <div className="text-xs font-bold truncate flex items-center gap-1.5">
                             <span>{tmpl.name}</span>
                             <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-content-neutral-500 dark:text-neutral-400">
-                              {tmpl.surface}
+                              {tmpl.surfaceLabel}
                             </span>
                           </div>
                           <div className="text-[10px] text-content-neutral-400 font-normal truncate mt-0.5">
@@ -562,87 +443,25 @@ export default function InvoiceDocumentSheet({
         </div>
       </div>
 
-      {/* 2. DIALOG BODY (Hosting Document Sheet) */}
       <div className="app-dialog-body flex justify-center py-4 bg-surface-neutral-50 dark:bg-black/20 rounded-xl overflow-y-auto">
         <style
           dangerouslySetInnerHTML={{
-            __html: `
-              .invoice-sheet-font {
-                font-family: 'Nunito', 'Plus Jakarta Sans', ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif;
-              }
-            `,
+            __html: `.invoice-sheet-font { font-family: 'Nunito', 'Plus Jakarta Sans', ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif; }`,
           }}
         />
-
-        {selectedTemplate === "noir-crimson" ? (
-          <NoirCrimsonTemplate
-            invoice={invoice}
-            client={client}
-            clients={clients}
-            settings={settings}
-            publicTerms={publicTerms}
-            businessName={businessName}
-            professionalTitle={professionalTitle}
-            documentKind={documentKind}
-            formatMoney={formatCents}
-            formatDate={formatDateDisplay}
-          />
-        ) : selectedTemplate === "apex-orange" ? (
-          <ApexOrangeTemplate
-            invoice={invoice}
-            client={client}
-            clients={clients}
-            settings={settings}
-            publicTerms={publicTerms}
-            businessName={businessName}
-            professionalTitle={professionalTitle}
-            documentKind={documentKind}
-            formatMoney={formatCents}
-            formatDate={formatDateDisplay}
-          />
-        ) : selectedTemplate === "scarlet-modern" ? (
-          <ScarletModernTemplate
-            invoice={invoice}
-            client={client}
-            clients={clients}
-            settings={settings}
-            publicTerms={publicTerms}
-            businessName={businessName}
-            professionalTitle={professionalTitle}
-            documentKind={documentKind}
-            formatMoney={formatCents}
-            formatDate={formatDateDisplay}
-          />
-        ) : selectedTemplate === "executive-wave" ? (
-          <ExecutiveWaveTemplate
-            invoice={invoice}
-            client={client}
-            clients={clients}
-            settings={settings}
-            publicTerms={publicTerms}
-            businessName={businessName}
-            professionalTitle={professionalTitle}
-            documentKind={documentKind}
-            formatMoney={formatCents}
-            formatDate={formatDateDisplay}
-          />
-        ) : (
-          <GeometricTealTemplate
-            invoice={invoice}
-            client={client}
-            clients={clients}
-            settings={settings}
-            publicTerms={publicTerms}
-            businessName={businessName}
-            professionalTitle={professionalTitle}
-            documentKind={documentKind}
-            formatMoney={formatCents}
-            formatDate={formatDateDisplay}
-          />
-        )}
+        <ActiveTemplate
+          invoice={invoice}
+          client={client}
+          settings={settings}
+          publicTerms={publicTerms}
+          businessName={businessName}
+          professionalTitle={professionalTitle}
+          documentKind={documentKind}
+          formatMoney={formatCents}
+          formatDate={formatDateDisplay}
+        />
       </div>
 
-      {/* 3. DIALOG FOOTER */}
       <div className="app-dialog-footer">
         <div className="mr-auto flex items-center gap-2">
           <AnimatePresence initial={false}>
@@ -669,97 +488,108 @@ export default function InvoiceDocumentSheet({
         <Button
           variant="secondary"
           type="button"
-          onClick={handlePrint}
+          onClick={() => window.print()}
           title="Print this invoice document"
         >
           <Printer className="w-4 h-4" />
           <span>Print</span>
         </Button>
 
-        {/* Share Button & Dropdown */}
         {documentKind === "invoice" && (
           <div className="relative">
-          <Button
-            variant="secondary"
-            type="button"
-            aria-expanded={!!isShareOpen} aria-haspopup="menu"
-            onKeyDown={openMenuOnArrow} onClick={e => setIsShareOpen(isShareOpen?null:e.currentTarget)}
-            title="Share invoice PDF via WhatsApp or Email"
-          >
-            <Share2 className="w-4 h-4 text-sky-500" />
-            <span>Share</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${
-                isShareOpen ? "rotate-180" : ""
-              }`}
-            />
-          </Button>
+            <Button
+              variant="secondary"
+              type="button"
+              aria-expanded={!!isShareOpen}
+              aria-haspopup="menu"
+              onKeyDown={openMenuOnArrow}
+              onClick={(e) =>
+                setIsShareOpen(isShareOpen ? null : e.currentTarget)
+              }
+              title="Share invoice PDF via WhatsApp or Email"
+            >
+              <Share2 className="w-4 h-4 text-sky-500" />
+              <span>Share</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${
+                  isShareOpen ? "rotate-180" : ""
+                }`}
+              />
+            </Button>
 
-          <AnimatePresence initial={false}>
-            {isShareOpen && (
-              <FloatingMenu label="Share invoice" align="right" anchor={isShareOpen}
-                 onClose={()=>setIsShareOpen(null)}>
-                <button role="menuitem"
-                  type="button"
-                  onClick={() => void handleShareWhatsApp("desktop")}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
+            <AnimatePresence initial={false}>
+              {isShareOpen && (
+                <FloatingMenu
+                  label="Share invoice"
+                  align="right"
+                  anchor={isShareOpen}
+                  onClose={() => setIsShareOpen(null)}
                 >
-                  <div className="w-6 h-6 rounded-md bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <div className="font-bold">WhatsApp Desktop</div>
-                    <div className="text-[10px] text-content-neutral-400 font-normal">
-                      Share invoice PDF &amp; brief
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => void handleShareWhatsApp("desktop")}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
+                  >
+                    <div className="w-6 h-6 rounded-md bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
+                      <MessageSquare className="w-3.5 h-3.5" />
                     </div>
-                  </div>
-                </button>
-
-                <button role="menuitem"
-                  type="button"
-                  onClick={() => void handleShareWhatsApp("web")}
-                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100"
-                >
-                  WhatsApp Web
-                </button>
-                <button role="menuitem"
-                  type="button"
-                  onClick={() => void handleShareSms()}
-                  disabled={!(client?.phone || invoice.clientPhone)}
-                  className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100 disabled:opacity-50"
-                >
-                  SMS draft
-                </button>
-
-                <button role="menuitem"
-                  type="button"
-                  onClick={handleShareEmail}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
-                >
-                  <div className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-                    <Mail className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <div className="font-bold">Email</div>
-                    <div className="text-[10px] text-content-neutral-400 font-normal">
-                      Draft email with PDF attached
+                    <div>
+                      <div className="font-bold">WhatsApp Desktop</div>
+                      <div className="text-[10px] text-content-neutral-400 font-normal">
+                        Share invoice PDF &amp; brief
+                      </div>
                     </div>
-                  </div>
-                </button>
-              </FloatingMenu>
-            )}
-          </AnimatePresence>
+                  </button>
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => void handleShareWhatsApp("web")}
+                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100"
+                  >
+                    WhatsApp Web
+                  </button>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => void handleShareSms()}
+                    disabled={!(client?.phone || invoice.clientPhone)}
+                    className="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-surface-neutral-100 disabled:opacity-50"
+                  >
+                    SMS draft
+                  </button>
+
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={handleShareEmail}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
+                  >
+                    <div className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+                      <Mail className="w-3.5 h-3.5" />
+                    </div>
+                    <div>
+                      <div className="font-bold">Email</div>
+                      <div className="text-[10px] text-content-neutral-400 font-normal">
+                        Draft email with PDF attached
+                      </div>
+                    </div>
+                  </button>
+                </FloatingMenu>
+              )}
+            </AnimatePresence>
           </div>
         )}
 
         {documentKind === "invoice" &&
           onRecordPayment &&
           invoice.status !== "PAID" && (
-          <Button variant="secondary" type="button" onClick={onRecordPayment}>
-            <CreditCard className="w-4 h-4 text-emerald-500" />
-            <span>Record Payment</span>
-          </Button>
-        )}
+            <Button variant="secondary" type="button" onClick={onRecordPayment}>
+              <CreditCard className="w-4 h-4 text-emerald-500" />
+              <span>Record Payment</span>
+            </Button>
+          )}
 
         <Button
           variant="primary"

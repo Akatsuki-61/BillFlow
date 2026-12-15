@@ -1,4 +1,5 @@
 import type { InvoiceWithClient } from "@/types/billing";
+import type { ExpenseItem } from "@/types/expenses";
 import { downloadBlobFile } from "@/lib/utils";
 import {
   localDateKey,
@@ -1088,6 +1089,79 @@ export function generateInvoicesExcelWorkbook(
   return convertCsvToExcelWorkbook(csv, {
     sheetName: options?.sheetName || "Invoices Register",
   });
+}
+
+export function generateExpensesCsv(
+  items: ExpenseItem[],
+  invoiceMap: Map<string, InvoiceWithClient>,
+): string {
+  const headers = [
+    "Date",
+    "Merchant",
+    "Description",
+    "Category",
+    "Linked Invoice",
+    "Currency",
+    "Amount",
+    "Tax Deductible",
+    "Receipt Attached",
+    "Receipt File",
+  ];
+
+  const rows = items.map((item) => {
+    const hasReceipt = Boolean(item.attachments && item.attachments.length > 0);
+    const receiptFiles = (item.attachments ?? [])
+      .map((attachment) => attachment.originalName)
+      .filter(Boolean)
+      .join("; ");
+    const linked = item.invoiceId ? invoiceMap.get(item.invoiceId) : undefined;
+    const linkedLabel = linked ? `${linked.code} (${linked.clientName})` : "";
+
+    return csvRow([
+      item.incurredAt || "",
+      item.merchant,
+      item.description || "",
+      item.category,
+      linkedLabel,
+      item.currency,
+      centsToDecimalString(item.amountCents),
+      item.deductible ? "Yes" : "No",
+      hasReceipt ? "Yes" : "No",
+      receiptFiles,
+    ]);
+  });
+
+  const currencies = [...new Set(items.map((item) => item.currency))];
+  for (const currency of currencies) {
+    const currencyItems = items.filter((item) => item.currency === currency);
+    const totalCents = currencyItems.reduce(
+      (sum, item) => sum + item.amountCents,
+      0,
+    );
+    const deductibleCents = currencyItems
+      .filter((item) => item.deductible)
+      .reduce((sum, item) => sum + item.amountCents, 0);
+    const receiptCount = currencyItems.filter(
+      (item) => (item.attachments?.length ?? 0) > 0,
+    ).length;
+
+    rows.push(
+      csvRow([
+        "TOTALS",
+        `${currencyItems.length} ${currencyItems.length === 1 ? "expense" : "expenses"}`,
+        `Deductible: ${centsToDecimalString(deductibleCents)} ${currency}`,
+        "",
+        "",
+        currency,
+        centsToDecimalString(totalCents),
+        "",
+        `${receiptCount} with receipts`,
+        "",
+      ]),
+    );
+  }
+
+  return [headers.map(escapeCsvField).join(","), ...rows].join("\r\n");
 }
 
 export function downloadCsvFile(filename: string, csvContent: string): void {

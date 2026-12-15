@@ -2,7 +2,26 @@
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
 import { Phone, Mail, Globe, MapPin } from "@/components/icons";
-import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
+import { prepareTemplateModel, type InvoiceTemplateProps } from "./types";
+
+function NoirChevrons({ direction }: { direction: "right" | "left" }) {
+  const offsets = direction === "right" ? [4, 20, 36, 52] : [64, 48, 32, 16];
+  const tipDelta = direction === "right" ? 12 : -12;
+  return (
+    <svg width="64" height="28" viewBox="0 0 68 28" fill="none" className="shrink-0">
+      {offsets.map((x) => (
+        <path
+          key={x}
+          d={`M${x} 2L${x + tipDelta} 14L${x} 26`}
+          stroke="#D9383A"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </svg>
+  );
+}
 
 export function NoirCrimsonTemplate({
   invoice,
@@ -15,50 +34,26 @@ export function NoirCrimsonTemplate({
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
-  const labels = getTemplateDocumentLabels(documentKind);
-  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
-  const subtotalCents =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items.reduce(
-          (sum, item) => sum + item.quantity * item.unitPriceCents,
-          0,
-        )
-      : invoice.amountCents;
-
-  const paidCents =
-    invoice.payments && invoice.payments.length > 0
-      ? invoice.payments
-          .filter((payment) => !payment.correction)
-          .reduce((sum, p) => sum + p.amountCents, 0)
-      : invoice.paidCents || 0;
-
-  const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
-
-  const displayItems =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items
-      : [
-          {
-            description: "Professional Services & Development Sprint",
-            quantity: 1,
-            unitPriceCents: invoice.amountCents,
-          },
-        ];
+  const {
+    labels,
+    contactPerson,
+    subtotalCents,
+    paidCents,
+    balanceDueCents,
+    displayItems,
+  } = prepareTemplateModel(invoice, client, documentKind);
 
   return (
     <div
       id="invoice-document-sheet"
       className="w-full max-w-[720px] bg-[#111215] text-[#FFFFFF] rounded-sm shadow-2xl min-h-[1020px] relative overflow-hidden select-text border border-white/10 flex flex-col font-sans"
     >
-      {/* 1. TOP BRAND & INVOICE HEADER */}
       <div className="flex flex-col items-center justify-center pt-8 pb-3 px-8 text-center select-none">
-        {/* 4 Circles Icon + Brand Name */}
         <div className="flex items-center gap-3">
           <div className="w-6 h-6 grid grid-cols-2 gap-1 p-0.5 shrink-0">
-            <div className="w-2 h-2 rounded-full border-2 border-white" />
-            <div className="w-2 h-2 rounded-full border-2 border-white" />
-            <div className="w-2 h-2 rounded-full border-2 border-white" />
-            <div className="w-2 h-2 rounded-full border-2 border-white" />
+            {[0, 1, 2, 3].map((dot) => (
+              <div key={dot} className="w-2 h-2 rounded-full border-2 border-white" />
+            ))}
           </div>
           <div className="text-left">
             <div className="text-[14px] font-black tracking-widest text-white uppercase leading-tight">
@@ -70,53 +65,14 @@ export function NoirCrimsonTemplate({
           </div>
         </div>
 
-        {/* HUGE INVOICE TITLE */}
         <h1 className="text-[38px] font-black tracking-[0.28em] text-white uppercase text-center mt-4 mb-2 leading-none">
           {labels.title}
         </h1>
       </div>
 
-      {/* 2. METADATA ROW WITH CHEVRONS */}
       <div className="flex items-center justify-between px-8 py-3 mb-3">
-        {/* Left Chevrons (>>>>) */}
-        <svg
-          width="64"
-          height="28"
-          viewBox="0 0 68 28"
-          fill="none"
-          className="shrink-0"
-        >
-          <path
-            d="M4 2L16 14L4 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M20 2L32 14L20 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M36 2L48 14L36 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M52 2L64 14L52 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <NoirChevrons direction="right" />
 
-        {/* Client Details */}
         <div className="min-w-0 flex-1 px-4">
           <div className="text-xs">
             <span className="font-bold text-[#D9383A]">
@@ -129,39 +85,25 @@ export function NoirCrimsonTemplate({
           <div className="text-[11px] text-zinc-400 mt-1 space-y-0.5 leading-tight">
             {contactPerson && <div>{contactPerson}</div>}
             {client?.phone && <div>{client.phone}</div>}
-            <div>
-              {client?.email || invoice.clientEmail || "client@domain.com"}
-            </div>
-            <div>
-              {client?.category
-                ? `${client.category} Client`
-                : "Client Account"}
-            </div>
+            <div>{client?.email || invoice.clientEmail || "client@domain.com"}</div>
+            <div>{client?.category ? `${client.category} Client` : "Client Account"}</div>
           </div>
         </div>
 
-        {/* Center Vertical Divider */}
         <div className="w-[1.5px] h-16 bg-[#D9383A]/40 shrink-0 mx-2" />
 
-        {/* Invoice Metadata */}
         <div className="min-w-0 flex-1 px-4 text-left">
           <div className="space-y-1 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-[#D9383A] w-24">
-                {labels.codeLabel}
-              </span>
+              <span className="font-bold text-[#D9383A] w-24">{labels.codeLabel}</span>
               <span className="font-black text-white">{invoice.code}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="font-bold text-[#D9383A] w-24">Date:</span>
-              <span className="font-medium text-white">
-                {formatDate(invoice.issueDate)}
-              </span>
+              <span className="font-medium text-white">{formatDate(invoice.issueDate)}</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-bold text-[#D9383A] w-24">
-                {labels.dueDateLabel}
-              </span>
+              <span className="font-bold text-[#D9383A] w-24">{labels.dueDateLabel}</span>
               <span className="font-medium text-white">
                 {invoice.dueDate
                   ? formatDate(invoice.dueDate)
@@ -173,48 +115,10 @@ export function NoirCrimsonTemplate({
           </div>
         </div>
 
-        {/* Right Chevrons (<<<<) */}
-        <svg
-          width="64"
-          height="28"
-          viewBox="0 0 68 28"
-          fill="none"
-          className="shrink-0"
-        >
-          <path
-            d="M64 2L52 14L64 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M48 2L36 14L48 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M32 2L20 14L32 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M16 2L4 14L16 26"
-            stroke="#D9383A"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <NoirChevrons direction="left" />
       </div>
 
-      {/* 3. TABLE SECTION */}
       <div className="px-8 my-2 flex-1">
-        {/* Table Header: Capsule border with solid TOTAL pill */}
         <div className="w-full border border-[#D9383A] rounded-full px-4 py-2 flex items-center justify-between text-[11px] font-bold text-zinc-300 uppercase tracking-wider mb-2">
           <div className="w-[10%] text-left text-[#D9383A]">NO.</div>
           <div className="w-[46%] text-left">ITEM DESCRIPTION</div>
@@ -227,61 +131,32 @@ export function NoirCrimsonTemplate({
           </div>
         </div>
 
-        {/* Table Body: Alternating Transparent and Solid Crimson Pill Capsules */}
         <div className="space-y-1">
           {displayItems.map((item, idx) => {
             const isPill = idx % 2 === 1;
             const lineTotal = item.quantity * item.unitPriceCents;
-
-            if (isPill) {
-              return (
-                <div
-                  key={idx}
-                  className="w-full flex items-center px-4 py-2.5 rounded-full bg-[#D9383A] text-white text-xs font-semibold shadow-sm transition-all"
-                >
-                  <div className="w-[10%] text-left font-black">
-                    {String(idx + 1).padStart(2, "0")}
-                  </div>
-                  <div className="w-[46%] text-left pr-2">
-                    <div className="font-black leading-tight text-white">
-                      {item.description}
-                    </div>
-                    <div className="text-[10px] text-white/80 leading-tight font-medium mt-0.5"></div>
-                  </div>
-                  <div className="w-[18%] text-right font-bold text-white">
-                    {formatMoney(item.unitPriceCents, invoice.currency)}
-                  </div>
-                  <div className="w-[10%] text-center font-bold text-white">
-                    {item.quantity}
-                  </div>
-                  <div className="w-[16%] text-right font-black text-white">
-                    {formatMoney(lineTotal, invoice.currency)}
-                  </div>
-                </div>
-              );
-            }
-
             return (
               <div
                 key={idx}
-                className="w-full flex items-center px-4 py-2.5 rounded-full text-white text-xs font-medium transition-all"
+                className={`w-full flex items-center px-4 py-2.5 rounded-full text-white text-xs transition-all ${
+                  isPill ? "bg-[#D9383A] font-semibold shadow-sm" : "font-medium"
+                }`}
               >
-                <div className="w-[10%] text-left text-zinc-400 font-bold">
+                <div className={`w-[10%] text-left ${isPill ? "font-black" : "text-zinc-400 font-bold"}`}>
                   {String(idx + 1).padStart(2, "0")}
                 </div>
                 <div className="w-[46%] text-left pr-2">
-                  <div className="font-bold text-white leading-tight">
+                  <div className={`${isPill ? "font-black" : "font-bold"} leading-tight text-white`}>
                     {item.description}
                   </div>
-                  <div className="text-[10px] text-zinc-400 leading-tight font-normal mt-0.5"></div>
                 </div>
-                <div className="w-[18%] text-right text-zinc-200 font-medium">
+                <div className={`w-[18%] text-right ${isPill ? "font-bold text-white" : "text-zinc-200 font-medium"}`}>
                   {formatMoney(item.unitPriceCents, invoice.currency)}
                 </div>
-                <div className="w-[10%] text-center text-zinc-200 font-medium">
+                <div className={`w-[10%] text-center ${isPill ? "font-bold text-white" : "text-zinc-200 font-medium"}`}>
                   {item.quantity}
                 </div>
-                <div className="w-[16%] text-right text-white font-extrabold">
+                <div className={`w-[16%] text-right text-white ${isPill ? "font-black" : "font-extrabold"}`}>
                   {formatMoney(lineTotal, invoice.currency)}
                 </div>
               </div>
@@ -289,7 +164,6 @@ export function NoirCrimsonTemplate({
           })}
         </div>
 
-        {/* 4. SUMMARY CALCULATION */}
         <div className="mt-6 flex justify-end items-start">
           <div className="w-[46%] text-right space-y-1.5 text-xs">
             <div className="flex justify-between items-center text-zinc-400">
@@ -298,7 +172,6 @@ export function NoirCrimsonTemplate({
                 {formatMoney(subtotalCents, invoice.currency)}
               </span>
             </div>
-
             {invoice.discountCents ? (
               <div className="flex justify-between items-center text-emerald-400">
                 <span>Discount:</span>
@@ -307,7 +180,6 @@ export function NoirCrimsonTemplate({
                 </span>
               </div>
             ) : null}
-
             {invoice.taxCents ? (
               <div className="flex justify-between items-center text-zinc-400">
                 <span>Tax Vat:</span>
@@ -316,7 +188,6 @@ export function NoirCrimsonTemplate({
                 </span>
               </div>
             ) : null}
-
             {invoice.advanceCents ? (
               <div className="flex justify-between items-center text-amber-400">
                 <span>Required Advance:</span>
@@ -325,7 +196,6 @@ export function NoirCrimsonTemplate({
                 </span>
               </div>
             ) : null}
-
             {!labels.isQuote && paidCents > 0 && (
               <div className="flex justify-between items-center text-emerald-400">
                 <span>Paid Amount:</span>
@@ -334,7 +204,6 @@ export function NoirCrimsonTemplate({
                 </span>
               </div>
             )}
-
             {!labels.isQuote && paidCents > 0 && balanceDueCents > 0 && (
               <div className="flex justify-between items-center text-rose-400">
                 <span>Balance Due:</span>
@@ -355,7 +224,6 @@ export function NoirCrimsonTemplate({
           </div>
         </div>
 
-        {/* 5. TERMS & CONDITION STADIUM CAPSULE */}
         <div className="my-6">
           <div className="w-full border-[1.5px] border-[#D9383A] rounded-[28px] p-4 text-center">
             <div className="text-xs font-bold text-[#D9383A] uppercase tracking-wider mb-1.5">
@@ -369,12 +237,8 @@ export function NoirCrimsonTemplate({
         </div>
       </div>
 
-      <InvoiceSupplement
-        invoice={invoice}
-        client={client}
-        settings={settings}
-      />
-      {/* 7. BOTTOM FULL-WIDTH SOLID CRIMSON FOOTER */}
+      <InvoiceSupplement invoice={invoice} client={client} settings={settings} />
+
       <div className="w-full bg-[#D9383A] h-[38px] mt-auto flex items-center justify-around px-6 text-white text-[10px] font-medium select-none shrink-0">
         <div className="flex items-center gap-1.5">
           <Phone variant="solid" className="w-3.5 h-3.5 text-white" />

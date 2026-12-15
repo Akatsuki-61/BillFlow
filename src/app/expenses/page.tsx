@@ -7,6 +7,9 @@ import {
 } from "@/context/ReportingContext";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
+import { CURRENCY_CODES } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
+import { downloadBlobFile } from "@/lib/utils";
 import { Dialog } from "@/components/ui/Dialog";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
@@ -56,14 +59,10 @@ import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiExpenseReceiptScanResult } from "@/types/ai";
 import { useExpenses, useInvoices, useActiveCurrency, useDesktop } from "@/lib/data/DataProvider";
 import type { ExpenseItem } from "@/types/expenses";
-import type { Currency, InvoiceWithClient } from "@/types/billing";
+import type { Currency } from "@/types/billing";
 import type { ChosenAttachmentFile } from "@/types/workflow";
 import { formatCents, formatDateDisplay } from "@/lib/format";
-import {
-  escapeCsvField,
-  centsToDecimalString,
-  downloadCsvFile,
-} from "@/lib/csv-export";
+import { generateExpensesCsv, downloadCsvFile } from "@/lib/csv-export";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
 
 function AdobeBrandIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -131,94 +130,72 @@ function VercelBrandIcon({
   );
 }
 
+const EXPENSE_CATEGORIES = [
+  "SOFTWARE",
+  "AI INFRASTRUCTURE",
+  "HOSTING",
+  "TRAVEL",
+  "MEALS",
+  "OFFICE",
+  "HARDWARE",
+] as const;
+
 const EXPENSE_CATEGORY_OPTIONS: SelectOption[] = [
   { value: "All Categories", label: "All Categories" },
-  { value: "SOFTWARE", label: "SOFTWARE" },
-  { value: "AI INFRASTRUCTURE", label: "AI INFRASTRUCTURE" },
-  { value: "HOSTING", label: "HOSTING" },
-  { value: "TRAVEL", label: "TRAVEL" },
-  { value: "MEALS", label: "MEALS" },
-  { value: "OFFICE", label: "OFFICE" },
-  { value: "HARDWARE", label: "HARDWARE" },
+  ...EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c })),
 ];
 
-/** Builds an RFC 4180 CSV report for expenses with per-currency totals. */
-function generateExpensesCsv(
-  items: ExpenseItem[],
-  invoiceMap: Map<string, InvoiceWithClient>,
-): string {
-  const headers = [
-    "Date",
-    "Merchant",
-    "Description",
-    "Category",
-    "Linked Invoice",
-    "Currency",
-    "Amount",
-    "Tax Deductible",
-    "Receipt Attached",
-    "Receipt File",
-  ];
-
-  const rows = items.map((item) => {
-    const hasReceipt = Boolean(item.attachments && item.attachments.length > 0);
-    const receiptFiles = (item.attachments ?? [])
-      .map((attachment) => attachment.originalName)
-      .filter(Boolean)
-      .join("; ");
-    const linked = item.invoiceId ? invoiceMap.get(item.invoiceId) : undefined;
-    const linkedLabel = linked ? `${linked.code} (${linked.clientName})` : "";
-
-    return [
-      escapeCsvField(item.incurredAt || ""),
-      escapeCsvField(item.merchant),
-      escapeCsvField(item.description || ""),
-      escapeCsvField(item.category),
-      escapeCsvField(linkedLabel),
-      escapeCsvField(item.currency),
-      escapeCsvField(centsToDecimalString(item.amountCents)),
-      escapeCsvField(item.deductible ? "Yes" : "No"),
-      escapeCsvField(hasReceipt ? "Yes" : "No"),
-      escapeCsvField(receiptFiles),
-    ].join(",");
-  });
-
-  const currencies = [...new Set(items.map((item) => item.currency))];
-  for (const currency of currencies) {
-    const currencyItems = items.filter((item) => item.currency === currency);
-    const totalCents = currencyItems.reduce(
-      (sum, item) => sum + item.amountCents,
-      0,
-    );
-    const deductibleCents = currencyItems
-      .filter((item) => item.deductible)
-      .reduce((sum, item) => sum + item.amountCents, 0);
-    const receiptCount = currencyItems.filter(
-      (item) => (item.attachments?.length ?? 0) > 0,
-    ).length;
-
-    rows.push(
-      [
-        escapeCsvField("TOTALS"),
-        escapeCsvField(
-          `${currencyItems.length} ${currencyItems.length === 1 ? "expense" : "expenses"}`,
-        ),
-        escapeCsvField(
-          `Deductible: ${centsToDecimalString(deductibleCents)} ${currency}`,
-        ),
-        "",
-        "",
-        escapeCsvField(currency),
-        escapeCsvField(centsToDecimalString(totalCents)),
-        "",
-        escapeCsvField(`${receiptCount} with receipts`),
-        "",
-      ].join(","),
-    );
-  }
-
-  return [headers.map(escapeCsvField).join(","), ...rows].join("\r\n");
-}
+const EXPENSE_PRESETS: ReadonlyArray<{
+  label: string;
+  merchant: string;
+  description: string;
+  category: string;
+  amount: string;
+  currency: Currency;
+  Icon: React.ComponentType<{ className?: string }>;
+  iconClassName: string;
+}> = [
+  {
+    label: "Adobe CC ($54.99)",
+    merchant: "Adobe Creative Cloud",
+    description: "Creative Cloud All Apps Subscription",
+    category: "SOFTWARE",
+    amount: "54.99",
+    currency: "USD",
+    Icon: AdobeBrandIcon,
+    iconClassName: "w-4 h-4",
+  },
+  {
+    label: "Claude AI API ($42.50)",
+    merchant: "Anthropic",
+    description: "Claude AI API Tokens",
+    category: "AI INFRASTRUCTURE",
+    amount: "42.50",
+    currency: "USD",
+    Icon: AnthropicBrandIcon,
+    iconClassName: "w-4 h-4",
+  },
+  {
+    label: "OpenAI API ($30.00)",
+    merchant: "OpenAI",
+    description: "GPT-4o API Tokens & Platform",
+    category: "AI INFRASTRUCTURE",
+    amount: "30.00",
+    currency: "USD",
+    Icon: OpenAIBrandIcon,
+    iconClassName: "w-4 h-4",
+  },
+  {
+    label: "Vercel Pro ($20.00)",
+    merchant: "Vercel Inc.",
+    description: "Vercel Pro Team Hosting",
+    category: "HOSTING",
+    amount: "20.00",
+    currency: "USD",
+    Icon: VercelBrandIcon,
+    iconClassName: "w-3.5 h-3.5",
+  },
+];
 
 export default function ExpensesPage() {
   return (
@@ -242,6 +219,7 @@ function ExpensesContent() {
     merchant: string;
   } | null>(null);
   const { showToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
 
   const {
     expenses,
@@ -451,7 +429,7 @@ function ExpensesContent() {
     return null;
   };
 
-  const handleModalReceiptFileRef = useRef(async (file: File) => {
+  const handleModalReceiptFile = async (file: File) => {
     try {
       const staged = await stageExpenseReceiptFile(file);
       if (staged) {
@@ -464,22 +442,10 @@ function ExpensesContent() {
         "error",
       );
     }
-  });
+  };
+  const handleModalReceiptFileRef = useRef(handleModalReceiptFile);
   useEffect(() => {
-    handleModalReceiptFileRef.current = async (file: File) => {
-      try {
-        const staged = await stageExpenseReceiptFile(file);
-        if (staged) {
-          setStagedReceipt(staged);
-          void runExpenseReceiptScan({ file, fileName: file.name });
-        }
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : "Could not stage receipt file.",
-          "error",
-        );
-      }
-    };
+    handleModalReceiptFileRef.current = handleModalReceiptFile;
   });
 
   // Allow pasting a receipt screenshot directly inside the Log Expense modal
@@ -521,48 +487,26 @@ function ExpensesContent() {
     if (!deletingExpense) return;
     const target = deletingExpense;
     const canTrash = Boolean(isElectron && window.billflow?.trash);
-    try {
-      if (canTrash) {
-        await window.billflow!.trash!.move("expense", [target.id]);
-        await refresh(["expenses"]);
-      } else {
-        await deleteExpense(target.id);
-      }
-      setDeletingExpense(null);
-      if (canTrash) {
-        let undone = false;
-        showToast(`Moved expense for ${target.merchant} to Trash.`, {
-          type: "success",
-          durationMs: 6000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (undone) return;
-              undone = true;
-              void (async () => {
-                try {
-                  await window.billflow!.trash!.restore("expense", [target.id]);
-                  await refresh(["expenses"]);
-                  showToast(`Restored expense for ${target.merchant} from Trash.`);
-                } catch (err) {
-                  showToast(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not restore expense from Trash.",
-                    "error",
-                  );
-                }
-              })();
-            },
-          },
-        });
-      } else {
-        showToast(`Expense for ${target.merchant} deleted.`);
-      }
-    } catch (err) {
-      console.error(err);
-      showToast("Failed to delete expense.", "error");
-    }
+    await trashWithUndo({
+      kind: "expense",
+      ids: target.id,
+      label: `expense for ${target.merchant}`,
+      remove: async () => {
+        if (canTrash) {
+          await window.billflow!.trash!.move("expense", [target.id]);
+        } else {
+          await deleteExpense(target.id);
+        }
+      },
+      refresh: canTrash ? () => refresh(["expenses"]) : undefined,
+      onAfterRemove: () => setDeletingExpense(null),
+      undoable: canTrash,
+      movedMessage: canTrash
+        ? `Moved expense for ${target.merchant} to Trash.`
+        : `Expense for ${target.merchant} deleted.`,
+      errorFallback: "Failed to delete expense.",
+      restoreErrorFallback: "Could not restore expense from Trash.",
+    });
   };
 
   const applyPreset = (preset: {
@@ -868,8 +812,6 @@ function ExpensesContent() {
       }
 
       const bytes = await pdfDoc.save();
-      const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
       const isFiltered =
         Boolean(openedExpenseId) ||
         selectedCategory !== "All Categories" ||
@@ -877,13 +819,7 @@ function ExpensesContent() {
       const filename = isFiltered
         ? `expenses-report-filtered-${todayStr}.pdf`
         : `expenses-report-${todayStr}.pdf`;
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlobFile(filename, new Uint8Array(bytes), "application/pdf");
 
       setIsExportDialogOpen(false);
       showToast(`Exported PDF report to ${filename}.`);
@@ -1433,74 +1369,20 @@ function ExpensesContent() {
                     Quick expense presets
                   </span>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() =>
-                        applyPreset({
-                          merchant: "Adobe Creative Cloud",
-                          description: "Creative Cloud All Apps Subscription",
-                          category: "SOFTWARE",
-                          amount: "54.99",
-                          currency: "USD",
-                        })
-                      }
-                      className="justify-start gap-2.5 px-3"
-                    >
-                      <AdobeBrandIcon className="w-4 h-4" />
-                      <span>Adobe CC ($54.99)</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() =>
-                        applyPreset({
-                          merchant: "Anthropic",
-                          description: "Claude AI API Tokens",
-                          category: "AI INFRASTRUCTURE",
-                          amount: "42.50",
-                          currency: "USD",
-                        })
-                      }
-                      className="justify-start gap-2.5 px-3"
-                    >
-                      <AnthropicBrandIcon className="w-4 h-4" />
-                      <span>Claude AI API ($42.50)</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() =>
-                        applyPreset({
-                          merchant: "OpenAI",
-                          description: "GPT-4o API Tokens & Platform",
-                          category: "AI INFRASTRUCTURE",
-                          amount: "30.00",
-                          currency: "USD",
-                        })
-                      }
-                      className="justify-start gap-2.5 px-3"
-                    >
-                      <OpenAIBrandIcon className="w-4 h-4" />
-                      <span>OpenAI API ($30.00)</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={() =>
-                        applyPreset({
-                          merchant: "Vercel Inc.",
-                          description: "Vercel Pro Team Hosting",
-                          category: "HOSTING",
-                          amount: "20.00",
-                          currency: "USD",
-                        })
-                      }
-                      className="justify-start gap-2.5 px-3"
-                    >
-                      <VercelBrandIcon className="w-3.5 h-3.5" />
-                      <span>Vercel Pro ($20.00)</span>
-                    </Button>
+                    {EXPENSE_PRESETS.map(
+                      ({ label, Icon, iconClassName, ...preset }) => (
+                        <Button
+                          key={label}
+                          variant="secondary"
+                          type="button"
+                          onClick={() => applyPreset(preset)}
+                          className="justify-start gap-2.5 px-3"
+                        >
+                          <Icon className={iconClassName} />
+                          <span>{label}</span>
+                        </Button>
+                      ),
+                    )}
                   </div>
                 </div>
               </div>
@@ -1538,15 +1420,11 @@ function ExpensesContent() {
                       }
                       className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
                     >
-                      <option value="SOFTWARE">SOFTWARE</option>
-                      <option value="AI INFRASTRUCTURE">
-                        AI INFRASTRUCTURE
-                      </option>
-                      <option value="HOSTING">HOSTING</option>
-                      <option value="TRAVEL">TRAVEL</option>
-                      <option value="MEALS">MEALS</option>
-                      <option value="OFFICE">OFFICE</option>
-                      <option value="HARDWARE">HARDWARE</option>
+                      {EXPENSE_CATEGORIES.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1569,11 +1447,11 @@ function ExpensesContent() {
                         }
                         className="ui-field h-10 w-24 shrink-0 pl-2.5 pr-6 border border-line-neutral-200 font-mono font-medium focus:outline-none focus:ring-2 focus:ring-accent/40"
                       >
-                        <option value="LKR">LKR</option>
-                        <option value="USD">USD</option>
-                        <option value="EUR">EUR</option>
-                        <option value="GBP">GBP</option>
-                        <option value="CAD">CAD</option>
+                        {CURRENCY_CODES.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
                       </select>
                       <input id="expense-amount"
                         type="number"

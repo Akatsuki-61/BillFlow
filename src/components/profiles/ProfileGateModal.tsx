@@ -47,6 +47,8 @@ import {
   GUIDED_CREATE_STEPS,
   type GuidedProfileDraft,
 } from "./GuidedProfileCreator";
+import { PinCodeInput } from "./ProfileStepFields";
+import { CURRENCY_CODES } from "@/lib/options";
 import type { AccentPreference } from "@/lib/theme";
 import type { Currency } from "@/types/billing";
 import { useSettings } from "@/lib/data/DataProvider";
@@ -54,27 +56,8 @@ import { useSettings } from "@/lib/data/DataProvider";
 type InternalView = "select" | "unlock" | "guided" | "form";
 type LockInputMode = "pin" | "alphanumeric";
 
-const ACCENT_OPTIONS: AccentPreference[] = [
-  "blue",
-  "purple",
-  "emerald",
-  "rose",
-  "amber",
-  "indigo",
-];
-
-const AVATAR_OPTIONS: ProfileAvatar[] = [
-  "code",
-  "cpu",
-  "terminal",
-  "compass",
-  "layers",
-  "briefcase",
-  "globe",
-  "shield",
-];
-
-const CURRENCY_OPTIONS: Currency[] = ["USD", "LKR", "EUR", "GBP", "CAD"];
+const ACCENT_OPTIONS = Object.keys(PROFILE_ACCENT_STYLES) as AccentPreference[];
+const AVATAR_OPTIONS = Object.keys(PROFILE_AVATAR_ICONS) as ProfileAvatar[];
 
 export function ProfileGateModal() {
   const {
@@ -132,7 +115,6 @@ export function ProfileGateModal() {
   const [formAccent, setFormAccent] = useState<AccentPreference>("blue");
   const [formCurrency, setFormCurrency] = useState<Currency>("USD");
   const [formInvoicePrefix, setFormInvoicePrefix] = useState("SE-");
-  const [formSeedCatalog, setFormSeedCatalog] = useState(true);
 
   // Passcode Lock state (supports 4-digit PIN or alphanumeric password)
   const [formEnablePassword, setFormEnablePassword] = useState(false);
@@ -296,7 +278,6 @@ export function ProfileGateModal() {
           "USD",
       );
       setFormInvoicePrefix(nextPreset.invoicePrefix);
-      setFormSeedCatalog(true);
       setFormEnablePassword(false);
       setFormLockMode("pin");
     }
@@ -436,52 +417,6 @@ export function ProfileGateModal() {
     await submitUnlockPasscode(code);
   };
 
-  const handleUnlockPinDigitChange = (index: number, rawValue: string) => {
-    const digit = rawValue.replace(/\D/g, "").slice(-1);
-    const nextDigits = [...unlockPinDigits];
-    nextDigits[index] = digit;
-    setUnlockPinDigits(nextDigits);
-    if (errorMsg) setErrorMsg(null);
-
-    if (digit && index < 3) {
-      unlockPinRefs.current[index + 1]?.focus();
-    }
-
-    if (digit && index === 3 && nextDigits.every((d) => d.length === 1)) {
-      void submitUnlockPasscode(nextDigits.join(""));
-    }
-  };
-
-  const handleUnlockPinKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (e.key === "Backspace" && !unlockPinDigits[index] && index > 0) {
-      unlockPinRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleFormPinDigitChange = (index: number, rawValue: string) => {
-    const digit = rawValue.replace(/\D/g, "").slice(-1);
-    const nextDigits = [...formPinDigits];
-    nextDigits[index] = digit;
-    setFormPinDigits(nextDigits);
-    if (errorMsg) setErrorMsg(null);
-
-    if (digit && index < 3) {
-      formPinRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleFormPinKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (e.key === "Backspace" && !formPinDigits[index] && index > 0) {
-      formPinRefs.current[index - 1]?.focus();
-    }
-  };
-
   const handleApplyRolePreset = (role: ProfileRole) => {
     const preset = PROFILE_ROLE_PRESETS[role];
     setFormRole(role);
@@ -547,7 +482,7 @@ export function ProfileGateModal() {
           defaultCurrency: formCurrency,
           invoicePrefix: formInvoicePrefix.trim() || "INV-",
           password: formEnablePassword ? resolvedNewSecret : undefined,
-          seedRoleCatalog: formSeedCatalog,
+          seedRoleCatalog: true,
         });
       } else {
         let passwordPatch: string | null | undefined = undefined;
@@ -933,36 +868,16 @@ export function ProfileGateModal() {
               animate={shakeCount > 0 ? KEYFRAME_ERROR_SHAKE : undefined}
             >
               {unlockMode === "pin" ? (
-                <div className="flex items-center justify-center gap-3.5">
-                  {[0, 1, 2, 3].map((idx) => {
-                    const hasDigit = Boolean(unlockPinDigits[idx]);
-                    return (
-                      <m.div
-                        key={idx}
-                        animate={
-                          hasDigit ? { scale: [1, 1.07, 1] } : { scale: 1 }
-                        }
-                        transition={{ duration: 0.18 }}
-                      >
-                        <input
-                          ref={(el) => {
-                            unlockPinRefs.current[idx] = el;
-                          }}
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={1}
-                          value={unlockPinDigits[idx]}
-                          onChange={(e) =>
-                            handleUnlockPinDigitChange(idx, e.target.value)
-                          }
-                          onKeyDown={(e) => handleUnlockPinKeyDown(idx, e)}
-                          aria-label={`PIN digit ${idx + 1}`}
-                          className="w-14 h-16 sm:w-16 sm:h-18 rounded-xl bg-white/[0.05] border-2 border-white/20 focus:border-white focus:bg-white/[0.09] focus:shadow-[0_0_0_4px_rgba(255,255,255,0.14)] text-center text-2xl font-mono text-white outline-none transition-[border-color,background-color,box-shadow]"
-                        />
-                      </m.div>
-                    );
-                  })}
-                </div>
+                <PinCodeInput
+                  variant="unlock"
+                  digits={unlockPinDigits}
+                  inputRefs={unlockPinRefs}
+                  onChange={(next) => {
+                    setUnlockPinDigits(next);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  onComplete={(pin) => void submitUnlockPasscode(pin)}
+                />
               ) : (
                 <div className="relative max-w-xs mx-auto">
                   <input
@@ -1295,7 +1210,7 @@ export function ProfileGateModal() {
                         }
                         className="w-full h-11 px-3.5 rounded-xl bg-[#12141C] border border-white/15 focus:border-white text-sm text-white outline-none transition-colors"
                       >
-                        {CURRENCY_OPTIONS.map((curr) => (
+                        {CURRENCY_CODES.map((curr) => (
                           <option key={curr} value={curr}>
                             {curr}
                           </option>
@@ -1416,31 +1331,16 @@ export function ProfileGateModal() {
                             <label htmlFor="profile-gate-modal-enter-4-numbers" className="block text-[11px] text-zinc-400 mb-2">
                               Enter 4 numbers
                             </label>
-                            <div className="flex items-center gap-2.5">
-                              {[0, 1, 2, 3].map((idx) => (
-                                <input id="profile-gate-modal-enter-4-numbers"
-                                  key={idx}
-                                  ref={(el) => {
-                                    formPinRefs.current[idx] = el;
-                                  }}
-                                  type="password"
-                                  inputMode="numeric"
-                                  maxLength={1}
-                                  value={formPinDigits[idx]}
-                                  onChange={(e) =>
-                                    handleFormPinDigitChange(
-                                      idx,
-                                      e.target.value,
-                                    )
-                                  }
-                                  onKeyDown={(e) =>
-                                    handleFormPinKeyDown(idx, e)
-                                  }
-                                  placeholder="•"
-                                  className="w-12 h-12 rounded-xl bg-black/50 border border-white/20 focus:border-white text-center text-lg font-mono text-white outline-none"
-                                />
-                              ))}
-                            </div>
+                            <PinCodeInput
+                              variant="form"
+                              firstInputId="profile-gate-modal-enter-4-numbers"
+                              digits={formPinDigits}
+                              inputRefs={formPinRefs}
+                              onChange={(next) => {
+                                setFormPinDigits(next);
+                                if (errorMsg) setErrorMsg(null);
+                              }}
+                            />
                           </div>
                         ) : (
                           <div className="relative">

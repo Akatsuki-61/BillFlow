@@ -66,7 +66,13 @@ export function SegmentedControl<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: readonly { value: T; label: ReactNode }[];
+  options: readonly {
+    value: T;
+    label: ReactNode;
+    title?: string;
+    ariaLabel?: string;
+    className?: string;
+  }[];
   label: string;
   className?: string;
 }) {
@@ -170,8 +176,11 @@ export function SegmentedControl<T extends string>({
               }
             }}
             type="button"
+            title={option.title}
+            aria-label={option.ariaLabel}
             aria-pressed={isActive}
             data-has-pill="true"
+            className={option.className}
             onClick={() => onChange(option.value)}
           >
             <span className="relative z-10 inline-flex items-center gap-1.5">

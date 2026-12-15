@@ -33,6 +33,12 @@ import { buildSampleInvoice } from "./sample-invoice";
 import { ImportCompletedTasksModal } from "./ImportCompletedTasksModal";
 import { PaymentInspectionModal } from "./PaymentInspectionModal";
 import { InvoiceBulkImportControl } from "./InvoiceBulkImport";
+import {
+  InvoiceFinancialSummary,
+  InvoiceLineItemsEditor,
+} from "./InvoiceFormSections";
+import { CURRENCY_OPTIONS } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -67,7 +73,6 @@ import {
   MoreHorizontal,
   CheckCircle2,
   Pencil,
-  Trash2,
   X,
   AlertCircle,
   FileText,
@@ -136,8 +141,6 @@ const OverdueSummaryDialog = dynamic(
   () => import("./OverdueSummaryDialog").then((m) => m.OverdueSummaryDialog),
   { ssr: false, loading: () => null },
 );
-
-import "./invoices.css";
 
 const InvoiceDocumentSheet = dynamic(() => import("./InvoiceDocumentSheet"), {
   ssr: false,
@@ -317,9 +320,6 @@ export default function InvoicesView() {
   const [importTaskFees, setImportTaskFees] = useState<Record<string, string>>(
     {},
   );
-  const [importTaskQuantities, setImportTaskQuantities] = useState<
-    Record<string, number>
-  >({});
 
   // Edit Invoice Modal state
   const [editingInvoice, setEditingInvoice] =
@@ -378,6 +378,7 @@ export default function InvoicesView() {
 
   // Shared stacked toast notifications
   const { showToast: pushToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
 
   const showToast = React.useCallback(
     (
@@ -441,37 +442,13 @@ export default function InvoicesView() {
 
   // Export Invoices CSV / Excel handler using Convert Engine
   const handleExportInvoicesCsv = (
-    type: "current" | "selected" | "overdue" | "all",
+    type: "current" | "selected" | "overdue",
     formatOverride: ExportFileFormat = "csv",
   ) => {
     const isExcel = formatOverride === "excel";
     try {
       const todayStr = localDateKey();
-      if (type === "selected") {
-        const selected = allInvoices.filter((inv) => selectedSet.has(inv.id));
-        if (selected.length === 0) {
-          showToast("No invoices selected for export", "error");
-          return;
-        }
-        if (isExcel) {
-          const xls = generateInvoicesExcelWorkbook(selected, {
-            includeSummaryRow: true,
-            sheetName: "Selected Invoices",
-          });
-          downloadExcelFile(`invoices-selected-${todayStr}.xls`, xls);
-          showToast(
-            `Converted & exported ${selected.length} selected invoices to Excel (.xls).`,
-          );
-        } else {
-          const csv = generateInvoicesCsv(selected, {
-            includeSummaryRow: true,
-          });
-          downloadCsvFile(`invoices-selected-${todayStr}.csv`, csv);
-          showToast(
-            `Exported ${selected.length} selected invoices to CSV (.csv).`,
-          );
-        }
-      } else if (type === "overdue") {
+      if (type === "overdue") {
         if (isExcel) {
           if (!reporting.ready) {
             showToast(
@@ -480,56 +457,55 @@ export default function InvoicesView() {
             );
             return;
           }
-          const xls = generateOverdueExcelWorkbook(reporting.invoices, {
-            includeClientRollup: true,
-          });
-          downloadExcelFile(`overdue-invoices-summary-${todayStr}.xls`, xls);
+          downloadExcelFile(
+            `overdue-invoices-summary-${todayStr}.xls`,
+            generateOverdueExcelWorkbook(reporting.invoices, {
+              includeClientRollup: true,
+            }),
+          );
           showToast(
             "Converted & exported Overdue Aging Workbook to Excel (.xls).",
           );
         } else {
-          const csv = generateOverdueSummaryCsv(allInvoices);
-          downloadCsvFile(`overdue-invoices-summary-${todayStr}.csv`, csv);
+          downloadCsvFile(
+            `overdue-invoices-summary-${todayStr}.csv`,
+            generateOverdueSummaryCsv(allInvoices),
+          );
           showToast("Exported overdue invoices summary to CSV (.csv).");
         }
-      } else if (type === "all") {
-        if (isExcel) {
-          const xls = generateInvoicesExcelWorkbook(allInvoices, {
+        return;
+      }
+
+      const rows =
+        type === "selected"
+          ? allInvoices.filter((inv) => selectedSet.has(inv.id))
+          : filteredInvoices;
+      if (type === "selected" && rows.length === 0) {
+        showToast("No invoices selected for export", "error");
+        return;
+      }
+      const slug = type === "selected" ? "selected" : "filtered";
+      const sheetName =
+        type === "selected" ? "Selected Invoices" : "Filtered Invoices";
+      const label =
+        type === "selected"
+          ? `${rows.length} selected invoices`
+          : `${rows.length} invoices`;
+      if (isExcel) {
+        downloadExcelFile(
+          `invoices-${slug}-${todayStr}.xls`,
+          generateInvoicesExcelWorkbook(rows, {
             includeSummaryRow: true,
-            sheetName: "All Invoices",
-          });
-          downloadExcelFile(`invoices-all-${todayStr}.xls`, xls);
-          showToast(
-            `Converted & exported all ${allInvoices.length} invoices to Excel (.xls).`,
-          );
-        } else {
-          const csv = generateInvoicesCsv(allInvoices, {
-            includeSummaryRow: true,
-          });
-          downloadCsvFile(`invoices-all-${todayStr}.csv`, csv);
-          showToast(
-            `Exported all ${allInvoices.length} invoices to CSV (.csv).`,
-          );
-        }
+            sheetName,
+          }),
+        );
+        showToast(`Converted & exported ${label} to Excel (.xls).`);
       } else {
-        if (isExcel) {
-          const xls = generateInvoicesExcelWorkbook(filteredInvoices, {
-            includeSummaryRow: true,
-            sheetName: "Filtered Invoices",
-          });
-          downloadExcelFile(`invoices-filtered-${todayStr}.xls`, xls);
-          showToast(
-            `Converted & exported ${filteredInvoices.length} invoices to Excel (.xls).`,
-          );
-        } else {
-          const csv = generateInvoicesCsv(filteredInvoices, {
-            includeSummaryRow: true,
-          });
-          downloadCsvFile(`invoices-filtered-${todayStr}.csv`, csv);
-          showToast(
-            `Exported ${filteredInvoices.length} invoices to CSV (.csv).`,
-          );
-        }
+        downloadCsvFile(
+          `invoices-${slug}-${todayStr}.csv`,
+          generateInvoicesCsv(rows, { includeSummaryRow: true }),
+        );
+        showToast(`Exported ${label} to CSV (.csv).`);
       }
     } catch {
       showToast(
@@ -1492,61 +1468,37 @@ export default function InvoicesView() {
     const targets = [...trashTargets];
     setMovingToTrash(true);
     try {
-      if (isElectron) {
-        await window.billflow!.invoices.trash(targets);
-        await refresh();
-      } else {
-        await deleteInvoice(targets[0]);
-      }
       const movedIds = new Set(targets);
-      setSelectedIds((ids) => ids.filter((id) => !movedIds.has(id)));
-      setTrashTargets([]);
-      if (isElectron) {
-        let undone = false;
-        pushToast(
-          targets.length === 1
+      await trashWithUndo({
+        kind: "invoice",
+        ids: targets,
+        label: targets.length === 1 ? "invoice" : `${targets.length} invoices`,
+        undoable: isElectron,
+        movedMessage: !isElectron
+          ? "Invoice deleted."
+          : targets.length === 1
             ? "Moved to Invoice Trash."
             : `Moved ${targets.length} invoices to Invoice Trash.`,
-          {
-            type: "success",
-            durationMs: 6000,
-            action: {
-              label: "Undo",
-              onClick: () => {
-                if (undone) return;
-                undone = true;
-                void (async () => {
-                  try {
-                    await window.billflow!.invoices.restore(targets);
-                    await refresh();
-                    showToast(
-                      targets.length === 1
-                        ? "Invoice restored from Trash."
-                        : `Restored ${targets.length} invoices from Trash.`,
-                    );
-                  } catch (error) {
-                    showToast(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not restore invoices from Trash.",
-                      "error",
-                    );
-                  }
-                })();
-              },
-            },
-          },
-        );
-      } else {
-        showToast("Invoice deleted.");
-      }
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Could not move the selected invoices to Trash.",
-        "error",
-      );
+        restoredMessage:
+          targets.length === 1
+            ? "Invoice restored from Trash."
+            : `Restored ${targets.length} invoices from Trash.`,
+        remove: async () => {
+          if (isElectron) {
+            await window.billflow!.invoices.trash(targets);
+          } else {
+            await deleteInvoice(targets[0]);
+          }
+        },
+        refresh: isElectron ? () => refresh() : undefined,
+        restore: (ids) => window.billflow!.invoices.restore(ids),
+        onAfterRemove: () => {
+          setSelectedIds((ids) => ids.filter((id) => !movedIds.has(id)));
+          setTrashTargets([]);
+        },
+        errorFallback: "Could not move the selected invoices to Trash.",
+        restoreErrorFallback: "Could not restore invoices from Trash.",
+      });
     } finally {
       setMovingToTrash(false);
     }
@@ -1691,20 +1643,14 @@ export default function InvoicesView() {
     : clientFilteredUnbilledTasks;
 
   const handleOpenImportTasksModal = () => {
-    // Initialize fee and quantity map for all eligible unbilled tasks
     const nextFees: Record<string, string> = {};
-    const nextQtys: Record<string, number> = { ...importTaskQuantities };
     for (const t of allUnbilledTasks) {
       nextFees[t.id] =
         importTaskFees[t.id] !== undefined && importTaskFees[t.id] !== ""
           ? importTaskFees[t.id]
           : getTaskDefaultFee(t, newCurrency);
-      if (nextQtys[t.id] === undefined) {
-        nextQtys[t.id] = 1;
-      }
     }
     setImportTaskFees(nextFees);
-    setImportTaskQuantities(nextQtys);
 
     // If the currently selected client (plus unassigned) has no tasks, default to showing all clients so the dialog isn't empty
     const hasClientTasks = clientFilteredUnbilledTasks.length > 0;
@@ -1799,7 +1745,7 @@ export default function InvoicesView() {
         id: `task-item-${t.id}`,
         sourceTaskId: t.id,
         description: `${t.title}${noteSuffix}`.slice(0, 300),
-        quantity: Math.max(1, importTaskQuantities[t.id] || 1),
+        quantity: 1,
         unitPrice: importTaskFees[t.id] ?? getTaskDefaultFee(t, newCurrency),
       };
     });
@@ -2318,7 +2264,6 @@ export default function InvoicesView() {
         </div>
       </PageHeader>
       <InvoiceBulkImportControl
-        hideTrigger
         open={Boolean(importTrigger)}
         returnFocusTo={importTrigger}
         onOpenChange={(open) => {
@@ -3424,11 +3369,11 @@ export default function InvoicesView() {
                       }
                       className="ui-field w-full px-3.5 border border-line-neutral-200 text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-accent/40 cursor-pointer"
                     >
-                      <option value="LKR">LKR (Rs.)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="GBP">GBP (£)</option>
-                      <option value="CAD">CAD (CA$)</option>
+                      {CURRENCY_OPTIONS.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.shortLabel}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -3449,160 +3394,35 @@ export default function InvoicesView() {
                   </div>
                 </div>
 
-                {/* Itemized Services / Deliverables */}
-                <div className="space-y-2.5 pt-2 border-t border-line-neutral-100">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-content-neutral-700">
-                        Itemized Services & Deliverables{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
+                <InvoiceLineItemsEditor
+                  items={newLineItems}
+                  currency={newCurrency}
+                  catalogItems={catalogItems}
+                  subtitle="Each item will become a tracked task upon advance payment."
+                  descriptionPlaceholder="Deliverable description (e.g. Business website development)"
+                  onUpdateItem={handleUpdateLineItem}
+                  onAddItem={handleAddLineItem}
+                  onRemoveItem={handleRemoveLineItem}
+                  onSelectCatalogItem={handleCatalogSelect}
+                  headerActions={
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      type="button"
+                      onClick={handleOpenImportTasksModal}
+                      className="text-xs gap-1.5 border-accent/30 text-accent hover:bg-accent/10"
+                      title="Import unbilled tasks from your Tasks board"
+                    >
+                      <ListChecks className="w-3.5 h-3.5" />
+                      <span>Import Tasks</span>
+                      {allUnbilledTasks.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-bold tabular-nums">
+                          {allUnbilledTasks.length}
                         </span>
-                      </h4>
-                      <p className="text-[11px] text-content-neutral-400">
-                        Each item will become a tracked task upon advance
-                        payment.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        type="button"
-                        onClick={handleOpenImportTasksModal}
-                        className="text-xs gap-1.5 border-accent/30 text-accent hover:bg-accent/10"
-                        title="Import unbilled tasks from your Tasks board"
-                      >
-                        <ListChecks className="w-3.5 h-3.5" />
-                        <span>Import Tasks</span>
-                        {allUnbilledTasks.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-bold tabular-nums">
-                            {allUnbilledTasks.length}
-                          </span>
-                        )}
-                      </Button>
-
-                      {catalogItems.length > 0 && (
-                        <div className="w-52">
-                          <select
-                            aria-label="Add service from catalog"
-                            className="ui-field w-full px-3.5 text-xs"
-                            defaultValue=""
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleCatalogSelect(e.target.value);
-                                e.target.value = "";
-                              }
-                            }}
-                          >
-                            <option value="" disabled>
-                              + Add from Catalog...
-                            </option>
-                            {catalogItems.map((ci) => (
-                              <option key={ci.id} value={ci.id}>
-                                {ci.title} ({ci.currency} {ci.price})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {newLineItems.map((item, index) => {
-                      const q = item.quantity > 0 ? item.quantity : 1;
-                      const p = parseAmountToCents(item.unitPrice);
-                      const lineTotal = q * p;
-
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex items-center gap-2 p-2.5 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50"
-                        >
-                          <span className="text-[11px] font-bold text-content-neutral-400 w-4">
-                            {index + 1}.
-                          </span>
-
-                          <input
-                            type="text"
-                            required
-                            placeholder="Deliverable description (e.g. Business website development)"
-                            aria-label={`Description for line ${index + 1}`}
-                            value={item.description}
-                            onChange={(e) =>
-                              handleUpdateLineItem(item.id, {
-                                description: e.target.value,
-                              })
-                            }
-                            className="ui-field flex-1 px-3.5"
-                          />
-
-                          <div className="w-20">
-                            <input
-                              type="number"
-                              min="1"
-                              required
-                              placeholder="Qty"
-                              aria-label={`Quantity for line ${index + 1}`}
-                              value={item.quantity}
-                              onChange={(e) =>
-                                handleUpdateLineItem(item.id, {
-                                  quantity: parseInt(e.target.value, 10) || 1,
-                                })
-                              }
-                              className="ui-field w-full px-2 text-center"
-                            />
-                          </div>
-
-                          <div className="w-28">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              required
-                              placeholder="Unit Price"
-                              aria-label={`Unit price for line ${index + 1}`}
-                              value={item.unitPrice}
-                              onChange={(e) =>
-                                handleUpdateLineItem(item.id, {
-                                  unitPrice: e.target.value,
-                                })
-                              }
-                              className="ui-field w-full px-3.5"
-                            />
-                          </div>
-
-                          <div className="w-24 text-right font-semibold text-content-neutral-800 text-xs">
-                            {formatCents(lineTotal, newCurrency)}
-                          </div>
-
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            type="button"
-                            disabled={newLineItems.length <= 1}
-                            onClick={() => handleRemoveLineItem(item.id)}
-                            title="Remove item"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 text-content-rose-500" />
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={handleAddLineItem}
-                    className="text-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Another Deliverable</span>
-                  </Button>
-                </div>
+                    </Button>
+                  }
+                />
 
                 {/* Delivery Link */}
                 <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
@@ -3646,132 +3466,20 @@ export default function InvoicesView() {
                   />
                 </div>
 
-                {/* Financial summary and advance */}
-                <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/80 space-y-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1">
-                      <span className="text-[11px] uppercase font-bold text-content-neutral-500">
-                        Discount ({newCurrency})
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        placeholder="e.g. 10000 (First-time client discount)"
-                        value={newDiscount}
-                        onChange={(e) => setNewDiscount(e.target.value)}
-                        className="ui-field w-full px-3.5"
-                      />
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="text-[11px] uppercase font-bold text-content-neutral-500">
-                        Tax Rate (%)
-                      </span>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        placeholder="0"
-                        value={newTaxRate}
-                        onChange={(e) => setNewTaxRate(e.target.value)}
-                        className="ui-field w-full px-3.5"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="pt-2 border-t border-line-neutral-200/60 space-y-1.5 text-xs">
-                    <div className="flex justify-between text-content-neutral-600">
-                      <span>Services Subtotal:</span>
-                      <span>
-                        {formatCents(newTotals.subtotal, newCurrency)}
-                      </span>
-                    </div>
-
-                    {newTotals.discountCents > 0 && (
-                      <div className="flex justify-between text-content-emerald-700 font-medium">
-                        <span>Discount:</span>
-                        <span>
-                          -{formatCents(newTotals.discountCents, newCurrency)}
-                        </span>
-                      </div>
-                    )}
-
-                    {newTotals.taxCents > 0 && (
-                      <div className="flex justify-between text-content-neutral-600">
-                        <span>Tax ({newTaxRate}%):</span>
-                        <span>
-                          +{formatCents(newTotals.taxCents, newCurrency)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex justify-between text-sm font-bold text-content-neutral-900 pt-1 border-t border-line-neutral-200">
-                      <span>Final Invoice Total:</span>
-                      <span>
-                        {formatCents(newTotals.amountCents, newCurrency)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Advance Deposit Section */}
-                  <div className="pt-3 border-t border-line-neutral-200/80 space-y-2">
-                    <label className="flex items-center gap-2 cursor-pointer font-semibold text-content-neutral-900">
-                      <input
-                        type="checkbox"
-                        checked={requireAdvance}
-                        onChange={(e) => setRequireAdvance(e.target.checked)}
-                        className="w-4 h-4 rounded border-line-neutral-300 text-purple-600 focus:ring-purple-500/20 cursor-pointer accent-purple-600"
-                      />
-                      <span>
-                        Require an advance deposit before starting work
-                      </span>
-                    </label>
-
-                    {requireAdvance && (
-                      <label className="flex items-center gap-2 text-xs font-medium">
-                        Deposit (%)
-                        <input
-                          type="number"
-                          required
-                          min="0.000001"
-                          max="100"
-                          step="any"
-                          className="ui-field w-28 px-2 tabular-nums"
-                          value={advancePercent || ""}
-                          onChange={(event) =>
-                            setAdvancePercent(
-                              Math.min(
-                                100,
-                                Math.max(0, Number(event.target.value)),
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                    )}
-                    {requireAdvance && (
-                      <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-surface-amber-50/60 border border-border-amber-200 text-xs">
-                        <div>
-                          <span className="text-[11px] text-content-amber-800 block">
-                            Advance due ({advancePercent}%)
-                          </span>
-                          <span className="font-bold text-content-amber-900 text-sm">
-                            {formatCents(newTotals.advanceCents, newCurrency)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-content-neutral-600 block">
-                            Remaining on Delivery:
-                          </span>
-                          <span className="font-bold text-content-neutral-800 text-sm">
-                            {formatCents(newTotals.balance, newCurrency)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <InvoiceFinancialSummary
+                  mode="create"
+                  currency={newCurrency}
+                  discount={newDiscount}
+                  onDiscountChange={setNewDiscount}
+                  discountPlaceholder="e.g. 10000 (First-time client discount)"
+                  taxRate={newTaxRate}
+                  onTaxRateChange={setNewTaxRate}
+                  totals={newTotals}
+                  requireAdvance={requireAdvance}
+                  onRequireAdvanceChange={setRequireAdvance}
+                  advancePercent={advancePercent}
+                  onAdvancePercentChange={setAdvancePercent}
+                />
 
                 {/* Notes */}
                 <div>
@@ -4318,11 +4026,11 @@ export default function InvoicesView() {
                         }
                         className="ui-field w-full px-3.5 cursor-pointer"
                       >
-                        <option value="LKR">LKR (Rs.)</option>
-                        <option value="USD">USD ($)</option>
-                        <option value="EUR">EUR (€)</option>
-                        <option value="GBP">GBP (£)</option>
-                        <option value="CAD">CAD (CA$)</option>
+                        {CURRENCY_OPTIONS.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.shortLabel}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -4369,140 +4077,17 @@ export default function InvoicesView() {
                     </div>
                   </div>
 
-                  {/* Itemized Services / Deliverables */}
-                  <div className="space-y-2.5 pt-2 border-t border-line-neutral-100">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-content-neutral-700">
-                          Itemized Services & Deliverables{" "}
-                          <span className="text-content-rose-500 font-bold">
-                            *
-                          </span>
-                        </h4>
-                        <p className="text-[11px] text-content-neutral-400">
-                          Modify line items, quantities, or prices.
-                        </p>
-                      </div>
-
-                      {catalogItems.length > 0 && (
-                        <div className="w-52">
-                          <select
-                            aria-label="Add service from catalog"
-                            className="ui-field w-full px-3.5 text-xs"
-                            defaultValue=""
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleEditCatalogSelect(e.target.value);
-                                e.target.value = "";
-                              }
-                            }}
-                          >
-                            <option value="" disabled>
-                              + Add from Catalog...
-                            </option>
-                            {catalogItems.map((ci) => (
-                              <option key={ci.id} value={ci.id}>
-                                {ci.title} ({ci.currency} {ci.price})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-2">
-                      {editLineItems.map((item, index) => {
-                        const q = item.quantity > 0 ? item.quantity : 1;
-                        const p = parseAmountToCents(item.unitPrice);
-                        const lineTotal = q * p;
-
-                        return (
-                          <div
-                            key={item.id}
-                            className="flex items-center gap-2 p-2.5 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50"
-                          >
-                            <span className="text-[11px] font-bold text-content-neutral-400 w-4">
-                              {index + 1}.
-                            </span>
-
-                            <input
-                              type="text"
-                              required
-                              placeholder="Deliverable description"
-                              aria-label={`Description for line ${index + 1}`}
-                              value={item.description}
-                              onChange={(e) =>
-                                handleUpdateEditLineItem(item.id, {
-                                  description: e.target.value,
-                                })
-                              }
-                              className="ui-field flex-1 px-3.5"
-                            />
-
-                            <div className="w-20">
-                              <input
-                                type="number"
-                                min="1"
-                                required
-                                placeholder="Qty"
-                                aria-label={`Quantity for line ${index + 1}`}
-                                value={item.quantity}
-                                onChange={(e) =>
-                                  handleUpdateEditLineItem(item.id, {
-                                    quantity: parseInt(e.target.value, 10) || 1,
-                                  })
-                                }
-                                className="ui-field w-full px-2 text-center"
-                              />
-                            </div>
-
-                            <div className="w-28">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
-                                required
-                                placeholder="Unit Price"
-                                aria-label={`Unit price for line ${index + 1}`}
-                                value={item.unitPrice}
-                                onChange={(e) =>
-                                  handleUpdateEditLineItem(item.id, {
-                                    unitPrice: e.target.value,
-                                  })
-                                }
-                                className="ui-field w-full px-3.5"
-                              />
-                            </div>
-
-                            <div className="w-24 text-right font-semibold text-content-neutral-800 text-xs">
-                              {formatCents(lineTotal, editCurrency)}
-                            </div>
-
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              type="button"
-                              disabled={editLineItems.length <= 1}
-                              onClick={() => handleRemoveEditLineItem(item.id)}
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 text-content-rose-500" />
-                            </Button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      onClick={handleAddEditLineItem}
-                      className="text-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Another Deliverable</span>
-                    </Button>
-                  </div>
+                  <InvoiceLineItemsEditor
+                    items={editLineItems}
+                    currency={editCurrency}
+                    catalogItems={catalogItems}
+                    subtitle="Modify line items, quantities, or prices."
+                    descriptionPlaceholder="Deliverable description"
+                    onUpdateItem={handleUpdateEditLineItem}
+                    onAddItem={handleAddEditLineItem}
+                    onRemoveItem={handleRemoveEditLineItem}
+                    onSelectCatalogItem={handleEditCatalogSelect}
+                  />
 
                   {/* Delivery Link */}
                   <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
@@ -4544,146 +4129,19 @@ export default function InvoicesView() {
                     />
                   </div>
 
-                  {/* Financial Summary & Advance Requirement Box */}
-                  <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/80 space-y-3.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="space-y-1">
-                        <span className="text-[11px] uppercase font-bold text-content-neutral-500">
-                          Discount ({editCurrency})
-                        </span>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0"
-                          value={editDiscount}
-                          onChange={(e) => setEditDiscount(e.target.value)}
-                          className="ui-field w-full px-3.5"
-                        />
-                      </label>
-
-                      <label className="space-y-1">
-                        <span className="text-[11px] uppercase font-bold text-content-neutral-500">
-                          Tax Rate (%)
-                        </span>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          placeholder="0"
-                          value={editTaxRate}
-                          onChange={(e) => setEditTaxRate(e.target.value)}
-                          className="ui-field w-full px-3.5"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="pt-2 border-t border-line-neutral-200/60 space-y-1.5 text-xs">
-                      <div className="flex justify-between text-content-neutral-600">
-                        <span>Services Subtotal:</span>
-                        <span>
-                          {formatCents(editTotals.subtotal, editCurrency)}
-                        </span>
-                      </div>
-
-                      {editTotals.discountCents > 0 && (
-                        <div className="flex justify-between text-content-emerald-700 font-medium">
-                          <span>Discount:</span>
-                          <span>
-                            -
-                            {formatCents(
-                              editTotals.discountCents,
-                              editCurrency,
-                            )}
-                          </span>
-                        </div>
-                      )}
-
-                      {editTotals.taxCents > 0 && (
-                        <div className="flex justify-between text-content-neutral-600">
-                          <span>Tax:</span>
-                          <span>
-                            +{formatCents(editTotals.taxCents, editCurrency)}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="flex justify-between text-content-neutral-900 font-bold text-sm pt-1 border-t border-line-neutral-200">
-                        <span>Final Invoice Total:</span>
-                        <span>
-                          {formatCents(editTotals.amountCents, editCurrency)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Advance / Deposit Requirement */}
-                    <div className="pt-2 border-t border-line-neutral-200/80 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={editRequireAdvance}
-                            onChange={(e) =>
-                              setEditRequireAdvance(e.target.checked)
-                            }
-                            className="w-4 h-4 rounded border-line-neutral-300 text-purple-600 focus:ring-purple-500/20 cursor-pointer accent-purple-600"
-                          />
-                          <span className="text-xs font-semibold text-content-neutral-800">
-                            Require Upfront Advance / Deposit
-                          </span>
-                        </label>
-
-                        {editRequireAdvance && (
-                          <div className="flex items-center gap-1.5 text-xs text-content-neutral-600">
-                            <span>Deposit</span>
-                            <input
-                              type="number"
-                              aria-label="Deposit (%)"
-                              required
-                              min="0.000001"
-                              max="100"
-                              step="any"
-                              value={editAdvancePercent || ""}
-                              onChange={(event) =>
-                                setEditAdvancePercent(
-                                  Math.min(
-                                    100,
-                                    Math.max(0, Number(event.target.value)),
-                                  ),
-                                )
-                              }
-                              className="ui-field w-28 px-2 tabular-nums"
-                            />
-                            <span>%</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {editRequireAdvance && (
-                        <div className="grid grid-cols-2 gap-2 text-xs bg-surface p-2.5 rounded-lg border border-line-neutral-200">
-                          <div>
-                            <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
-                              Agreed advance ({editAdvancePercent}%)
-                            </div>
-                            <div className="font-bold text-accent text-sm">
-                              {formatCents(
-                                editTotals.advanceCents,
-                                editCurrency,
-                              )}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-[10px] text-content-neutral-400 uppercase font-bold">
-                              Remaining Balance
-                            </div>
-                            <div className="font-semibold text-content-neutral-800 text-sm">
-                              {formatCents(editTotals.balance, editCurrency)}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <InvoiceFinancialSummary
+                    mode="edit"
+                    currency={editCurrency}
+                    discount={editDiscount}
+                    onDiscountChange={setEditDiscount}
+                    taxRate={editTaxRate}
+                    onTaxRateChange={setEditTaxRate}
+                    totals={editTotals}
+                    requireAdvance={editRequireAdvance}
+                    onRequireAdvanceChange={setEditRequireAdvance}
+                    advancePercent={editAdvancePercent}
+                    onAdvancePercentChange={setEditAdvancePercent}
+                  />
 
                   {/* Job Notes */}
                   <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
@@ -4841,14 +4299,6 @@ export default function InvoicesView() {
           <InvoiceDocumentSheet
             invoice={previewInvoice}
             onClose={() => setPreviewInvoice(null)}
-            onOpenPdf={() => {
-              const inv = previewInvoice;
-              if (inv.id === "sample-preview" || inv.id === "draft-preview") {
-                window.print();
-              } else {
-                void handleOpenPdf(inv);
-              }
-            }}
             onRecordPayment={() => {
               const inv = previewInvoice;
               setPreviewInvoice(null);

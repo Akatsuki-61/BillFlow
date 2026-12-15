@@ -4,12 +4,18 @@ import {
   MONTH_NAMES,
   PRIORITY_COLORS,
   STATUS_BADGES,
+  EVENT_CATEGORY_OPTIONS,
   EVENT_CATEGORY_ICONS,
   COLOR_PILL_CLASSES,
   formatMonthYear,
   formatDateString,
   formatDisplayDate,
 } from "./calendar-presentation";
+import {
+  TASK_CATEGORY_VALUES,
+  TASK_PRIORITY_VALUES,
+  columnDefinitions,
+} from "./task-presentation";
 
 import React, {
   useState,
@@ -20,7 +26,6 @@ import React, {
 } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
-  SPRING_NAV_GLIDE,
   SPRING_MENU_POPOVER,
   EXIT_MENU_POPOVER,
   POPOVER_INITIAL_SCALE,
@@ -50,7 +55,7 @@ import {
   ExternalLink,
   ArrowLeftRight,
 } from "@/components/icons";
-import { Button } from "@/components/ui/Workspace";
+import { Button, SegmentedControl } from "@/components/ui/Workspace";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import type {
@@ -105,6 +110,373 @@ interface TaskCalendarViewProps {
   }) => Promise<void>;
   onQuickCreateEvent?: (input: NewCalendarEventInput) => Promise<void>;
   onNotify?: (message: string) => void;
+}
+
+interface InlineTaskEdit {
+  id: string;
+  title: string;
+  dueDate: string;
+  startTime: string;
+  endTime: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+}
+
+function CalendarPopover({
+  open,
+  align,
+  widthClass,
+  ariaLabel,
+  reducedMotion,
+  className = "",
+  children,
+}: {
+  open: boolean;
+  align: "left" | "right";
+  widthClass: string;
+  ariaLabel: string;
+  reducedMotion: boolean | null;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <m.div
+          role="dialog"
+          aria-label={ariaLabel}
+          initial={
+            reducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
+          }
+          animate={
+            reducedMotion
+              ? { opacity: 1, transition: { duration: 0 } }
+              : { opacity: 1, scale: 1, y: 0, transition: SPRING_MENU_POPOVER }
+          }
+          exit={
+            reducedMotion
+              ? { opacity: 0, transition: { duration: 0 } }
+              : {
+                  opacity: 0,
+                  scale: POPOVER_INITIAL_SCALE,
+                  y: -6,
+                  transition: EXIT_MENU_POPOVER,
+                }
+          }
+          style={{ transformOrigin: align === "left" ? "top left" : "top right" }}
+          className={`absolute ${align === "left" ? "left-0" : "right-0"} mt-2 ${widthClass} z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] ${className}`}
+        >
+          {children}
+        </m.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function CalendarTaskRow({
+  task,
+  dateStr,
+  variant,
+  onSelect,
+  onInlineEdit,
+  onDelete,
+}: {
+  task: TaskItem;
+  dateStr: string;
+  variant: "agenda" | "workbench";
+  onSelect: (task: TaskItem) => void;
+  onInlineEdit?: (task: TaskItem) => void;
+  onDelete?: (taskId: string) => void;
+}) {
+  const priorityStyle = PRIORITY_COLORS[task.priority];
+  const statusBadge = STATUS_BADGES[task.status];
+  const isAgenda = variant === "agenda";
+  const dateCls = isAgenda ? "text-xs" : "text-[11px]";
+
+  const content = (
+    <div>
+      <div className={`flex items-center ${isAgenda ? "gap-2" : "gap-1.5"} flex-wrap`}>
+        <span className={`${dateCls} font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700`}>
+          {formatDisplayDate(dateStr)}
+        </span>
+        {task.startTime && (
+          <span
+            className={`${dateCls} font-mono ${isAgenda ? "font-medium text-content-neutral-800" : "text-content-neutral-700"} px-2 py-0.5 rounded bg-surface-neutral-100 flex items-center gap-1`}
+          >
+            <Clock className="w-3 h-3 text-accent" />
+            {task.startTime}
+            {task.endTime ? ` - ${task.endTime}` : ""}
+          </span>
+        )}
+        <span
+          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${statusBadge.badgeClass}`}
+        >
+          {statusBadge.label}
+        </span>
+        <span
+          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text}`}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
+          {task.priority}
+        </span>
+        {isAgenda && task.clientName && (
+          <span className="text-[11px] text-content-neutral-500 font-medium">
+            Client: {task.clientName}
+          </span>
+        )}
+      </div>
+      <h4
+        className={`${isAgenda ? "text-sm" : "text-xs truncate"} font-semibold mt-1 text-content-neutral-900 ${
+          task.status === "done" ? "line-through opacity-70" : ""
+        }`}
+      >
+        {task.title}
+      </h4>
+      {isAgenda && task.description && (
+        <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
+          {task.description}
+        </p>
+      )}
+      {!isAgenda && task.clientName && (
+        <p className="text-[11px] text-content-neutral-500 truncate">
+          Client: {task.clientName}
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      onClick={isAgenda ? () => onSelect(task) : undefined}
+      className={
+        isAgenda
+          ? "p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+          : "p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5"
+      }
+    >
+      {isAgenda ? (
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-xl bg-surface-neutral-100 text-content-neutral-700 shrink-0 mt-0.5">
+            <CheckCircle2 className="w-4 h-4 text-accent" />
+          </div>
+          {content}
+        </div>
+      ) : (
+        <div
+          className="flex-1 min-w-0 cursor-pointer"
+          onClick={() => onSelect(task)}
+        >
+          {content}
+        </div>
+      )}
+
+      {isAgenda ? (
+        <div
+          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            variant="ghost"
+            size="small"
+            onClick={() => onSelect(task)}
+            className="text-xs flex items-center gap-1.5"
+          >
+            <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
+            <span>Edit</span>
+          </Button>
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() => onDelete(task.id)}
+              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
+              title="Delete task"
+            >
+              <i className="fa-solid fa-trash" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1 shrink-0">
+          {onInlineEdit && (
+            <button
+              type="button"
+              onClick={() => onInlineEdit(task)}
+              title="Edit task"
+              className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors cursor-pointer"
+            >
+              <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(task.id)}
+              title="Delete task"
+              className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
+            >
+              <i className="fa-solid fa-trash" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CalendarEventRow({
+  event,
+  dateStr,
+  variant,
+  onSelect,
+  onDelete,
+}: {
+  event: CalendarEventItem;
+  dateStr: string;
+  variant: "agenda" | "workbench";
+  onSelect: (event: CalendarEventItem) => void;
+  onDelete?: (eventId: string) => void;
+}) {
+  const pillStyle = COLOR_PILL_CLASSES[event.color] || COLOR_PILL_CLASSES.blue;
+  const isAgenda = variant === "agenda";
+  const dateCls = isAgenda ? "text-xs" : "text-[11px]";
+
+  const content = (
+    <div>
+      <div className={`flex items-center ${isAgenda ? "gap-2" : "gap-1.5"} flex-wrap`}>
+        <span className={`${dateCls} font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700`}>
+          {formatDisplayDate(dateStr)}
+        </span>
+        {event.startTime && !event.isAllDay ? (
+          <span
+            className={`${dateCls} font-mono px-2 py-0.5 rounded bg-surface-neutral-100 ${
+              isAgenda ? "font-medium text-content-neutral-800 flex items-center gap-1" : "text-content-neutral-700"
+            }`}
+          >
+            {isAgenda && <Clock className="w-3 h-3 text-accent" />}
+            {event.startTime}
+            {event.endTime ? ` - ${event.endTime}` : ""}
+          </span>
+        ) : (
+          <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
+            All-Day
+          </span>
+        )}
+        <span
+          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded ${pillStyle.bg} ${pillStyle.text}`}
+        >
+          {!isAgenda && `${EVENT_CATEGORY_ICONS[event.category]} `}
+          {event.category}
+        </span>
+        {isAgenda && event.clientName && (
+          <span className="text-[11px] text-content-neutral-500 font-medium flex items-center gap-1">
+            <Link2 className="w-3 h-3" /> {event.clientName}
+          </span>
+        )}
+      </div>
+      <h4 className={`${isAgenda ? "text-sm" : "text-xs truncate"} font-semibold mt-1 text-content-neutral-900`}>
+        {event.title}
+      </h4>
+      {isAgenda && event.description && (
+        <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
+          {event.description}
+        </p>
+      )}
+      {isAgenda && event.location && (
+        <p className="text-xs text-accent font-medium flex items-center gap-1 mt-1">
+          <MapPin className="w-3 h-3" /> {event.location}
+        </p>
+      )}
+      {!isAgenda && event.taskTitle && (
+        <p className="text-[11px] text-accent truncate">
+          Linked Task: {event.taskTitle}
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      onClick={isAgenda ? () => onSelect(event) : undefined}
+      className={`${
+        isAgenda
+          ? "p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs border-l-4"
+          : "p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5 border-l-4"
+      } ${pillStyle.border}`}
+    >
+      {isAgenda ? (
+        <div className="flex items-start gap-3">
+          <div className="text-xl p-1.5 shrink-0">
+            {EVENT_CATEGORY_ICONS[event.category]}
+          </div>
+          {content}
+        </div>
+      ) : (
+        <div
+          className="flex-1 min-w-0 cursor-pointer"
+          onClick={() => onSelect(event)}
+        >
+          {content}
+        </div>
+      )}
+
+      {isAgenda ? (
+        <div
+          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {event.taskTitle && (
+            <span className="text-[11px] font-medium px-2 py-1 rounded bg-surface-blue-50 text-content-blue-700 border border-line-blue-200">
+              Task: {event.taskTitle}
+            </span>
+          )}
+          <Button
+            variant="ghost"
+            size="small"
+            onClick={() => onSelect(event)}
+            className="text-xs flex items-center gap-1.5"
+          >
+            <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
+            <span>Edit</span>
+          </Button>
+          {onDelete && (
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() => onDelete(event.id)}
+              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
+              title="Delete event"
+            >
+              <i className="fa-solid fa-trash" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => onSelect(event)}
+            title="Edit calendar event"
+            className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          {onDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(event.id)}
+              title="Delete calendar event"
+              className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
+            >
+              <i className="fa-solid fa-trash" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function TaskCalendarView({
@@ -279,15 +651,9 @@ export default function TaskCalendarView({
   const [isSubmittingQuick, setIsSubmittingQuick] = useState(false);
 
   // Inline Task Editing state inside Calendar Tasks Section
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [editingTaskTitle, setEditingTaskTitle] = useState("");
-  const [editingTaskDueDate, setEditingTaskDueDate] = useState("");
-  const [editingTaskStartTime, setEditingTaskStartTime] = useState("");
-  const [editingTaskEndTime, setEditingTaskEndTime] = useState("");
-  const [editingTaskPriority, setEditingTaskPriority] =
-    useState<TaskPriority>("medium");
-  const [editingTaskStatus, setEditingTaskStatus] =
-    useState<TaskStatus>("todo");
+  const [editingTask, setEditingTask] = useState<InlineTaskEdit | null>(null);
+  const patchEditingTask = (patch: Partial<InlineTaskEdit>) =>
+    setEditingTask((prev) => (prev ? { ...prev, ...patch } : prev));
 
   // Local calendar .ics file input ref (silent background import + auto-fixing)
   const localCalendarFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -596,34 +962,36 @@ export default function TaskCalendarView({
   };
 
   const startInlineEditTask = (task: TaskItem) => {
-    setEditingTaskId(task.id);
-    setEditingTaskTitle(task.title);
-    setEditingTaskDueDate(task.dueDate ? task.dueDate.split("T")[0] : "");
-    setEditingTaskStartTime(task.startTime || "");
-    setEditingTaskEndTime(task.endTime || "");
-    setEditingTaskPriority(task.priority);
-    setEditingTaskStatus(task.status);
+    setEditingTask({
+      id: task.id,
+      title: task.title,
+      dueDate: task.dueDate ? task.dueDate.split("T")[0] : "",
+      startTime: task.startTime || "",
+      endTime: task.endTime || "",
+      priority: task.priority,
+      status: task.status,
+    });
   };
 
   const saveInlineEditTask = async (taskId: string) => {
-    if (!onUpdateTask || !editingTaskTitle.trim()) return;
-    const fixedDueDate = editingTaskDueDate
-      ? normalizeAndAutoFixDate(editingTaskDueDate)
+    if (!onUpdateTask || !editingTask || !editingTask.title.trim()) return;
+    const fixedDueDate = editingTask.dueDate
+      ? normalizeAndAutoFixDate(editingTask.dueDate)
       : "";
     saveTaskTimeSlot(taskId, {
-      startTime: editingTaskStartTime || null,
-      endTime: editingTaskEndTime || null,
+      startTime: editingTask.startTime || null,
+      endTime: editingTask.endTime || null,
     });
     setTimeSlotRevision((v) => v + 1);
     const ok = await onUpdateTask(taskId, {
-      title: editingTaskTitle.trim(),
+      title: editingTask.title.trim(),
       dueDate: fixedDueDate,
-      priority: editingTaskPriority,
-      status: editingTaskStatus,
+      priority: editingTask.priority,
+      status: editingTask.status,
     });
     if (ok) {
-      setEditingTaskId(null);
-      onNotifyRef.current?.(`Updated task "${editingTaskTitle.trim()}"`);
+      setEditingTask(null);
+      onNotifyRef.current?.(`Updated task "${editingTask.title.trim()}"`);
     }
   };
 
@@ -1017,65 +1385,40 @@ export default function TaskCalendarView({
 
         {/* Center Cluster: Scope Switcher with Inline Counts + Smart Filter Popover */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div
-            className="ui-segmented ui-segmented--compact"
-            role="group"
-            aria-label="Calendar item scope"
-          >
-            {(
+          <SegmentedControl
+            value={scopeFilter}
+            onChange={(val) => setScopeFilter(val)}
+            label="Calendar item scope"
+            className="ui-segmented--compact"
+            options={(
               [
                 {
-                  id: "all",
+                  value: "all",
                   label: "All",
                   count: scheduledTaskCount + events.length,
                 },
-                {
-                  id: "tasks",
-                  label: "Tasks",
-                  count: scheduledTaskCount,
-                },
-                {
-                  id: "events",
-                  label: "Events",
-                  count: events.length,
-                },
+                { value: "tasks", label: "Tasks", count: scheduledTaskCount },
+                { value: "events", label: "Events", count: events.length },
               ] as const
-            ).map((tab) => {
-              const isActive = scopeFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  data-has-pill="true"
-                  onClick={() => setScopeFilter(tab.id)}
-                  className="gap-1.5"
-                >
-                  {isActive && (
-                    <m.span
-                      layoutId="calendar-scope-pill"
-                      transition={
-                        reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE
-                      }
-                      className="ui-segmented-pill"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center gap-1.5">
-                    <span>{tab.label}</span>
-                    <span
-                      className={`inline-flex items-center justify-center min-w-[18px] px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums ${
-                        isActive
-                          ? "bg-accent/15 text-accent"
-                          : "bg-surface-neutral-200/70 dark:bg-surface-neutral-800 text-content-neutral-600 dark:text-content-neutral-400"
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
+            ).map((tab) => ({
+              value: tab.value,
+              className: "gap-1.5",
+              label: (
+                <>
+                  <span>{tab.label}</span>
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[18px] px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums ${
+                      scopeFilter === tab.value
+                        ? "bg-accent/15 text-accent"
+                        : "bg-surface-neutral-200/70 dark:bg-surface-neutral-800 text-content-neutral-600 dark:text-content-neutral-400"
+                    }`}
+                  >
+                    {tab.count}
                   </span>
-                </button>
-              );
-            })}
-          </div>
+                </>
+              ),
+            }))}
+          />
 
           {/* Smart Filter Popover */}
           <div className="relative">
@@ -1107,156 +1450,109 @@ export default function TaskCalendarView({
               />
             </button>
 
-            <AnimatePresence initial={false}>
-              {openMenu === "filter" && (
-                <m.div
-                  role="dialog"
-                  aria-label="Filter schedule items"
-                  initial={
-                    reducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
-                  }
-                  animate={
-                    reducedMotion
-                      ? { opacity: 1, transition: { duration: 0 } }
-                      : {
-                          opacity: 1,
-                          scale: 1,
-                          y: 0,
-                          transition: SPRING_MENU_POPOVER,
-                        }
-                  }
-                  exit={
-                    reducedMotion
-                      ? { opacity: 0, transition: { duration: 0 } }
-                      : {
-                          opacity: 0,
-                          scale: POPOVER_INITIAL_SCALE,
-                          y: -6,
-                          transition: EXIT_MENU_POPOVER,
-                        }
-                  }
-                  style={{ transformOrigin: "top left" }}
-                  className="absolute left-0 mt-2 w-[296px] z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-                      Filter Schedule
-                    </span>
-                    {activeFilterCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStatusFilter("all");
-                          setCategoryFilter("all");
-                        }}
-                        className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
-                      >
-                        Reset
-                      </button>
-                    )}
+            <CalendarPopover
+              open={openMenu === "filter"}
+              align="left"
+              widthClass="w-[296px]"
+              ariaLabel="Filter schedule items"
+              reducedMotion={reducedMotion}
+              className="space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+                  Filter Schedule
+                </span>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter("all");
+                      setCategoryFilter("all");
+                    }}
+                    className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              {scopeFilter !== "events" && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium text-content-neutral-600">
+                    Task Status
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "todo", label: "To Do" },
+                        { id: "in-progress", label: "In Progress" },
+                        { id: "review", label: "Under Review" },
+                        { id: "done", label: "Completed" },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = statusFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setStatusFilter(opt.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-accent/14 text-accent border-accent/35 font-semibold"
+                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                          }`}
+                        >
+                          {selected && <Check className="w-3 h-3" />}
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-
-                  {scopeFilter !== "events" && (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-medium text-content-neutral-600">
-                        Task Status
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(
-                          [
-                            { id: "all", label: "All" },
-                            { id: "todo", label: "To Do" },
-                            { id: "in-progress", label: "In Progress" },
-                            { id: "review", label: "Under Review" },
-                            { id: "done", label: "Completed" },
-                          ] as const
-                        ).map((opt) => {
-                          const selected = statusFilter === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => setStatusFilter(opt.id)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                                selected
-                                  ? "bg-accent/14 text-accent border-accent/35 font-semibold"
-                                  : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
-                              }`}
-                            >
-                              {selected && <Check className="w-3 h-3" />}
-                              <span>{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {scopeFilter !== "tasks" && (
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-medium text-content-neutral-600">
-                        Event Type
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(
-                          [
-                            { id: "all", label: "All Types", icon: null },
-                            {
-                              id: "meeting",
-                              label: "Meetings",
-                              icon: EVENT_CATEGORY_ICONS.meeting,
-                            },
-                            {
-                              id: "milestone",
-                              label: "Milestones",
-                              icon: EVENT_CATEGORY_ICONS.milestone,
-                            },
-                            {
-                              id: "review",
-                              label: "Reviews",
-                              icon: EVENT_CATEGORY_ICONS.review,
-                            },
-                            {
-                              id: "deadline",
-                              label: "Deadlines",
-                              icon: EVENT_CATEGORY_ICONS.deadline,
-                            },
-                            {
-                              id: "reminder",
-                              label: "Reminders",
-                              icon: EVENT_CATEGORY_ICONS.reminder,
-                            },
-                          ] as const
-                        ).map((opt) => {
-                          const selected = categoryFilter === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => setCategoryFilter(opt.id)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                                selected
-                                  ? "bg-accent/14 text-accent border-accent/35 font-semibold"
-                                  : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
-                              }`}
-                            >
-                              {opt.icon && (
-                                <span aria-hidden="true">{opt.icon}</span>
-                              )}
-                              <span>{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </m.div>
+                </div>
               )}
-            </AnimatePresence>
+
+              {scopeFilter !== "tasks" && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium text-content-neutral-600">
+                    Event Type
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: "all", label: "All Types", icon: null as string | null },
+                      ...EVENT_CATEGORY_OPTIONS.filter(
+                        (opt) => opt.id !== "general",
+                      ).map((opt) => ({
+                        id: opt.id,
+                        label: opt.filterLabel,
+                        icon: opt.icon,
+                      })),
+                    ].map((opt) => {
+                      const selected = categoryFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setCategoryFilter(opt.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-accent/14 text-accent border-accent/35 font-semibold"
+                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                          }`}
+                        >
+                          {opt.icon && (
+                            <span aria-hidden="true">{opt.icon}</span>
+                          )}
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </CalendarPopover>
           </div>
         </div>
 
@@ -1303,169 +1599,126 @@ export default function TaskCalendarView({
               )}
             </button>
 
-            <AnimatePresence initial={false}>
-              {openMenu === "sync" && (
-                <m.div
-                  role="dialog"
-                  aria-label="Local calendar sync options"
-                  initial={
-                    reducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
-                  }
-                  animate={
-                    reducedMotion
-                      ? { opacity: 1, transition: { duration: 0 } }
-                      : {
-                          opacity: 1,
-                          scale: 1,
-                          y: 0,
-                          transition: SPRING_MENU_POPOVER,
-                        }
-                  }
-                  exit={
-                    reducedMotion
-                      ? { opacity: 0, transition: { duration: 0 } }
-                      : {
-                          opacity: 0,
-                          scale: POPOVER_INITIAL_SCALE,
-                          y: -6,
-                          transition: EXIT_MENU_POPOVER,
-                        }
-                  }
-                  style={{ transformOrigin: "top right" }}
-                  className="absolute right-0 mt-2 w-[304px] z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] space-y-2.5"
+            <CalendarPopover
+              open={openMenu === "sync"}
+              align="right"
+              widthClass="w-[304px]"
+              ariaLabel="Local calendar sync options"
+              reducedMotion={reducedMotion}
+              className="space-y-2.5"
+            >
+              <div className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-content-neutral-900 dark:text-content-neutral-100">
+                  <span>Application Calendar</span>
+                  {isAppleCalendarConnected && (
+                    <>
+                      <ArrowLeftRight className="w-3 h-3 text-emerald-500 shrink-0" />
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        Apple Calendar linked
+                      </span>
+                    </>
+                  )}
+                </div>
+                <p className="text-[11px] text-content-neutral-600 dark:text-content-neutral-400 tabular-nums">
+                  {scheduledTaskCount} App Tasks &middot; {events.length} Events
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  disabled={isSyncingCalendar}
+                  onClick={() => {
+                    setOpenMenu("none");
+                    localCalendarFileInputRef.current?.click();
+                  }}
+                  className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <div className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-content-neutral-900 dark:text-content-neutral-100">
-                      <span>Application Calendar</span>
-                      {isAppleCalendarConnected && (
-                        <>
-                          <ArrowLeftRight className="w-3 h-3 text-emerald-500 shrink-0" />
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            Apple Calendar linked
-                          </span>
-                        </>
-                      )}
+                  <Download className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-content-neutral-900">
+                      Import (.ics)
                     </div>
-                    <p className="text-[11px] text-content-neutral-600 dark:text-content-neutral-400 tabular-nums">
-                      {scheduledTaskCount} App Tasks &middot; {events.length}{" "}
-                      Events
-                    </p>
+                    <div className="text-[11px] text-content-neutral-500">
+                      Import &amp; auto-link tasks or events
+                    </div>
                   </div>
+                </button>
 
-                  <div className="flex flex-col gap-1">
-                    <button
-                      type="button"
-                      disabled={isSyncingCalendar}
-                      onClick={() => {
-                        setOpenMenu("none");
-                        localCalendarFileInputRef.current?.click();
-                      }}
-                      className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Download className="w-4 h-4 text-accent mt-0.5 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-content-neutral-900">
-                          Import (.ics)
-                        </div>
-                        <div className="text-[11px] text-content-neutral-500">
-                          Import &amp; auto-link tasks or events
-                        </div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSyncingCalendar}
-                      onClick={() => {
-                        setOpenMenu("none");
-                        void handleOpenLocalCalendarApp();
-                      }}
-                      className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <ExternalLink className="w-4 h-4 text-accent mt-0.5 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-content-neutral-900">
-                          Open Calendar App
-                        </div>
-                        <div className="text-[11px] text-content-neutral-500">
-                          Launch OS calendar or export .ics
-                        </div>
-                      </div>
-                    </button>
-
-                    {isMac && (
-                      <button
-                        type="button"
-                        disabled={isSyncingCalendar}
-                        onClick={() => {
-                          setOpenMenu("none");
-                          void handleAppleCalendarSettings();
-                        }}
-                        className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`w-4 h-4 text-accent mt-0.5 shrink-0 ${
-                            isSyncingCalendar ? "animate-spin" : ""
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-content-neutral-900">
-                            {needsCalendarConnection
-                              ? "Connect Apple Calendar"
-                              : "Apple Calendar Settings"}
-                          </div>
-                          <div className="text-[11px] text-content-neutral-500">
-                            Manage synced macOS calendars
-                          </div>
-                        </div>
-                      </button>
-                    )}
+                <button
+                  type="button"
+                  disabled={isSyncingCalendar}
+                  onClick={() => {
+                    setOpenMenu("none");
+                    void handleOpenLocalCalendarApp();
+                  }}
+                  className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <ExternalLink className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-content-neutral-900">
+                      Open Calendar App
+                    </div>
+                    <div className="text-[11px] text-content-neutral-500">
+                      Launch OS calendar or export .ics
+                    </div>
                   </div>
-                </m.div>
-              )}
-            </AnimatePresence>
+                </button>
+
+                {isMac && (
+                  <button
+                    type="button"
+                    disabled={isSyncingCalendar}
+                    onClick={() => {
+                      setOpenMenu("none");
+                      void handleAppleCalendarSettings();
+                    }}
+                    className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 text-accent mt-0.5 shrink-0 ${
+                        isSyncingCalendar ? "animate-spin" : ""
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-content-neutral-900">
+                        {needsCalendarConnection
+                          ? "Connect Apple Calendar"
+                          : "Apple Calendar Settings"}
+                      </div>
+                      <div className="text-[11px] text-content-neutral-500">
+                        Manage synced macOS calendars
+                      </div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </CalendarPopover>
           </div>
 
           {/* View Mode Toggle: Grid vs Agenda */}
-          <div
-            className="ui-segmented ui-segmented--compact"
-            role="group"
-            aria-label="Calendar layout"
-          >
-            {(
-              [
-                { id: "grid", title: "Month Grid", Icon: Grid3X3 },
-                { id: "agenda", title: "Schedule / Agenda", Icon: List },
-              ] as const
-            ).map(({ id, title, Icon }) => {
-              const isActive = viewType === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  title={title}
-                  aria-label={title}
-                  aria-pressed={isActive}
-                  data-has-pill="true"
-                  onClick={() => setViewType(id)}
-                  className="!px-2"
-                >
-                  {isActive && (
-                    <m.span
-                      layoutId="calendar-view-mode-pill"
-                      transition={
-                        reducedMotion ? { duration: 0 } : SPRING_NAV_GLIDE
-                      }
-                      className="ui-segmented-pill"
-                    />
-                  )}
-                  <Icon className="relative z-10 w-4 h-4" />
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            value={viewType}
+            onChange={(val) => setViewType(val)}
+            label="Calendar layout"
+            className="ui-segmented--compact"
+            options={[
+              {
+                value: "grid",
+                title: "Month Grid",
+                ariaLabel: "Month Grid",
+                className: "!px-2",
+                label: <Grid3X3 className="w-4 h-4" />,
+              },
+              {
+                value: "agenda",
+                title: "Schedule / Agenda",
+                ariaLabel: "Schedule / Agenda",
+                className: "!px-2",
+                label: <List className="w-4 h-4" />,
+              },
+            ]}
+          />
 
           {/* Unified Create Task / Event Trigger */}
           <Button
@@ -1489,61 +1742,53 @@ export default function TaskCalendarView({
 
       {/* Month KPI Metrics Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-              Scheduled Tasks
-            </p>
-            <p className="text-xl font-newspaper font-bold text-content-neutral-900">
-              {monthStats.totalTasks}
-            </p>
+        {[
+          {
+            label: "Scheduled Tasks",
+            value: monthStats.totalTasks,
+            valueClass: "text-content-neutral-900",
+            badgeClass: "bg-surface-blue-50 text-content-blue-700",
+            Icon: CalendarDays,
+          },
+          {
+            label: "Local Events",
+            value: monthStats.totalEvents,
+            valueClass: "text-content-neutral-900",
+            badgeClass: "bg-surface-purple-50 text-content-purple-700",
+            Icon: Clock,
+          },
+          {
+            label: "Done This Month",
+            value: monthStats.completedTasks,
+            valueClass: "text-content-emerald-700",
+            badgeClass: "bg-surface-emerald-50 text-content-emerald-700",
+            Icon: CheckCircle2,
+          },
+          {
+            label: "Overdue Tasks",
+            value: monthStats.overdueTasks,
+            valueClass: "text-content-red-700",
+            badgeClass: "bg-surface-red-50 text-content-red-700",
+            Icon: AlertCircle,
+          },
+        ].map(({ label, value, valueClass, badgeClass, Icon }) => (
+          <div
+            key={label}
+            className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between"
+          >
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+                {label}
+              </p>
+              <p className={`text-xl font-newspaper font-bold ${valueClass}`}>
+                {value}
+              </p>
+            </div>
+            <div className={`p-2 rounded-xl ${badgeClass}`}>
+              <Icon className="w-4 h-4" />
+            </div>
           </div>
-          <div className="p-2 rounded-xl bg-surface-blue-50 text-content-blue-700">
-            <CalendarDays className="w-4 h-4" />
-          </div>
-        </div>
-
-        <div className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-              Local Events
-            </p>
-            <p className="text-xl font-newspaper font-bold text-content-neutral-900">
-              {monthStats.totalEvents}
-            </p>
-          </div>
-          <div className="p-2 rounded-xl bg-surface-purple-50 text-content-purple-700">
-            <Clock className="w-4 h-4" />
-          </div>
-        </div>
-
-        <div className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-              Done This Month
-            </p>
-            <p className="text-xl font-newspaper font-bold text-content-emerald-700">
-              {monthStats.completedTasks}
-            </p>
-          </div>
-          <div className="p-2 rounded-xl bg-surface-emerald-50 text-content-emerald-700">
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-        </div>
-
-        <div className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-              Overdue Tasks
-            </p>
-            <p className="text-xl font-newspaper font-bold text-content-red-700">
-              {monthStats.overdueTasks}
-            </p>
-          </div>
-          <div className="p-2 rounded-xl bg-surface-red-50 text-content-red-700">
-            <AlertCircle className="w-4 h-4" />
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* Main Calendar View: Month Grid vs Agenda List */}
@@ -1762,203 +2007,33 @@ export default function TaskCalendarView({
               </div>
             ) : (
               <div className="space-y-2.5">
-                {agendaItems.map((entry) => {
-                  if (entry.type === "task") {
-                    const task = entry.item as TaskItem;
-                    const priorityStyle = PRIORITY_COLORS[task.priority];
-                    const statusBadge = STATUS_BADGES[task.status];
-
-                    return (
-                      <div
-                        key={`agenda-task-${task.id}`}
-                        onClick={() => onSelectTask(task)}
-                        className="p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
-                      >
-                        <div className="flex items-start gap-3">
-                          <div className="p-2 rounded-xl bg-surface-neutral-100 text-content-neutral-700 shrink-0 mt-0.5">
-                            <CheckCircle2 className="w-4 h-4 text-accent" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                                {formatDisplayDate(entry.dateStr)}
-                              </span>
-                              {task.startTime && (
-                                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-800 flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-accent" />
-                                  {task.startTime}
-                                  {task.endTime ? ` - ${task.endTime}` : ""}
-                                </span>
-                              )}
-                              <span
-                                className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${statusBadge.badgeClass}`}
-                              >
-                                {statusBadge.label}
-                              </span>
-                              <span
-                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text}`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`}
-                                />
-                                {task.priority}
-                              </span>
-                              {task.clientName && (
-                                <span className="text-[11px] text-content-neutral-500 font-medium">
-                                  Client: {task.clientName}
-                                </span>
-                              )}
-                            </div>
-                            <h4
-                              className={`text-sm font-semibold mt-1 text-content-neutral-900 ${task.status === "done" ? "line-through opacity-70" : ""}`}
-                            >
-                              {task.title}
-                            </h4>
-                            {task.description && (
-                              <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
-                                {task.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Button
-                            variant="ghost"
-                            size="small"
-                            onClick={() => onSelectTask(task)}
-                            className="text-xs flex items-center gap-1.5"
-                          >
-                            <i
-                              className="fa-solid fa-pen-to-square text-xs"
-                              aria-hidden="true"
-                            />
-                            <span>Edit</span>
-                          </Button>
-                          {onDeleteTask && (
-                            <Button
-                              variant="ghost"
-                              size="small"
-                              onClick={() => {
-                                void onDeleteTask(task.id);
-                              }}
-                              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
-                              title="Delete task"
-                            >
-                              <i
-                                className="fa-solid fa-trash"
-                                aria-hidden="true"
-                              />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  } else {
-                    const event = entry.item as CalendarEventItem;
-                    const pillStyle =
-                      COLOR_PILL_CLASSES[event.color] ||
-                      COLOR_PILL_CLASSES.blue;
-
-                    return (
-                      <div
-                        key={`agenda-event-${event.id}`}
-                        onClick={() => onSelectEvent(event)}
-                        className={`p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs border-l-4 ${pillStyle.border}`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div className="text-xl p-1.5 shrink-0">
-                            {EVENT_CATEGORY_ICONS[event.category]}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                                {formatDisplayDate(entry.dateStr)}
-                              </span>
-                              {event.startTime && !event.isAllDay ? (
-                                <span className="text-xs font-mono font-medium px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-800 flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-accent" />
-                                  {event.startTime}
-                                  {event.endTime ? ` - ${event.endTime}` : ""}
-                                </span>
-                              ) : (
-                                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                                  All-Day
-                                </span>
-                              )}
-                              <span
-                                className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded ${pillStyle.bg} ${pillStyle.text}`}
-                              >
-                                {event.category}
-                              </span>
-                              {event.clientName && (
-                                <span className="text-[11px] text-content-neutral-500 font-medium flex items-center gap-1">
-                                  <Link2 className="w-3 h-3" />{" "}
-                                  {event.clientName}
-                                </span>
-                              )}
-                            </div>
-                            <h4 className="text-sm font-semibold mt-1 text-content-neutral-900">
-                              {event.title}
-                            </h4>
-                            {event.description && (
-                              <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
-                                {event.description}
-                              </p>
-                            )}
-                            {event.location && (
-                              <p className="text-xs text-accent font-medium flex items-center gap-1 mt-1">
-                                <MapPin className="w-3 h-3" /> {event.location}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {event.taskTitle && (
-                            <span className="text-[11px] font-medium px-2 py-1 rounded bg-surface-blue-50 text-content-blue-700 border border-line-blue-200">
-                              Task: {event.taskTitle}
-                            </span>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="small"
-                            onClick={() => onSelectEvent(event)}
-                            className="text-xs flex items-center gap-1.5"
-                          >
-                            <i
-                              className="fa-solid fa-pen-to-square text-xs"
-                              aria-hidden="true"
-                            />
-                            <span>Edit</span>
-                          </Button>
-                          {onDeleteEvent && (
-                            <Button
-                              variant="ghost"
-                              size="small"
-                              onClick={() => {
-                                void onDeleteEvent(event.id);
-                              }}
-                              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
-                              title="Delete event"
-                            >
-                              <i
-                                className="fa-solid fa-trash"
-                                aria-hidden="true"
-                              />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-                })}
+                {agendaItems.map((entry) =>
+                  entry.type === "task" ? (
+                    <CalendarTaskRow
+                      key={`agenda-task-${(entry.item as TaskItem).id}`}
+                      task={entry.item as TaskItem}
+                      dateStr={entry.dateStr}
+                      variant="agenda"
+                      onSelect={onSelectTask}
+                      onDelete={
+                        onDeleteTask ? (id) => void onDeleteTask(id) : undefined
+                      }
+                    />
+                  ) : (
+                    <CalendarEventRow
+                      key={`agenda-event-${(entry.item as CalendarEventItem).id}`}
+                      event={entry.item as CalendarEventItem}
+                      dateStr={entry.dateStr}
+                      variant="agenda"
+                      onSelect={onSelectEvent}
+                      onDelete={
+                        onDeleteEvent
+                          ? (id) => void onDeleteEvent(id)
+                          : undefined
+                      }
+                    />
+                  ),
+                )}
               </div>
             )}
           </div>
@@ -2143,10 +2218,11 @@ export default function TaskCalendarView({
                 }
                 className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
               >
-                <option value="low">Low Priority</option>
-                <option value="medium">Medium Priority</option>
-                <option value="high">High Priority</option>
-                <option value="urgent">Urgent</option>
+                {TASK_PRIORITY_VALUES.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.value === "urgent" ? opt.label : `${opt.label} Priority`}
+                  </option>
+                ))}
               </select>
               <select
                 aria-label="Quick task category"
@@ -2156,11 +2232,11 @@ export default function TaskCalendarView({
                 }
                 className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
               >
-                <option value="Development">Development</option>
-                <option value="Design">Design</option>
-                <option value="Infrastructure">Infrastructure</option>
-                <option value="Legal">Legal</option>
-                <option value="Documentation">Documentation</option>
+                {TASK_CATEGORY_VALUES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
               </select>
             </>
           ) : (
@@ -2172,12 +2248,11 @@ export default function TaskCalendarView({
               }
               className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
             >
-              <option value="meeting">👥 Meeting</option>
-              <option value="milestone">🚩 Milestone</option>
-              <option value="review">🔍 Review</option>
-              <option value="deadline">⏰ Deadline</option>
-              <option value="reminder">🔔 Reminder</option>
-              <option value="general">📅 General</option>
+              {EVENT_CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.icon} {opt.shortLabel}
+                </option>
+              ))}
             </select>
           )}
 
@@ -2236,11 +2311,7 @@ export default function TaskCalendarView({
             ) : (
               <div className="bf-scroll-area space-y-2.5 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
                 {workbenchTasks.map((task) => {
-                  const isEditingThis = editingTaskId === task.id;
-                  const priorityStyle = PRIORITY_COLORS[task.priority];
-                  const statusBadge = STATUS_BADGES[task.status];
-
-                  if (isEditingThis) {
+                  if (editingTask?.id === task.id) {
                     return (
                       <div
                         key={task.id}
@@ -2249,35 +2320,37 @@ export default function TaskCalendarView({
                         <input
                           type="text"
                           aria-label="Edit task title"
-                          value={editingTaskTitle}
-                          onChange={(e) => setEditingTaskTitle(e.target.value)}
+                          value={editingTask.title}
+                          onChange={(e) =>
+                            patchEditingTask({ title: e.target.value })
+                          }
                           className="ui-field w-full px-2.5 py-1.5 text-xs font-semibold border border-line-neutral-200 rounded-lg bg-surface"
                         />
                         <div className="grid grid-cols-3 gap-2">
                           <input
                             type="date"
                             aria-label="Edit task due date"
-                            value={editingTaskDueDate}
+                            value={editingTask.dueDate}
                             onChange={(e) =>
-                              setEditingTaskDueDate(e.target.value)
+                              patchEditingTask({ dueDate: e.target.value })
                             }
                             className="ui-field px-2 py-1 text-xs border border-line-neutral-200 rounded-lg bg-surface cursor-pointer"
                           />
                           <TimePickerInput
                             aria-label="Edit task start time"
                             title="Start Time"
-                            value={editingTaskStartTime}
+                            value={editingTask.startTime}
                             onChange={(e) =>
-                              setEditingTaskStartTime(e.target.value)
+                              patchEditingTask({ startTime: e.target.value })
                             }
                             className="ui-field px-2 py-1 text-xs border border-line-neutral-200 rounded-lg bg-surface"
                           />
                           <TimePickerInput
                             aria-label="Edit task end time"
                             title="End Time"
-                            value={editingTaskEndTime}
+                            value={editingTask.endTime}
                             onChange={(e) =>
-                              setEditingTaskEndTime(e.target.value)
+                              patchEditingTask({ endTime: e.target.value })
                             }
                             className="ui-field px-2 py-1 text-xs border border-line-neutral-200 rounded-lg bg-surface"
                           />
@@ -2285,31 +2358,35 @@ export default function TaskCalendarView({
                         <div className="grid grid-cols-2 gap-2">
                           <select
                             aria-label="Edit task status"
-                            value={editingTaskStatus}
+                            value={editingTask.status}
                             onChange={(e) =>
-                              setEditingTaskStatus(e.target.value as TaskStatus)
+                              patchEditingTask({
+                                status: e.target.value as TaskStatus,
+                              })
                             }
                             className="ui-field px-2 py-1 text-xs border border-line-neutral-200 rounded-lg bg-surface"
                           >
-                            <option value="todo">To Do</option>
-                            <option value="in-progress">In Progress</option>
-                            <option value="review">Review</option>
-                            <option value="done">Done</option>
+                            {columnDefinitions.map((col) => (
+                              <option key={col.id} value={col.id}>
+                                {col.id === "review" ? "Review" : col.title}
+                              </option>
+                            ))}
                           </select>
                           <select
                             aria-label="Edit task priority"
-                            value={editingTaskPriority}
+                            value={editingTask.priority}
                             onChange={(e) =>
-                              setEditingTaskPriority(
-                                e.target.value as TaskPriority,
-                              )
+                              patchEditingTask({
+                                priority: e.target.value as TaskPriority,
+                              })
                             }
                             className="ui-field px-2 py-1 text-xs border border-line-neutral-200 rounded-lg bg-surface"
                           >
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
-                            <option value="urgent">Urgent</option>
+                            {TASK_PRIORITY_VALUES.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
                           </select>
                         </div>
                         <div className="flex items-center justify-end gap-2 pt-1">
@@ -2317,7 +2394,7 @@ export default function TaskCalendarView({
                             type="button"
                             variant="ghost"
                             size="small"
-                            onClick={() => setEditingTaskId(null)}
+                            onClick={() => setEditingTask(null)}
                           >
                             Cancel
                           </Button>
@@ -2340,89 +2417,17 @@ export default function TaskCalendarView({
                   }
 
                   return (
-                    <div
+                    <CalendarTaskRow
                       key={task.id}
-                      className="p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5"
-                    >
-                      <div
-                        className="flex-1 min-w-0 cursor-pointer"
-                        onClick={() => onSelectTask(task)}
-                      >
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                            {formatDisplayDate(
-                              task.dueDate?.split("T")[0] || "",
-                            )}
-                          </span>
-                          {task.startTime && (
-                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700 flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-accent" />
-                              {task.startTime}
-                              {task.endTime ? ` - ${task.endTime}` : ""}
-                            </span>
-                          )}
-                          <span
-                            className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${statusBadge.badgeClass}`}
-                          >
-                            {statusBadge.label}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text}`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`}
-                            />
-                            {task.priority}
-                          </span>
-                        </div>
-                        <h4
-                          className={`text-xs font-semibold text-content-neutral-900 mt-1 truncate ${
-                            task.status === "done"
-                              ? "line-through opacity-65"
-                              : ""
-                          }`}
-                        >
-                          {task.title}
-                        </h4>
-                        {task.clientName && (
-                          <p className="text-[11px] text-content-neutral-500 truncate">
-                            Client: {task.clientName}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Direct Actions: Quick Edit, Delete */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        {onUpdateTask && (
-                          <button
-                            type="button"
-                            onClick={() => startInlineEditTask(task)}
-                            title="Edit task"
-                            className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors cursor-pointer"
-                          >
-                            <i
-                              className="fa-solid fa-pen-to-square text-xs"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        )}
-                        {onDeleteTask && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void onDeleteTask(task.id);
-                            }}
-                            title="Delete task"
-                            className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
-                          >
-                            <i
-                              className="fa-solid fa-trash"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                      task={task}
+                      dateStr={task.dueDate?.split("T")[0] || ""}
+                      variant="workbench"
+                      onSelect={onSelectTask}
+                      onInlineEdit={onUpdateTask ? startInlineEditTask : undefined}
+                      onDelete={
+                        onDeleteTask ? (id) => void onDeleteTask(id) : undefined
+                      }
+                    />
                   );
                 })}
               </div>
@@ -2464,78 +2469,23 @@ export default function TaskCalendarView({
               </div>
             ) : (
               <div className="bf-scroll-area space-y-2.5 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
-                {workbenchEvents.map((evt) => {
-                  const pillStyle =
-                    COLOR_PILL_CLASSES[evt.color] || COLOR_PILL_CLASSES.blue;
-                  return (
-                    <div
-                      key={evt.id}
-                      className={`p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5 border-l-4 ${pillStyle.border}`}
-                    >
-                      <div
-                        className="flex-1 min-w-0 cursor-pointer"
-                        onClick={() => onSelectEvent(evt)}
-                      >
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                            {formatDisplayDate(evt.startDate)}
-                          </span>
-                          {evt.startTime && !evt.isAllDay ? (
-                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-                              {evt.startTime}
-                              {evt.endTime ? ` - ${evt.endTime}` : ""}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-600">
-                              All-Day
-                            </span>
-                          )}
-                          <span
-                            className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded ${pillStyle.bg} ${pillStyle.text}`}
-                          >
-                            {EVENT_CATEGORY_ICONS[evt.category]} {evt.category}
-                          </span>
-                        </div>
-                        <h4 className="text-xs font-semibold text-content-neutral-900 mt-1 truncate">
-                          {evt.title}
-                        </h4>
-                        {evt.taskTitle && (
-                          <p className="text-[11px] text-accent truncate">
-                            Linked Task: {evt.taskTitle}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Direct Actions: Edit Event, Delete Event */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onSelectEvent(evt)}
-                          title="Edit calendar event"
-                          className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        {onDeleteEvent && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerBriefCalendarSync();
-                              void onDeleteEvent(evt.id);
-                            }}
-                            title="Delete calendar event"
-                            className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
-                          >
-                            <i
-                              className="fa-solid fa-trash"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {workbenchEvents.map((evt) => (
+                  <CalendarEventRow
+                    key={evt.id}
+                    event={evt}
+                    dateStr={evt.startDate}
+                    variant="workbench"
+                    onSelect={onSelectEvent}
+                    onDelete={
+                      onDeleteEvent
+                        ? (id) => {
+                            triggerBriefCalendarSync();
+                            void onDeleteEvent(id);
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
               </div>
             )}
           </div>

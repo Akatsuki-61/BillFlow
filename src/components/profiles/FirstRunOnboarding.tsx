@@ -1,56 +1,37 @@
 "use client";
 
 import Image from "next/image";
-import {
-  forwardRef,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useState } from "react";
 import {
   AnimatePresence,
   m,
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bell,
-  CalendarDays,
-  Check,
-  Plus,
-  Trash2,
-  Upload,
-} from "@/components/icons";
+import { ArrowRight, Bell, CalendarDays, Plus } from "@/components/icons";
 import { useProfiles } from "@/context/ProfileContext";
-import { readLocalImage } from "@/components/ui/ImageUpload";
 import { setNotificationDeliveryMode } from "@/lib/notifications";
 import { useIsMac } from "@/lib/platform-shortcuts";
-import type { Currency } from "@/types/billing";
 import type { AccentPreference } from "@/lib/theme";
 import { PROFILE_ROLE_PRESETS, type ProfileAvatar } from "@/types/profiles";
 import {
-  PROFILE_ACCENT_STYLES,
-  PROFILE_AVATAR_ICONS,
-  ProfileAvatarTile,
-} from "./ProfileAvatarTile";
+  GUIDED_CREATE_STEPS,
+  ProfileStepFields,
+  SETUP_HINT_STYLE,
+  SETUP_PRIMARY_STYLE,
+  SETUP_SECONDARY_STYLE,
+  SETUP_TITLE_STYLE,
+  StepPanel,
+  type GuidedCreateStep,
+  type GuidedProfileDraft,
+  type GuidedQuestionCopy,
+  type GuidedQuestionKey,
+} from "./ProfileStepFields";
 
-const steps = [
-  "name",
-  "avatar",
-  "company",
-  "email",
-  "currency",
-  "password",
-  "review",
-  "permissions",
-] as const;
+const steps = [...GUIDED_CREATE_STEPS, "permissions"] as const;
 type Step = (typeof steps)[number] | "picker";
 
-const fields = {
+const ONBOARDING_FIELD_COPY: Record<GuidedQuestionKey, GuidedQuestionCopy> = {
   name: {
     question: "What’s your name?",
     hint: "This is the name you’ll see on your profile.",
@@ -72,67 +53,9 @@ const fields = {
     autoComplete: "email",
     maxLength: 120,
   },
-} as const;
+};
 
-const currencies = [
-  ["USD", "US dollar"],
-  ["LKR", "Sri Lankan rupee"],
-  ["EUR", "Euro"],
-  ["GBP", "British pound"],
-  ["CAD", "Canadian dollar"],
-] as const;
 const starterProfile = PROFILE_ROLE_PRESETS.general;
-const actionStyle =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold outline-offset-4 transition-colors focus-visible:outline-2 disabled:opacity-45";
-const primaryStyle = `${actionStyle} bg-white text-slate-950 hover:bg-slate-200 outline-white`;
-const secondaryStyle = `${actionStyle} border border-white/25 text-slate-100 hover:bg-white/10 outline-white`;
-const controlStyle =
-  "w-full min-h-14 rounded-xl border border-slate-500 bg-slate-900 px-4 text-base text-white placeholder:text-slate-400 outline-offset-4 focus-visible:outline-2 focus-visible:outline-sky-200";
-
-const StepPanel = forwardRef<
-  HTMLDivElement,
-  { direction: number; children: ReactNode }
->(function StepPanel({ direction, children }, forwardedRef) {
-  const isPresent = useIsPresent();
-  const reducedMotion = useReducedMotion();
-  const panel = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    panel.current
-      ?.querySelector<HTMLElement>("[data-setup-focus]")
-      ?.focus({ preventScroll: true });
-  }, []);
-
-  return (
-    <m.div
-      ref={(element) => {
-        panel.current = element;
-        if (typeof forwardedRef === "function") forwardedRef(element);
-        else if (forwardedRef) forwardedRef.current = element;
-      }}
-      className="w-full"
-      custom={direction}
-      variants={{
-        initial: (direction: number) => ({
-          opacity: 0,
-          x: reducedMotion ? 0 : 18 * direction,
-        }),
-        exit: (direction: number) => ({
-          opacity: 0,
-          x: reducedMotion ? 0 : -12 * direction,
-          transition: { duration: reducedMotion ? 0 : 0.14 },
-        }),
-      }}
-      initial="initial"
-      animate={{ opacity: 1, x: 0 }}
-      exit="exit"
-      transition={{ type: "spring", stiffness: 420, damping: 38, mass: 0.75 }}
-      aria-hidden={!isPresent || undefined}
-      inert={!isPresent}
-    >
-      {children}
-    </m.div>
-  );
-});
 
 export function FirstRunOnboarding() {
   const {
@@ -147,20 +70,17 @@ export function FirstRunOnboarding() {
     typeof window !== "undefined" && window.billflow?.platform === "win32";
   const reducedMotion = useReducedMotion();
   const isPresent = useIsPresent();
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState<GuidedProfileDraft>({
     name: "",
     avatar: starterProfile.avatar as ProfileAvatar,
     accent: starterProfile.accent as AccentPreference,
-    photoData: null as string | null,
+    photoData: null,
     company: "",
     email: "",
-    currency: "USD" as Currency,
+    currency: "USD",
+    password: "",
   });
-  const photoInputRef = useRef<HTMLInputElement>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoError, setPhotoError] = useState("");
   const [step, setStep] = useState<Step>("picker");
-  const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
   const [passwordError, setPasswordError] = useState<{
@@ -172,11 +92,6 @@ export function FirstRunOnboarding() {
   const [error, setError] = useState("");
   const current = desktopSetup?.permissionsPending ? "permissions" : step;
   const index = current === "picker" ? -1 : steps.indexOf(current);
-  const question =
-    current === "name" || current === "company" || current === "email"
-      ? current
-      : null;
-  const field = question ? fields[question] : null;
   const invoiceName = draft.company.trim() || draft.name.trim();
 
   function go(next: Step, travel = 1) {
@@ -208,65 +123,6 @@ export function FirstRunOnboarding() {
     }
   }
 
-  function nextQuestion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (current === "name" && !draft.name.trim()) {
-      setError("Enter the name you’d like to use.");
-      return;
-    }
-    go(steps[index + 1]);
-  }
-
-  function nextPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!password.trim()) {
-      setPasswordError({
-        field: "password",
-        message: "Enter a password that contains more than spaces.",
-      });
-      event.currentTarget
-        .querySelector<HTMLInputElement>("#setup-password")
-        ?.focus();
-      return;
-    }
-    if (password !== passwordConfirmation) {
-      setPasswordError({
-        field: "passwordConfirmation",
-        message: "The passwords don’t match.",
-      });
-      event.currentTarget
-        .querySelector<HTMLInputElement>("#setup-password-confirmation")
-        ?.focus();
-      return;
-    }
-    go("review");
-  }
-
-  function skipPassword() {
-    setPassword("");
-    setPasswordConfirmation("");
-    go("review");
-  }
-
-  async function handlePhotoFile(file: File | null) {
-    setPhotoError("");
-    if (!file) {
-      setDraft((prev) => ({ ...prev, photoData: null }));
-      return;
-    }
-    setPhotoBusy(true);
-    try {
-      const encoded = await readLocalImage(file, 360, 360);
-      setDraft((prev) => ({ ...prev, photoData: encoded }));
-    } catch (failure) {
-      setPhotoError(
-        failure instanceof Error ? failure.message : "Could not load photo.",
-      );
-    } finally {
-      setPhotoBusy(false);
-    }
-  }
-
   function saveProfile() {
     void run("profile", async () => {
       await completeOnboarding({
@@ -284,24 +140,15 @@ export function FirstRunOnboarding() {
             accent: draft.accent,
             defaultCurrency: draft.currency,
             invoicePrefix: starterProfile.invoicePrefix,
-            password: password || undefined,
+            password: draft.password || undefined,
             seedRoleCatalog: false,
           },
         ],
       });
-      setPassword("");
+      setDraft((prev) => ({ ...prev, password: "" }));
       setPasswordConfirmation("");
     });
   }
-
-  const titleStyle =
-    "font-semibold tracking-tight text-[clamp(1.8rem,4vw,2.75rem)] leading-[1.12] text-white focus:outline-none";
-  const hintStyle = "mt-3 max-w-[52ch] text-sm leading-6 text-slate-300";
-  const nextButton = (
-    <button type="submit" className={primaryStyle}>
-      Continue <ArrowRight size={17} aria-hidden="true" />
-    </button>
-  );
 
   return (
     <m.main
@@ -350,7 +197,7 @@ export function FirstRunOnboarding() {
                   className="text-center"
                   aria-labelledby="setup-picker-title"
                 >
-                  <h1 id="setup-picker-title" className={titleStyle}>
+                  <h1 id="setup-picker-title" className={SETUP_TITLE_STYLE}>
                     Who’s working?
                   </h1>
                   <p className="mt-3 text-sm text-slate-300">
@@ -359,7 +206,7 @@ export function FirstRunOnboarding() {
                   <button
                     type="button"
                     data-setup-focus
-                    className="group mx-auto mt-8 flex flex-col items-center gap-3 rounded-2xl text-sm font-semibold text-slate-100 outline-offset-8 focus-visible:outline-2 focus-visible:outline-sky-200"
+                    className="group mx-auto mt-8 flex flex-col items-center gap-3 rounded-2xl text-sm font-semibold text-slate-100 outline-offset-8 focus-visible:outline-2 focus-visible:outline-sky-200 cursor-pointer"
                     onClick={() => go("name")}
                   >
                     <span className="grid size-28 place-items-center rounded-[22px] border border-dashed border-slate-400 bg-white/[0.05] text-sky-100 transition-colors group-hover:border-sky-200 group-hover:bg-sky-300/[0.12]">
@@ -370,483 +217,35 @@ export function FirstRunOnboarding() {
                 </section>
               )}
 
-              {question && field && (
-                <form
-                  onSubmit={nextQuestion}
-                  aria-labelledby={`setup-${question}-title`}
-                >
-                  <h1 id={`setup-${question}-title`} className={titleStyle}>
-                    <label htmlFor={`setup-${question}`}>
-                      {field.question}
-                    </label>
-                  </h1>
-                  <p id={`setup-${question}-hint`} className={hintStyle}>
-                    {field.hint}
-                  </p>
-                  <input
-                    id={`setup-${question}`}
-                    name={question}
-                    data-setup-focus
-                    className={`${controlStyle} mt-7`}
-                    aria-describedby={`setup-${question}-hint${error ? " setup-field-error" : ""}`}
-                    aria-invalid={error ? true : undefined}
-                    type={question === "email" ? "email" : "text"}
-                    required={question === "name"}
-                    maxLength={field.maxLength}
-                    autoComplete={field.autoComplete}
-                    enterKeyHint="next"
-                    placeholder={field.placeholder}
-                    value={draft[question]}
-                    onChange={(event) => {
-                      setDraft({ ...draft, [question]: event.target.value });
-                      if (error) setError("");
-                    }}
-                  />
-                  {error && (
-                    <p
-                      id="setup-field-error"
-                      role="alert"
-                      className="mt-3 text-sm text-rose-200"
-                    >
-                      {error}
-                    </p>
-                  )}
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      className={secondaryStyle}
-                      onClick={back}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" /> Back
-                    </button>
-                    {nextButton}
-                  </div>
-                </form>
-              )}
-
-              {current === "avatar" && (
-                <section aria-labelledby="setup-avatar-title">
-                  <h1
-                    id="setup-avatar-title"
-                    data-setup-focus
-                    tabIndex={-1}
-                    className={titleStyle}
-                  >
-                    Choose your profile icon
-                  </h1>
-                  <p className={hintStyle}>
-                    Pick an icon and accent color, or upload a photo. You can
-                    change this anytime in Settings.
-                  </p>
-
-                  <div
-                    className="mt-6 rounded-2xl border border-slate-600 bg-white/[0.04] p-5 space-y-5"
-                    onDragOver={(event) => {
-                      if (event.dataTransfer?.types?.includes("Files")) {
-                        event.preventDefault();
-                      }
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const file = event.dataTransfer.files?.[0] ?? null;
-                      if (file && !photoBusy) void handlePhotoFile(file);
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center gap-4 border-b border-white/15 pb-4">
-                      <ProfileAvatarTile
-                        name={draft.name.trim() || "Profile"}
-                        avatar={draft.avatar}
-                        accent={draft.accent}
-                        photoData={draft.photoData}
-                        size="xl"
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          ref={photoInputRef}
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          hidden
-                          onChange={(event) => {
-                            const file = event.target.files?.[0] ?? null;
-                            if (file) void handlePhotoFile(file);
-                            event.target.value = "";
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className={secondaryStyle}
-                          disabled={photoBusy}
-                          onClick={() => photoInputRef.current?.click()}
-                        >
-                          <Upload size={16} aria-hidden="true" />
-                          {photoBusy
-                            ? "Uploading…"
-                            : draft.photoData
-                              ? "Change photo"
-                              : "Upload photo"}
-                        </button>
-                        {draft.photoData && (
-                          <button
-                            type="button"
-                            className={secondaryStyle}
-                            disabled={photoBusy}
-                            onClick={() => void handlePhotoFile(null)}
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {photoError && (
-                      <p role="alert" className="text-sm text-rose-200">
-                        {photoError}
-                      </p>
-                    )}
-
-                    <div className="grid gap-5 sm:grid-cols-2">
-                      <div>
-                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-300">
-                          Icon
-                        </p>
-                        <div className="grid grid-cols-4 gap-2">
-                          {(
-                            Object.entries(PROFILE_AVATAR_ICONS) as Array<
-                              [
-                                ProfileAvatar,
-                                (typeof PROFILE_AVATAR_ICONS)[ProfileAvatar],
-                              ]
-                            >
-                          ).map(([icon, Icon]) => {
-                            const selected =
-                              !draft.photoData && draft.avatar === icon;
-                            const label =
-                              icon === "cpu"
-                                ? "CPU"
-                                : icon[0].toUpperCase() + icon.slice(1);
-                            return (
-                              <button
-                                key={icon}
-                                type="button"
-                                aria-pressed={selected}
-                                title={label}
-                                aria-label={label}
-                                onClick={() =>
-                                  setDraft((prev) => ({
-                                    ...prev,
-                                    avatar: icon,
-                                    photoData: null,
-                                  }))
-                                }
-                                className={`relative grid h-11 place-items-center rounded-xl border transition-colors cursor-pointer ${
-                                  selected
-                                    ? "border-white bg-white text-slate-950"
-                                    : "border-white/15 bg-white/[0.05] text-slate-200 hover:bg-white/[0.12]"
-                                }`}
-                              >
-                                <Icon className="size-4.5" strokeWidth={1.8} />
-                                {selected && (
-                                  <span className="sr-only">Selected</span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-300">
-                          Accent color
-                        </p>
-                        <div className="flex flex-wrap gap-2.5">
-                          {(
-                            Object.entries(PROFILE_ACCENT_STYLES) as Array<
-                              [
-                                AccentPreference,
-                                (typeof PROFILE_ACCENT_STYLES)[AccentPreference],
-                              ]
-                            >
-                          ).map(([accentKey, style]) => {
-                            const selected = draft.accent === accentKey;
-                            return (
-                              <button
-                                key={accentKey}
-                                type="button"
-                                aria-pressed={selected}
-                                aria-label={style.label}
-                                title={style.label}
-                                onClick={() =>
-                                  setDraft((prev) => ({
-                                    ...prev,
-                                    accent: accentKey,
-                                  }))
-                                }
-                                className={`grid size-10 place-items-center rounded-full border transition-transform cursor-pointer ${
-                                  selected
-                                    ? "scale-105 border-white ring-2 ring-white/80 ring-offset-2 ring-offset-[#0c1019]"
-                                    : "border-white/25 opacity-80 hover:opacity-100"
-                                }`}
-                                style={{ backgroundColor: style.swatch }}
-                              >
-                                {selected && (
-                                  <Check size={16} className="text-white" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      className={secondaryStyle}
-                      onClick={back}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" /> Back
-                    </button>
-                    <button
-                      type="button"
-                      className={primaryStyle}
-                      onClick={() => go("company")}
-                    >
-                      Continue <ArrowRight size={17} aria-hidden="true" />
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              {current === "currency" && (
-                <form
-                  onSubmit={nextQuestion}
-                  aria-labelledby="setup-currency-title"
-                >
-                  <h1 id="setup-currency-title" className={titleStyle}>
-                    <label htmlFor="setup-currency">
-                      Which currency do you bill in?
-                    </label>
-                  </h1>
-                  <p id="setup-currency-hint" className={hintStyle}>
-                    This is the default for new invoices and reports.
-                  </p>
-                  <select
-                    id="setup-currency"
-                    name="currency"
-                    data-setup-focus
-                    aria-describedby="setup-currency-hint"
-                    className={`${controlStyle} mt-7`}
-                    value={draft.currency}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        currency: event.target.value as Currency,
-                      })
-                    }
-                  >
-                    {currencies.map(([code, label]) => (
-                      <option key={code} value={code}>
-                        {code} · {label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      className={secondaryStyle}
-                      onClick={back}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" /> Back
-                    </button>
-                    {nextButton}
-                  </div>
-                </form>
-              )}
-
-              {current === "password" && (
-                <form
-                  method="post"
-                  onSubmit={nextPassword}
-                  aria-labelledby="setup-security-title"
-                >
-                  <h1 id="setup-security-title" className={titleStyle}>
-                    Protect your profile
-                  </h1>
-                  <p id="setup-password-hint" className={hintStyle}>
-                    Optional. Use at least 4 characters. You’ll enter it when
-                    unlocking this profile.
-                  </p>
-                  <div className="mt-6 space-y-4">
-                    <div>
-                      <label
-                        htmlFor="setup-password"
-                        className="mb-2 block text-sm font-medium"
-                      >
-                        Password
-                      </label>
-                      <input
-                        id="setup-password"
-                        name="password"
-                        type={showPasswords ? "text" : "password"}
-                        autoComplete="new-password"
-                        enterKeyHint="next"
-                        required
-                        minLength={4}
-                        maxLength={128}
-                        data-setup-focus
-                        className={controlStyle}
-                        aria-invalid={
-                          passwordError?.field === "password" || undefined
-                        }
-                        aria-describedby={`setup-password-hint${passwordError?.field === "password" ? " setup-password-error" : ""}`}
-                        value={password}
-                        onChange={(event) => {
-                          setPassword(event.target.value);
-                          setPasswordError(null);
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="setup-password-confirmation"
-                        className="mb-2 block text-sm font-medium"
-                      >
-                        Confirm password
-                      </label>
-                      <input
-                        id="setup-password-confirmation"
-                        name="passwordConfirmation"
-                        type={showPasswords ? "text" : "password"}
-                        autoComplete="new-password"
-                        enterKeyHint="next"
-                        required
-                        maxLength={128}
-                        className={controlStyle}
-                        aria-invalid={
-                          passwordError?.field === "passwordConfirmation" || undefined
-                        }
-                        aria-describedby={
-                          passwordError?.field === "passwordConfirmation"
-                            ? "setup-password-error"
-                            : undefined
-                        }
-                        value={passwordConfirmation}
-                        onChange={(event) => {
-                          setPasswordConfirmation(event.target.value);
-                          setPasswordError(null);
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      aria-pressed={showPasswords}
-                      className="rounded px-1 py-1 text-sm text-slate-200 underline underline-offset-4 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-200"
-                      onClick={() => setShowPasswords(!showPasswords)}
-                    >
-                      Show passwords
-                    </button>
-                  </div>
-                  {passwordError && (
-                    <p
-                      id="setup-password-error"
-                      role="alert"
-                      className="mt-3 text-sm text-rose-200"
-                    >
-                      {passwordError.message}
-                    </p>
-                  )}
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      className={secondaryStyle}
-                      onClick={back}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" /> Back
-                    </button>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        className={secondaryStyle}
-                        onClick={skipPassword}
-                      >
-                        Skip password
-                      </button>
-                      {nextButton}
-                    </div>
-                  </div>
-                </form>
-              )}
-
-              {current === "review" && (
-                <section aria-labelledby="setup-review-title">
-                  <h1
-                    id="setup-review-title"
-                    data-setup-focus
-                    tabIndex={-1}
-                    className={titleStyle}
-                  >
-                    Review your profile
-                  </h1>
-                  <div className="mt-6 rounded-2xl border border-slate-600 bg-white/[0.04] p-5">
-                    <div className="flex items-center gap-4">
-                      <ProfileAvatarTile
-                        name={draft.name.trim()}
-                        avatar={draft.avatar}
-                        accent={draft.accent}
-                        photoData={draft.photoData}
-                      />
-                      <h2 className="min-w-0 break-words text-lg font-semibold">
-                        {draft.name.trim()}
-                      </h2>
-                    </div>
-                    <dl className="mt-4 space-y-3 border-t border-white/15 pt-4 text-sm">
-                      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                        <dt className="text-slate-300">Invoice name</dt>
-                        <dd className="break-all">{invoiceName}</dd>
-                      </div>
-                      {draft.email.trim() && (
-                        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                          <dt className="text-slate-300">Invoice email</dt>
-                          <dd className="break-all">{draft.email.trim()}</dd>
-                        </div>
-                      )}
-                      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                        <dt className="text-slate-300">Billing currency</dt>
-                        <dd>{draft.currency}</dd>
-                      </div>
-                      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                        <dt className="text-slate-300">Profile protection</dt>
-                        <dd>{password ? "Password set" : "No password"}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                  {error && (
-                    <p role="alert" className="mt-3 text-sm text-rose-200">
-                      {error}
-                    </p>
-                  )}
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      disabled={Boolean(busy)}
-                      className={secondaryStyle}
-                      onClick={back}
-                    >
-                      <ArrowLeft size={16} aria-hidden="true" /> Back
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(busy)}
-                      className={primaryStyle}
-                      onClick={saveProfile}
-                    >
-                      {busy ? "Creating profile…" : "Create profile"}
-                      <ArrowRight size={17} aria-hidden="true" />
-                    </button>
-                  </div>
-                </section>
+              {current !== "picker" && current !== "permissions" && (
+                <ProfileStepFields
+                  step={current as GuidedCreateStep}
+                  idPrefix="setup"
+                  draft={draft}
+                  onDraftChange={(patch) =>
+                    setDraft((prev) => ({ ...prev, ...patch }))
+                  }
+                  fieldCopy={ONBOARDING_FIELD_COPY}
+                  currencyHint="This is the default for new invoices and reports."
+                  passwordHint="Optional. Use at least 4 characters. You’ll enter it when unlocking this profile."
+                  nameRequiredMessage="Enter the name you’d like to use."
+                  reviewPasswordText={
+                    draft.password ? "Password set" : "No password"
+                  }
+                  error={error}
+                  onClearError={() => setError("")}
+                  onSetError={setError}
+                  busy={Boolean(busy)}
+                  onBack={back}
+                  onAdvance={(next) => go(next)}
+                  onSubmitProfile={saveProfile}
+                  passwordConfirmation={passwordConfirmation}
+                  onPasswordConfirmationChange={setPasswordConfirmation}
+                  showPasswords={showPasswords}
+                  onToggleShowPasswords={() => setShowPasswords((v) => !v)}
+                  passwordError={passwordError}
+                  onPasswordErrorChange={setPasswordError}
+                />
               )}
 
               {current === "permissions" && (
@@ -855,11 +254,11 @@ export function FirstRunOnboarding() {
                     id="setup-permissions-title"
                     data-setup-focus
                     tabIndex={-1}
-                    className={titleStyle}
+                    className={SETUP_TITLE_STYLE}
                   >
                     Optional permissions
                   </h1>
-                  <p className={hintStyle}>
+                  <p className={SETUP_HINT_STYLE}>
                     {activeProfile.name} is ready. Choose what BillFlow can use
                     on this device.
                   </p>
@@ -963,7 +362,7 @@ export function FirstRunOnboarding() {
                         ) : (
                           <button
                             type="button"
-                            className={secondaryStyle}
+                            className={SETUP_SECONDARY_STYLE}
                             disabled={Boolean(busy)}
                             onClick={() =>
                               void run("calendar", async () => {
@@ -991,7 +390,7 @@ export function FirstRunOnboarding() {
                     </p>
                     <button
                       type="button"
-                      className={primaryStyle}
+                      className={SETUP_PRIMARY_STYLE}
                       disabled={Boolean(busy)}
                       onClick={() => void run("finish", finishSetup)}
                     >

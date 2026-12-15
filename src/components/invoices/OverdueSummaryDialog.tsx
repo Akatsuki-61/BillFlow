@@ -1,9 +1,7 @@
 "use client";
-import { activeProfileScope } from "@/lib/profile-scope";
 
-import { useReportingData } from "@/context/ReportingContext";
-import { reportingRecords } from "@/lib/currency-conversion";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { m } from "motion/react";
 import {
   AlertTriangle,
   Clock,
@@ -22,18 +20,10 @@ import {
   ArrowRightLeft,
 } from "@/components/icons";
 import { Dialog } from "@/components/ui/Dialog";
-import { Button } from "@/components/ui/Workspace";
-import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { IconCrossfade } from "@/components/ui/MotionSurface";
-import { m } from "motion/react";
-import { SPRING_NAV_GLIDE } from "@/lib/motion";
-import type { InvoiceWithClient } from "@/types/billing";
-import { formatCents } from "@/lib/format";
-import {
-  isPastDue,
-  localDateKey,
-  remainingBalance,
-} from "@/lib/visual-metrics";
+import { Button } from "@/components/ui/Workspace";
+import { useReportingData } from "@/context/ReportingContext";
+import { reportingRecords } from "@/lib/currency-conversion";
 import {
   calculateDaysOverdue,
   getAgingBucket,
@@ -49,12 +39,22 @@ import {
   type ExportFileFormat,
   type ExportTemplateMode,
 } from "@/lib/csv-export";
+import { openExternalLink } from "@/lib/deliveryUrl";
+import { formatCents } from "@/lib/format";
+import { SPRING_NAV_GLIDE } from "@/lib/motion";
+import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
+import { activeProfileScope } from "@/lib/profile-scope";
+import {
+  isPastDue,
+  localDateKey,
+  remainingBalance,
+} from "@/lib/visual-metrics";
 import {
   generateWhatsAppReminderLink,
   buildOverduePaymentReminderMessage,
   sanitizeMailtoRecipient,
 } from "@/lib/whatsapp";
-import { openExternalLink } from "@/lib/deliveryUrl";
+import type { InvoiceWithClient } from "@/types/billing";
 
 interface OverdueSummaryDialogProps {
   isOpen: boolean;
@@ -72,6 +72,137 @@ const ACCENT_EXPORT_BUTTON_CLASS =
   "!border-border-accent !bg-accent-faint !text-accent-deep-solid enabled:hover:!bg-accent-soft enabled:hover:!border-accent/60 dark:!bg-accent-faint dark:!text-content-purple-950 dark:enabled:hover:!bg-accent-soft";
 
 type SummaryViewTab = "ledger" | "clients" | "template";
+
+const AGING_BUCKETS = [
+  { id: "1-15 Days", label: "1 – 15 Days", priority: "Grace / Courteous", bg: "bg-amber-500" },
+  { id: "16-30 Days", label: "16 – 30 Days", priority: "Follow-up Needed", bg: "bg-orange-500" },
+  { id: "31-60 Days", label: "31 – 60 Days", priority: "Urgent Collection", bg: "bg-pink-500" },
+  { id: "60+ Days", label: "60+ Days", priority: "Critical Delinquency", bg: "bg-red-600" },
+] as const;
+
+const SPREADSHEET_HEADERS = [
+  { label: "Invoice Number" },
+  { label: "Client Name" },
+  { label: "Contact Person" },
+  { label: "Due Date" },
+  { label: "Days Overdue" },
+  { label: "Aging Bucket" },
+  { label: "Currency" },
+  { label: "Billed Amount", right: true },
+  { label: "Paid Amount", right: true },
+  { label: "Overdue Balance Due", right: true, last: true },
+] as const;
+
+function PillToggle<T extends string>({
+  value,
+  options,
+  onChange,
+  layoutId,
+  containerClass,
+  buttonPadding = "px-2.5 py-1",
+  radius = "rounded-lg",
+  ariaLabel,
+}: {
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (next: T) => void;
+  layoutId?: string;
+  containerClass: string;
+  buttonPadding?: string;
+  radius?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <div
+      className={`relative inline-flex p-0.5 border border-line-neutral-200 ${containerClass}`}
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
+    >
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(opt.value)}
+            className={`relative isolate ${buttonPadding} ${radius} text-xs font-semibold transition-colors cursor-pointer ${
+              active
+                ? layoutId
+                  ? "text-white"
+                  : "bg-accent-solid text-white"
+                : "text-content-neutral-600 hover:text-content-neutral-950"
+            }`}
+          >
+            {active && layoutId && (
+              <m.span
+                layoutId={layoutId}
+                transition={SPRING_NAV_GLIDE}
+                className={`absolute inset-0 -z-10 ${radius} bg-accent-solid shadow-2xs`}
+              />
+            )}
+            <span className="relative z-10">{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ReminderDispatchButtons({
+  whatsAppTitle,
+  emailTitle,
+  hasEmail,
+  onWhatsApp,
+  onEmail,
+  onInspect,
+}: {
+  whatsAppTitle: string;
+  emailTitle: string;
+  hasEmail: boolean;
+  onWhatsApp: () => void;
+  onEmail: () => void;
+  onInspect?: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-center gap-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        type="button"
+        onClick={onWhatsApp}
+        title={whatsAppTitle}
+        className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 w-7 h-7"
+      >
+        <MessageCircle className="w-3.5 h-3.5" />
+      </Button>
+      {hasEmail && (
+        <Button
+          variant="ghost"
+          size="icon"
+          type="button"
+          onClick={onEmail}
+          title={emailTitle}
+          className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 w-7 h-7"
+        >
+          <Mail className="w-3.5 h-3.5" />
+        </Button>
+      )}
+      {onInspect && (
+        <Button
+          variant="ghost"
+          size="icon"
+          type="button"
+          onClick={onInspect}
+          title="Inspect invoice details"
+          className="text-content-neutral-500 hover:text-content-neutral-800 w-7 h-7"
+        >
+          <ExternalLink className="w-3.5 h-3.5" />
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export function OverdueSummaryDialog({
   isOpen,
@@ -103,6 +234,7 @@ export function OverdueSummaryDialog({
   );
   const reportingMoney = (cents: number) =>
     reporting.ready ? formatCents(cents, primaryCurrency) : "Rates unavailable";
+
   const [selectedBucket, setSelectedBucket] = useState<string>("All");
   const [activeViewTab, setActiveViewTab] = useState<SummaryViewTab>("ledger");
   const [exportFormat, setExportFormat] = useState<ExportFileFormat>("excel");
@@ -112,109 +244,84 @@ export function OverdueSummaryDialog({
 
   const todayStr = useMemo(() => localDateKey(), []);
 
-  // Filter only overdue invoices with a remaining balance
-  const overdueList = useMemo(() => {
-    return invoices
-      .filter((inv) => isPastDue(inv, todayStr))
-      .map((inv) => {
-        const days = calculateDaysOverdue(inv.dueDate);
-        const bucket = getAgingBucket(days);
-        const balance = remainingBalance(inv);
-        const paidCents = inv.paidCents ?? 0;
-        const paidPct =
-          inv.amountCents > 0
-            ? Math.min(100, Math.round((paidCents / inv.amountCents) * 100))
-            : 0;
-        return {
-          ...inv,
-          daysOverdue: days,
-          agingBucket: bucket,
-          overdueBalanceCents: balance,
-          paidPct,
-        };
-      })
-      .sort((a, b) => b.daysOverdue - a.daysOverdue);
-  }, [invoices, todayStr]);
+  const overdueList = useMemo(
+    () =>
+      invoices
+        .filter((inv) => isPastDue(inv, todayStr))
+        .map((inv) => {
+          const days = calculateDaysOverdue(inv.dueDate);
+          const paidCents = inv.paidCents ?? 0;
+          return {
+            ...inv,
+            daysOverdue: days,
+            agingBucket: getAgingBucket(days),
+            overdueBalanceCents: remainingBalance(inv),
+            paidPct:
+              inv.amountCents > 0
+                ? Math.min(100, Math.round((paidCents / inv.amountCents) * 100))
+                : 0,
+          };
+        })
+        .sort((a, b) => b.daysOverdue - a.daysOverdue),
+    [invoices, todayStr],
+  );
 
-  // Client-wise consolidated overdue rows
-  const clientConsolidatedRows = useMemo(() => {
-    return consolidateOverdueByClient(invoices);
-  }, [invoices]);
+  const clientConsolidatedRows = useMemo(
+    () => consolidateOverdueByClient(invoices),
+    [invoices],
+  );
 
-  // Aggregate stats
-  const totalOverdueCents = useMemo(() => {
-    return overdueList.reduce(
-      (sum, inv) =>
-        sum + convertedAmount(inv.overdueBalanceCents, inv.currency),
-      0,
-    );
-  }, [overdueList, convertedAmount]);
-
-  const maxDaysOverdue = useMemo(() => {
-    if (overdueList.length === 0) return 0;
-    return Math.max(...overdueList.map((i) => i.daysOverdue));
-  }, [overdueList]);
-
-  const affectedClients = useMemo(() => {
-    const set = new Set<string>();
-    overdueList.forEach((inv) => set.add(inv.clientName));
-    return Array.from(set);
-  }, [overdueList]);
-
-  // Aging distribution buckets
-  const agingStats = useMemo(() => {
-    const buckets = [
-      {
-        id: "1-15 Days",
-        label: "1 – 15 Days",
-        priority: "Grace / Courteous",
-        bg: "bg-amber-500",
-      },
-      {
-        id: "16-30 Days",
-        label: "16 – 30 Days",
-        priority: "Follow-up Needed",
-        bg: "bg-orange-500",
-      },
-      {
-        id: "31-60 Days",
-        label: "31 – 60 Days",
-        priority: "Urgent Collection",
-        bg: "bg-pink-500",
-      },
-      {
-        id: "60+ Days",
-        label: "60+ Days",
-        priority: "Critical Delinquency",
-        bg: "bg-red-600",
-      },
-    ];
-
-    return buckets.map((b) => {
-      const matching = overdueList.filter((i) => i.agingBucket === b.id);
-      const sumCents = matching.reduce(
-        (s, i) => s + convertedAmount(i.overdueBalanceCents, i.currency),
+  const totalOverdueCents = useMemo(
+    () =>
+      overdueList.reduce(
+        (sum, inv) =>
+          sum + convertedAmount(inv.overdueBalanceCents, inv.currency),
         0,
-      );
-      const count = matching.length;
-      const share =
-        totalOverdueCents > 0 ? (sumCents / totalOverdueCents) * 100 : 0;
-      return {
-        ...b,
-        count,
-        sumCents,
-        share: Math.round(share * 10) / 10,
-      };
-    });
-  }, [overdueList, totalOverdueCents, convertedAmount]);
+      ),
+    [overdueList, convertedAmount],
+  );
 
-  // Filtered list by chosen aging bucket
-  const displayedInvoices = useMemo(() => {
-    if (selectedBucket === "All") return overdueList;
-    return overdueList.filter((i) => i.agingBucket === selectedBucket);
-  }, [overdueList, selectedBucket]);
+  const maxDaysOverdue = useMemo(
+    () =>
+      overdueList.length === 0
+        ? 0
+        : Math.max(...overdueList.map((i) => i.daysOverdue)),
+    [overdueList],
+  );
 
-  // Displayed totals for the footer row
+  const affectedClients = useMemo(
+    () => Array.from(new Set(overdueList.map((inv) => inv.clientName))),
+    [overdueList],
+  );
+
+  const agingStats = useMemo(
+    () =>
+      AGING_BUCKETS.map((b) => {
+        const matching = overdueList.filter((i) => i.agingBucket === b.id);
+        const sumCents = matching.reduce(
+          (s, i) => s + convertedAmount(i.overdueBalanceCents, i.currency),
+          0,
+        );
+        const share =
+          totalOverdueCents > 0 ? (sumCents / totalOverdueCents) * 100 : 0;
+        return {
+          ...b,
+          count: matching.length,
+          sumCents,
+          share: Math.round(share * 10) / 10,
+        };
+      }),
+    [overdueList, totalOverdueCents, convertedAmount],
+  );
+
+  const displayedInvoices = useMemo(
+    () =>
+      selectedBucket === "All"
+        ? overdueList
+        : overdueList.filter((i) => i.agingBucket === selectedBucket),
+    [overdueList, selectedBucket],
+  );
+
   const displayedTotals = useMemo(() => {
     const billed = displayedInvoices.reduce(
       (s, i) => s + convertedAmount(i.amountCents, i.currency),
@@ -228,28 +335,42 @@ export function OverdueSummaryDialog({
       (s, i) => s + convertedAmount(i.overdueBalanceCents, i.currency),
       0,
     );
-    const paidPct = billed > 0 ? Math.round((paid / billed) * 100) : 0;
-    return { billed, paid, overdue, paidPct };
+    return {
+      billed,
+      paid,
+      overdue,
+      paidPct: billed > 0 ? Math.round((paid / billed) * 100) : 0,
+    };
   }, [displayedInvoices, convertedAmount]);
 
-  // Live CSV preview text
-  const previewCsvText = useMemo(() => {
-    if (csvTemplateMode === "executive") {
-      return generateProfessionalOverdueTemplateCsv(convertedInvoices, {
-        businessName: freelancerName,
-        primaryCurrency,
-      });
-    }
-    return generateOverdueSummaryCsv(overdueList);
-  }, [
-    overdueList,
-    convertedInvoices,
-    csvTemplateMode,
-    freelancerName,
-    primaryCurrency,
-  ]);
+  const previewCsvText = useMemo(
+    () =>
+      csvTemplateMode === "executive"
+        ? generateProfessionalOverdueTemplateCsv(convertedInvoices, {
+            businessName: freelancerName,
+            primaryCurrency,
+          })
+        : generateOverdueSummaryCsv(overdueList),
+    [
+      overdueList,
+      convertedInvoices,
+      csvTemplateMode,
+      freelancerName,
+      primaryCurrency,
+    ],
+  );
 
-  // Unified Export Dispatcher (CSV or Excel via Convert Engine)
+  const recordReminderActivity = (code: string, detail: string) => {
+    void window.billflow?.workspace
+      ?.recordActivity?.(activityProfile, {
+        kind: "communication",
+        recordId: code,
+        label: code,
+        detail,
+      })
+      .catch(console.error);
+  };
+
   const handleExportData = (
     format: ExportFileFormat = exportFormat,
     mode: ExportTemplateMode = csvTemplateMode,
@@ -263,7 +384,6 @@ export function OverdueSummaryDialog({
         return;
       }
       const suffix = mode === "executive" ? "executive-statement" : "register";
-
       if (format === "excel") {
         const workbookXml =
           mode === "executive"
@@ -271,14 +391,10 @@ export function OverdueSummaryDialog({
                 businessName: freelancerName,
                 primaryCurrency,
               })
-            : convertCsvToExcelWorkbook(
-                generateOverdueSummaryCsv(overdueList),
-                {
-                  sheetName: "Overdue Register",
-                },
-              );
-        const filename = `overdue-invoices-${suffix}-${todayStr}.xls`;
-        downloadExcelFile(filename, workbookXml);
+            : convertCsvToExcelWorkbook(generateOverdueSummaryCsv(overdueList), {
+                sheetName: "Overdue Register",
+              });
+        downloadExcelFile(`overdue-invoices-${suffix}-${todayStr}.xls`, workbookXml);
         showToast(
           `Converted & exported ${overdueList.length} overdue invoices to Excel Workbook (.xls)!`,
         );
@@ -290,18 +406,14 @@ export function OverdueSummaryDialog({
                 primaryCurrency,
               })
             : generateOverdueSummaryCsv(overdueList);
-        const filename = `overdue-invoices-${suffix}-${todayStr}.csv`;
-        downloadCsvFile(filename, csv);
-        showToast(
-          `Exported ${overdueList.length} overdue invoices to CSV (.csv)!`,
-        );
+        downloadCsvFile(`overdue-invoices-${suffix}-${todayStr}.csv`, csv);
+        showToast(`Exported ${overdueList.length} overdue invoices to CSV (.csv)!`);
       }
     } catch {
       showToast("Failed to export file", "error");
     }
   };
 
-  // Copy for Excel / Google Sheets (TSV) or Raw CSV
   const handleCopyClipboard = async (type: "tsv" | "csv") => {
     if (type === "csv" && csvTemplateMode === "executive" && !reporting.ready) {
       showToast(
@@ -328,7 +440,6 @@ export function OverdueSummaryDialog({
     }
   };
 
-  // WhatsApp Reminder Handler
   const handleWhatsAppReminder = (inv: {
     clientName: string;
     clientPhone?: string | null;
@@ -351,18 +462,10 @@ export function OverdueSummaryDialog({
       paymentInstructions,
     });
     openExternalLink(link);
-    void window.billflow?.workspace
-      ?.recordActivity?.(activityProfile, {
-        kind: "communication",
-        recordId: inv.code,
-        label: inv.code,
-        detail: "WhatsApp reminder draft requested",
-      })
-      .catch(console.error);
+    recordReminderActivity(inv.code, "WhatsApp reminder draft requested");
     showToast(`Opening WhatsApp payment reminder for ${inv.clientName}...`);
   };
 
-  // Email Reminder Handler
   const handleEmailReminder = (inv: {
     clientName: string;
     clientEmail?: string | null;
@@ -394,26 +497,82 @@ export function OverdueSummaryDialog({
         paymentInstructions,
       }),
     );
-    const mailto = `mailto:${sanitizeMailtoRecipient(inv.clientEmail)}?subject=${subject}&body=${body}`;
     if (typeof window !== "undefined") {
-      window.open(mailto, "_blank", "noopener,noreferrer");
-      void window.billflow?.workspace
-        ?.recordActivity?.(activityProfile, {
-          kind: "communication",
-          recordId: inv.code,
-          label: inv.code,
-          detail: "Email reminder draft requested",
-        })
-        .catch(console.error);
+      window.open(
+        `mailto:${sanitizeMailtoRecipient(inv.clientEmail)}?subject=${subject}&body=${body}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      recordReminderActivity(inv.code, "Email reminder draft requested");
     }
   };
 
   if (!isOpen) return null;
 
+  const kpiCards: Array<{
+    label: string;
+    value: ReactNode;
+    valueClass: string;
+    caption: string;
+  }> = [
+    {
+      label: "Total Overdue Balance",
+      value: reportingMoney(totalOverdueCents),
+      valueClass: "text-rose-600 dark:text-rose-400",
+      caption: "Net past-due receivable",
+    },
+    {
+      label: "Overdue Invoices",
+      value: overdueList.length,
+      valueClass: "text-content-neutral-950",
+      caption: "Awaiting settlement",
+    },
+    {
+      label: "Delinquent Clients",
+      value: affectedClients.length,
+      valueClass: "text-content-neutral-950",
+      caption: "Distinct client accounts",
+    },
+    {
+      label: "Max Delinquency",
+      value: (
+        <>
+          {maxDaysOverdue}{" "}
+          <span className="text-xs font-normal text-content-neutral-500">
+            days
+          </span>
+        </>
+      ),
+      valueClass: "text-content-neutral-950",
+      caption: "Longest elapsed due date",
+    },
+  ];
+
+  const viewTabs: Array<{
+    id: SummaryViewTab;
+    label: string;
+    Icon: typeof Table2;
+  }> = [
+    {
+      id: "ledger",
+      label: `Executive Aging Ledger (${displayedInvoices.length})`,
+      Icon: Table2,
+    },
+    {
+      id: "clients",
+      label: `Client Consolidation (${clientConsolidatedRows.length})`,
+      Icon: Users,
+    },
+    {
+      id: "template",
+      label: "CSV ↔ Excel Convert Engine",
+      Icon: ArrowRightLeft,
+    },
+  ];
+
   return (
     <Dialog onClose={onClose} width={960}>
       <div className="p-6 sm:p-7 space-y-5 max-h-[88vh] overflow-y-auto">
-        {/* Header Section */}
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line-neutral-200/80 pb-4">
           <div className="flex items-start gap-3.5">
             <div className="p-2.5 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 shrink-0">
@@ -435,54 +594,18 @@ export function OverdueSummaryDialog({
             </div>
           </div>
 
-          {/* Header Format Choice & Export Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Format Choice Pill: CSV vs Excel */}
-            <div
-              className="relative inline-flex p-0.5 rounded-xl bg-surface-neutral-100 border border-line-neutral-200"
-              role="group"
-              aria-label="Choose export file format"
-            >
-              <button
-                type="button"
-                aria-pressed={exportFormat === "csv"}
-                onClick={() => setExportFormat("csv")}
-                className={`relative isolate px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  exportFormat === "csv"
-                    ? "text-white"
-                    : "text-content-neutral-600 hover:text-content-neutral-950"
-                }`}
-              >
-                {exportFormat === "csv" && (
-                  <m.span
-                    layoutId="overdue-export-fmt-pill"
-                    transition={SPRING_NAV_GLIDE}
-                    className="absolute inset-0 -z-10 rounded-lg bg-accent-solid shadow-2xs"
-                  />
-                )}
-                <span className="relative z-10">CSV (.csv)</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={exportFormat === "excel"}
-                onClick={() => setExportFormat("excel")}
-                className={`relative isolate px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  exportFormat === "excel"
-                    ? "text-white"
-                    : "text-content-neutral-600 hover:text-content-neutral-950"
-                }`}
-              >
-                {exportFormat === "excel" && (
-                  <m.span
-                    layoutId="overdue-export-fmt-pill"
-                    transition={SPRING_NAV_GLIDE}
-                    className="absolute inset-0 -z-10 rounded-lg bg-accent-solid shadow-2xs"
-                  />
-                )}
-                <span className="relative z-10">Excel (.xls)</span>
-              </button>
-            </div>
-
+            <PillToggle
+              value={exportFormat}
+              onChange={setExportFormat}
+              layoutId="overdue-export-fmt-pill"
+              containerClass="rounded-xl bg-surface-neutral-100"
+              ariaLabel="Choose export file format"
+              options={[
+                { value: "csv", label: "CSV (.csv)" },
+                { value: "excel", label: "Excel (.xls)" },
+              ]}
+            />
             <Button
               variant="secondary"
               size="small"
@@ -510,61 +633,23 @@ export function OverdueSummaryDialog({
           </div>
         </div>
 
-        {/* 4 Top KPI Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-content-neutral-400">
-              Total Overdue Balance
-            </span>
-            <div className="text-[20px] font-bold tabular-nums text-rose-600 dark:text-rose-400 font-newspaper">
-              {reportingMoney(totalOverdueCents)}
-            </div>
-            <p className="text-[11px] text-content-neutral-500">
-              Net past-due receivable
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-content-neutral-400">
-              Overdue Invoices
-            </span>
-            <div className="text-[20px] font-bold tabular-nums text-content-neutral-950 font-newspaper">
-              {overdueList.length}
-            </div>
-            <p className="text-[11px] text-content-neutral-500">
-              Awaiting settlement
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-content-neutral-400">
-              Delinquent Clients
-            </span>
-            <div className="text-[20px] font-bold tabular-nums text-content-neutral-950 font-newspaper">
-              {affectedClients.length}
-            </div>
-            <p className="text-[11px] text-content-neutral-500">
-              Distinct client accounts
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-content-neutral-400">
-              Max Delinquency
-            </span>
-            <div className="text-[20px] font-bold tabular-nums text-content-neutral-950 font-newspaper">
-              {maxDaysOverdue}{" "}
-              <span className="text-xs font-normal text-content-neutral-500">
-                days
+          {kpiCards.map((card) => (
+            <div
+              key={card.label}
+              className="p-3.5 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-1"
+            >
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-content-neutral-400">
+                {card.label}
               </span>
+              <div className={`text-[20px] font-bold tabular-nums font-newspaper ${card.valueClass}`}>
+                {card.value}
+              </div>
+              <p className="text-[11px] text-content-neutral-500">{card.caption}</p>
             </div>
-            <p className="text-[11px] text-content-neutral-500">
-              Longest elapsed due date
-            </p>
-          </div>
+          ))}
         </div>
 
-        {/* Aging Breakdown Matrix Bar */}
         <div className="p-4 rounded-2xl bg-surface border border-line-neutral-200/80 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -580,7 +665,6 @@ export function OverdueSummaryDialog({
             </span>
           </div>
 
-          {/* Visual Distribution Bar */}
           <div className="w-full h-2.5 rounded-full bg-surface-neutral-100 overflow-hidden flex">
             {totalOverdueCents > 0 ? (
               agingStats.map((stat) =>
@@ -598,7 +682,6 @@ export function OverdueSummaryDialog({
             )}
           </div>
 
-          {/* Aging Bucket Filter Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {agingStats.map((stat) => {
               const isSelected = selectedBucket === stat.id;
@@ -606,9 +689,7 @@ export function OverdueSummaryDialog({
                 <button
                   key={stat.id}
                   type="button"
-                  onClick={() =>
-                    setSelectedBucket(isSelected ? "All" : stat.id)
-                  }
+                  onClick={() => setSelectedBucket(isSelected ? "All" : stat.id)}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                     isSelected
                       ? "border-accent bg-accent/5 ring-1 ring-accent"
@@ -629,9 +710,7 @@ export function OverdueSummaryDialog({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-content-neutral-400 mt-0.5">
                     <span>{stat.priority}</span>
-                    <span className="tabular-nums font-medium">
-                      {stat.share}%
-                    </span>
+                    <span className="tabular-nums font-medium">{stat.share}%</span>
                   </div>
                 </button>
               );
@@ -639,74 +718,30 @@ export function OverdueSummaryDialog({
           </div>
         </div>
 
-        {/* Professional Template View Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="relative inline-flex p-1 rounded-xl bg-surface-neutral-100 border border-line-neutral-200/80 gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveViewTab("ledger")}
-              className={`relative isolate inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeViewTab === "ledger"
-                  ? "text-content-neutral-950"
-                  : "text-content-neutral-500 hover:text-content-neutral-800"
-              }`}
-            >
-              {activeViewTab === "ledger" && (
-                <m.span
-                  layoutId="overdue-ledger-tab-pill"
-                  transition={SPRING_NAV_GLIDE}
-                  className="absolute inset-0 -z-10 rounded-lg bg-surface shadow-xs border border-line-neutral-200/70"
-                />
-              )}
-              <Table2 className="w-3.5 h-3.5 text-accent relative z-10" />
-              <span className="relative z-10">
-                Executive Aging Ledger ({displayedInvoices.length})
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveViewTab("clients")}
-              className={`relative isolate inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeViewTab === "clients"
-                  ? "text-content-neutral-950"
-                  : "text-content-neutral-500 hover:text-content-neutral-800"
-              }`}
-            >
-              {activeViewTab === "clients" && (
-                <m.span
-                  layoutId="overdue-ledger-tab-pill"
-                  transition={SPRING_NAV_GLIDE}
-                  className="absolute inset-0 -z-10 rounded-lg bg-surface shadow-xs border border-line-neutral-200/70"
-                />
-              )}
-              <Users className="w-3.5 h-3.5 text-accent relative z-10" />
-              <span className="relative z-10">
-                Client Consolidation ({clientConsolidatedRows.length})
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveViewTab("template")}
-              className={`relative isolate inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeViewTab === "template"
-                  ? "text-content-neutral-950"
-                  : "text-content-neutral-500 hover:text-content-neutral-800"
-              }`}
-            >
-              {activeViewTab === "template" && (
-                <m.span
-                  layoutId="overdue-ledger-tab-pill"
-                  transition={SPRING_NAV_GLIDE}
-                  className="absolute inset-0 -z-10 rounded-lg bg-surface shadow-xs border border-line-neutral-200/70"
-                />
-              )}
-              <ArrowRightLeft className="w-3.5 h-3.5 text-accent relative z-10" />
-              <span className="relative z-10">
-                CSV &harr; Excel Convert Engine
-              </span>
-            </button>
+            {viewTabs.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveViewTab(id)}
+                className={`relative isolate inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  activeViewTab === id
+                    ? "text-content-neutral-950"
+                    : "text-content-neutral-500 hover:text-content-neutral-800"
+                }`}
+              >
+                {activeViewTab === id && (
+                  <m.span
+                    layoutId="overdue-ledger-tab-pill"
+                    transition={SPRING_NAV_GLIDE}
+                    className="absolute inset-0 -z-10 rounded-lg bg-surface shadow-xs border border-line-neutral-200/70"
+                  />
+                )}
+                <Icon className="w-3.5 h-3.5 text-accent relative z-10" />
+                <span className="relative z-10">{label}</span>
+              </button>
+            ))}
           </div>
 
           {selectedBucket !== "All" && activeViewTab === "ledger" && (
@@ -720,33 +755,25 @@ export function OverdueSummaryDialog({
           )}
         </div>
 
-        {/* TAB 1: EXECUTIVE AGING LEDGER TABLE */}
         {activeViewTab === "ledger" && (
           <div className="overflow-x-auto rounded-2xl border border-line-neutral-200 bg-surface shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-surface-neutral-50 border-b border-line-neutral-200 text-content-neutral-500 uppercase tracking-wider text-[10.5px] font-semibold">
-                  <th className="py-3 px-3 w-10 text-center border-r border-line-neutral-200/60">
-                    #
-                  </th>
+                  <th className="py-3 px-3 w-10 text-center border-r border-line-neutral-200/60">#</th>
                   <th className="py-3 px-3.5">Invoice & Dates</th>
                   <th className="py-3 px-3.5">Client Account</th>
                   <th className="py-3 px-3">Aging Tier</th>
                   <th className="py-3 px-3 text-right">Contract Billed</th>
                   <th className="py-3 px-3 text-right">Collected</th>
-                  <th className="py-3 px-3.5 text-right">
-                    Overdue Balance Due
-                  </th>
+                  <th className="py-3 px-3.5 text-right">Overdue Balance Due</th>
                   <th className="py-3 px-3 text-center">Dispatch</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-neutral-100">
                 {displayedInvoices.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="py-10 text-center text-content-neutral-400"
-                    >
+                    <td colSpan={8} className="py-10 text-center text-content-neutral-400">
                       {overdueList.length === 0
                         ? "All client accounts are on schedule with zero past-due balances."
                         : `No overdue invoices in the ${selectedBucket} aging tier.`}
@@ -762,41 +789,25 @@ export function OverdueSummaryDialog({
                           : inv.daysOverdue > 15
                             ? "ui-status-pill--orange"
                             : "ui-status-pill--amber";
-
                     return (
-                      <tr
-                        key={inv.id}
-                        className="hover:bg-surface-neutral-50/70 transition-colors"
-                      >
+                      <tr key={inv.id} className="hover:bg-surface-neutral-50/70 transition-colors">
                         <td className="py-3 px-3 text-center font-mono text-[11px] text-content-neutral-400 border-r border-line-neutral-100 tabular-nums">
                           {String(idx + 1).padStart(2, "0")}
                         </td>
                         <td className="py-3 px-3.5">
-                          <div className="font-mono font-semibold text-accent text-[12.5px]">
-                            {inv.code}
-                          </div>
+                          <div className="font-mono font-semibold text-accent text-[12.5px]">{inv.code}</div>
                           <div className="text-[11px] text-content-neutral-500 tabular-nums mt-0.5">
-                            Due:{" "}
-                            <strong className="text-content-neutral-700">
-                              {inv.dueDate || "N/A"}
-                            </strong>
+                            Due: <strong className="text-content-neutral-700">{inv.dueDate || "N/A"}</strong>
                           </div>
                         </td>
                         <td className="py-3 px-3.5">
-                          <div className="font-semibold text-content-neutral-950 text-[13px]">
-                            {inv.clientName}
-                          </div>
+                          <div className="font-semibold text-content-neutral-950 text-[13px]">{inv.clientName}</div>
                           <div className="text-[11px] text-content-neutral-500 truncate max-w-[180px]">
-                            {inv.clientContactPerson ||
-                              inv.clientEmail ||
-                              inv.clientPhone ||
-                              "Standard Account"}
+                            {inv.clientContactPerson || inv.clientEmail || inv.clientPhone || "Standard Account"}
                           </div>
                         </td>
                         <td className="py-3 px-3">
-                          <span
-                            className={`ui-status-pill ${urgencyBadge}`}
-                          >
+                          <span className={`ui-status-pill ${urgencyBadge}`}>
                             {inv.daysOverdue}d · {inv.agingBucket}
                           </span>
                         </td>
@@ -809,65 +820,32 @@ export function OverdueSummaryDialog({
                           </div>
                           <div className="flex items-center justify-end gap-1.5 mt-0.5">
                             <div className="w-12 h-1.5 rounded-full bg-surface-neutral-200 overflow-hidden">
-                              <div
-                                className="h-full bg-emerald-500 rounded-full"
-                                style={{ width: `${inv.paidPct}%` }}
-                              />
+                              <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${inv.paidPct}%` }} />
                             </div>
-                            <span className="text-[10px] text-content-neutral-400">
-                              {inv.paidPct}%
-                            </span>
+                            <span className="text-[10px] text-content-neutral-400">{inv.paidPct}%</span>
                           </div>
                         </td>
                         <td className="py-3 px-3.5 text-right font-bold text-rose-600 dark:text-rose-400 tabular-nums text-[13px]">
                           {formatCents(inv.overdueBalanceCents, inv.currency)}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="flex items-center justify-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              type="button"
-                              onClick={() => handleWhatsAppReminder(inv)}
-                              title={`Send WhatsApp reminder to ${inv.clientName}`}
-                              className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 w-7 h-7"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </Button>
-
-                            {inv.clientEmail && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                type="button"
-                                onClick={() => handleEmailReminder(inv)}
-                                title={`Send Email reminder to ${inv.clientEmail}`}
-                                className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 w-7 h-7"
-                              >
-                                <Mail className="w-3.5 h-3.5" />
-                              </Button>
-                            )}
-
-                            {onInspectInvoice && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onInspectInvoice(
-                                    invoices.find(
-                                      (original) => original.id === inv.id,
-                                    ) || inv,
-                                  );
-                                }}
-                                title="Inspect invoice details"
-                                className="text-content-neutral-500 hover:text-content-neutral-800 w-7 h-7"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </Button>
-                            )}
-                          </div>
+                          <ReminderDispatchButtons
+                            whatsAppTitle={`Send WhatsApp reminder to ${inv.clientName}`}
+                            emailTitle={`Send Email reminder to ${inv.clientEmail}`}
+                            hasEmail={Boolean(inv.clientEmail)}
+                            onWhatsApp={() => handleWhatsAppReminder(inv)}
+                            onEmail={() => handleEmailReminder(inv)}
+                            onInspect={
+                              onInspectInvoice
+                                ? () => {
+                                    onClose();
+                                    onInspectInvoice(
+                                      invoices.find((o) => o.id === inv.id) || inv,
+                                    );
+                                  }
+                                : undefined
+                            }
+                          />
                         </td>
                       </tr>
                     );
@@ -907,15 +885,12 @@ export function OverdueSummaryDialog({
           </div>
         )}
 
-        {/* TAB 2: CLIENT-WISE CONSOLIDATION TABLE */}
         {activeViewTab === "clients" && (
           <div className="overflow-x-auto rounded-2xl border border-line-neutral-200 bg-surface shadow-2xs">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-surface-neutral-50 border-b border-line-neutral-200 text-content-neutral-500 uppercase tracking-wider text-[10.5px] font-semibold">
-                  <th className="py-3 px-3 w-10 text-center border-r border-line-neutral-200/60">
-                    #
-                  </th>
+                  <th className="py-3 px-3 w-10 text-center border-r border-line-neutral-200/60">#</th>
                   <th className="py-3 px-4">Client Account & Contact</th>
                   <th className="py-3 px-3">Overdue Invoices</th>
                   <th className="py-3 px-3">Oldest Due / Delay</th>
@@ -928,211 +903,126 @@ export function OverdueSummaryDialog({
               <tbody className="divide-y divide-line-neutral-100">
                 {clientConsolidatedRows.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="py-10 text-center text-content-neutral-400"
-                    >
+                    <td colSpan={8} className="py-10 text-center text-content-neutral-400">
                       No client accounts have overdue balances.
                     </td>
                   </tr>
                 ) : (
-                  clientConsolidatedRows.map((row, idx) => (
-                    <tr
-                      key={`${row.clientName}-${idx}`}
-                      className="hover:bg-surface-neutral-50/70 transition-colors"
-                    >
-                      <td className="py-3 px-3 text-center font-mono text-[11px] text-content-neutral-400 border-r border-line-neutral-100 tabular-nums">
-                        {String(idx + 1).padStart(2, "0")}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-content-neutral-950 text-[13px]">
-                          {row.clientName}
-                        </div>
-                        <div className="text-[11px] text-content-neutral-500">
-                          {row.contactPerson || row.email || row.phone || "—"}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex flex-wrap gap-1">
-                          {row.invoiceCodes.map((code) => (
-                            <span
-                              key={code}
-                              className="px-2 py-0.5 rounded bg-surface-neutral-100 border border-line-neutral-200 font-mono text-[10.5px] font-medium text-content-neutral-800"
-                            >
-                              {code}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="text-content-neutral-700 font-medium tabular-nums">
-                          {row.oldestDueDate || "N/A"}
-                        </div>
-                        <div className="text-[10.5px] text-rose-600 font-semibold">
-                          Up to {row.maxDaysOverdue} days overdue
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right tabular-nums text-content-neutral-600">
-                        {formatCents(row.totalBilledCents, row.currency)}
-                      </td>
-                      <td className="py-3 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
-                        {formatCents(row.totalPaidCents, row.currency)}
-                      </td>
-                      <td className="py-3 px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400 text-[13px]">
-                        {formatCents(row.totalOverdueCents, row.currency)}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center justify-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            type="button"
-                            onClick={() =>
-                              handleWhatsAppReminder({
-                                clientName: row.clientName,
-                                clientPhone: row.phone,
-                                code: row.invoiceCodes.join(", "),
-                                overdueBalanceCents: row.totalOverdueCents,
-                                currency: row.currency,
-                                dueDate: row.oldestDueDate,
-                                daysOverdue: row.maxDaysOverdue,
-                              })
-                            }
-                            title={`Send consolidated WhatsApp reminder to ${row.clientName}`}
-                            className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 w-7 h-7"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          </Button>
-                          {row.email && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              type="button"
-                              onClick={() =>
-                                handleEmailReminder({
-                                  clientName: row.clientName,
-                                  clientEmail: row.email,
-                                  clientPhone: row.phone,
-                                  code: row.invoiceCodes.join(", "),
-                                  overdueBalanceCents: row.totalOverdueCents,
-                                  currency: row.currency,
-                                  dueDate: row.oldestDueDate,
-                                  daysOverdue: row.maxDaysOverdue,
-                                })
-                              }
-                              title={`Send consolidated Email reminder to ${row.email}`}
-                              className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 w-7 h-7"
-                            >
-                              <Mail className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  clientConsolidatedRows.map((row, idx) => {
+                    const reminderPayload = {
+                      clientName: row.clientName,
+                      clientEmail: row.email,
+                      clientPhone: row.phone,
+                      code: row.invoiceCodes.join(", "),
+                      overdueBalanceCents: row.totalOverdueCents,
+                      currency: row.currency,
+                      dueDate: row.oldestDueDate,
+                      daysOverdue: row.maxDaysOverdue,
+                    };
+                    return (
+                      <tr key={`${row.clientName}-${idx}`} className="hover:bg-surface-neutral-50/70 transition-colors">
+                        <td className="py-3 px-3 text-center font-mono text-[11px] text-content-neutral-400 border-r border-line-neutral-100 tabular-nums">
+                          {String(idx + 1).padStart(2, "0")}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-content-neutral-950 text-[13px]">{row.clientName}</div>
+                          <div className="text-[11px] text-content-neutral-500">
+                            {row.contactPerson || row.email || row.phone || "—"}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex flex-wrap gap-1">
+                            {row.invoiceCodes.map((code) => (
+                              <span
+                                key={code}
+                                className="px-2 py-0.5 rounded bg-surface-neutral-100 border border-line-neutral-200 font-mono text-[10.5px] font-medium text-content-neutral-800"
+                              >
+                                {code}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="text-content-neutral-700 font-medium tabular-nums">
+                            {row.oldestDueDate || "N/A"}
+                          </div>
+                          <div className="text-[10.5px] text-rose-600 font-semibold">
+                            Up to {row.maxDaysOverdue} days overdue
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums text-content-neutral-600">
+                          {formatCents(row.totalBilledCents, row.currency)}
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
+                          {formatCents(row.totalPaidCents, row.currency)}
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400 text-[13px]">
+                          {formatCents(row.totalOverdueCents, row.currency)}
+                        </td>
+                        <td className="py-3 px-3">
+                          <ReminderDispatchButtons
+                            whatsAppTitle={`Send consolidated WhatsApp reminder to ${row.clientName}`}
+                            emailTitle={`Send consolidated Email reminder to ${row.email}`}
+                            hasEmail={Boolean(row.email)}
+                            onWhatsApp={() => handleWhatsAppReminder(reminderPayload)}
+                            onEmail={() => handleEmailReminder(reminderPayload)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         )}
 
-        {/* TAB 3: CSV <-> EXCEL CONVERT ENGINE & TEMPLATE PREVIEW */}
         {activeViewTab === "template" && (
           <div className="space-y-4">
-            {/* Convert Engine Control Panel */}
             <div className="p-4 rounded-2xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-4">
-                  {/* Choice 1: File Format */}
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-content-neutral-500">
                       1. Output Format:
                     </span>
-                    <div className="inline-flex p-0.5 rounded-lg bg-surface border border-line-neutral-200">
-                      <button
-                        type="button"
-                        onClick={() => setExportFormat("csv")}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                          exportFormat === "csv"
-                            ? "bg-accent-solid text-white"
-                            : "text-content-neutral-600 hover:text-content-neutral-900"
-                        }`}
-                      >
-                        CSV Format (.csv)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExportFormat("excel")}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                          exportFormat === "excel"
-                            ? "bg-accent-solid text-white"
-                            : "text-content-neutral-600 hover:text-content-neutral-900"
-                        }`}
-                      >
-                        Excel Workbook (.xls)
-                      </button>
-                    </div>
+                    <PillToggle
+                      value={exportFormat}
+                      onChange={setExportFormat}
+                      containerClass="rounded-lg bg-surface"
+                      buttonPadding="px-3 py-1"
+                      radius="rounded-md"
+                      options={[
+                        { value: "csv", label: "CSV Format (.csv)" },
+                        { value: "excel", label: "Excel Workbook (.xls)" },
+                      ]}
+                    />
                   </div>
 
-                  {/* Choice 2: Template Layout */}
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-content-neutral-500">
                       2. Template Structure:
                     </span>
-                    <div className="inline-flex p-0.5 rounded-lg bg-surface border border-line-neutral-200 relative">
-                      <button
-                        type="button"
-                        aria-pressed={csvTemplateMode === "executive"}
-                        onClick={() => setCsvTemplateMode("executive")}
-                        className={`relative px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                          csvTemplateMode === "executive"
-                            ? "text-white"
-                            : "text-content-neutral-600 hover:text-content-neutral-950"
-                        }`}
-                      >
-                        {csvTemplateMode === "executive" && (
-                          <m.span
-                            layoutId="overdue-template-mode-pill"
-                            transition={SPRING_NAV_GLIDE}
-                            className="absolute inset-0 rounded-md bg-accent-solid"
-                          />
-                        )}
-                        <span className="relative z-10">
-                          Executive Multi-Block
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={csvTemplateMode === "flat"}
-                        onClick={() => setCsvTemplateMode("flat")}
-                        className={`relative px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                          csvTemplateMode === "flat"
-                            ? "text-white"
-                            : "text-content-neutral-600 hover:text-content-neutral-950"
-                        }`}
-                      >
-                        {csvTemplateMode === "flat" && (
-                          <m.span
-                            layoutId="overdue-template-mode-pill"
-                            transition={SPRING_NAV_GLIDE}
-                            className="absolute inset-0 rounded-md bg-accent-solid"
-                          />
-                        )}
-                        <span className="relative z-10">
-                          Standard Flat Register
-                        </span>
-                      </button>
-                    </div>
+                    <PillToggle
+                      value={csvTemplateMode}
+                      onChange={setCsvTemplateMode}
+                      layoutId="overdue-template-mode-pill"
+                      containerClass="rounded-lg bg-surface"
+                      radius="rounded-md"
+                      options={[
+                        { value: "executive", label: "Executive Multi-Block" },
+                        { value: "flat", label: "Standard Flat Register" },
+                      ]}
+                    />
                   </div>
                 </div>
 
-                {/* Action Buttons */}
                 <div className="flex items-center gap-2">
                   <Button
                     variant="secondary"
                     size="small"
                     type="button"
-                    onClick={() => handleCopyClipboard("tsv")}
+                    onClick={() => void handleCopyClipboard("tsv")}
                     title="Copy tab-separated cells to paste directly into Excel or Google Sheets"
                   >
                     <IconCrossfade
@@ -1145,20 +1035,14 @@ export function OverdueSummaryDialog({
                         <Copy className="w-3.5 h-3.5" />
                       )}
                     </IconCrossfade>
-                    <span>
-                      {copiedType === "tsv"
-                        ? "Copied Cells!"
-                        : "Copy for Excel"}
-                    </span>
+                    <span>{copiedType === "tsv" ? "Copied Cells!" : "Copy for Excel"}</span>
                   </Button>
 
                   <Button
                     variant="primary"
                     size="small"
                     type="button"
-                    onClick={() =>
-                      handleExportData(exportFormat, csvTemplateMode)
-                    }
+                    onClick={() => handleExportData(exportFormat, csvTemplateMode)}
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
@@ -1170,7 +1054,6 @@ export function OverdueSummaryDialog({
                 </div>
               </div>
 
-              {/* Convert Engine Info Strip */}
               <div className="text-[11.5px] text-content-neutral-600 bg-surface px-3.5 py-2 rounded-xl border border-line-neutral-200/70 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {exportFormat === "excel" ? (
@@ -1198,16 +1081,13 @@ export function OverdueSummaryDialog({
               </div>
             </div>
 
-            {/* Visual Excel / Spreadsheet Grid Template Table */}
             <div className="rounded-2xl border border-line-neutral-200 overflow-hidden bg-surface">
               <div className="bg-emerald-950/90 text-white px-4 py-2 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 font-mono">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
                   <span>
                     overdue-invoices-
-                    {csvTemplateMode === "executive"
-                      ? "executive-statement"
-                      : "register"}
+                    {csvTemplateMode === "executive" ? "executive-statement" : "register"}
                     -{todayStr}.{exportFormat === "excel" ? "xls" : "csv"}
                   </span>
                 </div>
@@ -1225,71 +1105,37 @@ export function OverdueSummaryDialog({
                       <th className="py-1.5 px-2 border-r border-line-neutral-300 w-8 bg-surface-neutral-200/60">
                         Row
                       </th>
-                      {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map(
-                        (col) => (
-                          <th
-                            key={col}
-                            className="py-1.5 px-3 border-r border-line-neutral-200"
-                          >
-                            {col}
-                          </th>
-                        ),
-                      )}
+                      {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((col) => (
+                        <th key={col} className="py-1.5 px-3 border-r border-line-neutral-200">
+                          {col}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line-neutral-200/70">
-                    {/* Header Row */}
                     <tr className="bg-emerald-50/70 dark:bg-emerald-950/30 font-sans font-bold text-content-neutral-900">
                       <td className="py-1.5 px-2 text-center bg-surface-neutral-100 border-r border-line-neutral-300 font-mono text-[10px] text-content-neutral-500">
                         1
                       </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Invoice Number
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Client Name
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Contact Person
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Due Date
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Days Overdue
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Aging Bucket
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200">
-                        Currency
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200 text-right">
-                        Billed Amount
-                      </td>
-                      <td className="py-1.5 px-3 border-r border-line-neutral-200 text-right">
-                        Paid Amount
-                      </td>
-                      <td className="py-1.5 px-3 text-right">
-                        Overdue Balance Due
-                      </td>
+                      {SPREADSHEET_HEADERS.map((col) => (
+                        <td
+                          key={col.label}
+                          className={`py-1.5 px-3 ${"last" in col ? "" : "border-r border-line-neutral-200"} ${"right" in col ? "text-right" : ""}`}
+                        >
+                          {col.label}
+                        </td>
+                      ))}
                     </tr>
 
-                    {/* Data Rows */}
                     {(csvTemplateMode === "executive"
-                      ? overdueList.map((row) => {
-                          const converted = convertedInvoices.find(
-                            (invoice) => invoice.id === row.id,
-                          );
-                          return {
-                            ...row,
-                            ...converted,
-                            overdueBalanceCents: convertedAmount(
-                              row.overdueBalanceCents,
-                              row.currency,
-                            ),
-                          };
-                        })
+                      ? overdueList.map((row) => ({
+                          ...row,
+                          ...convertedInvoices.find((inv) => inv.id === row.id),
+                          overdueBalanceCents: convertedAmount(
+                            row.overdueBalanceCents,
+                            row.currency,
+                          ),
+                        }))
                       : overdueList
                     ).map((inv, idx) => (
                       <tr key={inv.id} className="hover:bg-surface-neutral-50">
@@ -1329,7 +1175,6 @@ export function OverdueSummaryDialog({
                       </tr>
                     ))}
 
-                    {/* Summary Footer Row in Grid */}
                     <tr className="bg-amber-50/70 dark:bg-amber-950/30 font-bold text-content-neutral-950">
                       <td className="py-1.5 px-2 text-center bg-surface-neutral-100 border-r border-line-neutral-300 text-[10px] text-content-neutral-500">
                         {overdueList.length + 2}
@@ -1366,7 +1211,6 @@ export function OverdueSummaryDialog({
               </div>
             </div>
 
-            {/* Raw CSV Output Box */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-content-neutral-500">
                 <span className="font-semibold flex items-center gap-1.5">
@@ -1375,7 +1219,7 @@ export function OverdueSummaryDialog({
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleCopyClipboard("csv")}
+                  onClick={() => void handleCopyClipboard("csv")}
                   className="text-accent hover:underline font-medium cursor-pointer"
                 >
                   {copiedType === "csv" ? "Copied!" : "Copy Raw CSV Text"}
@@ -1388,7 +1232,6 @@ export function OverdueSummaryDialog({
           </div>
         )}
 
-        {/* Footer Actions */}
         <div className="pt-4 border-t border-line-neutral-200/80 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[12px] text-content-neutral-500">
             {overdueList.length > 0 ? (
@@ -1447,12 +1290,7 @@ export function OverdueSummaryDialog({
               </Button>
             )}
 
-            <Button
-              variant="primary"
-              size="small"
-              type="button"
-              onClick={onClose}
-            >
+            <Button variant="primary" size="small" type="button" onClick={onClose}>
               Close
             </Button>
           </div>

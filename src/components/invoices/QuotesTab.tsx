@@ -23,6 +23,9 @@ import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import { useToast } from "@/context/ToastContext";
+import { CURRENCY_CODES, INVOICE_TEMPLATE_OPTIONS } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
+import { InvoiceLineItemsEditor } from "./InvoiceFormSections";
 import type { Currency, InvoiceTemplateId, InvoiceWithClient } from "@/types/billing";
 import type { QuoteStatus, QuoteWithClient } from "@/types/quotes";
 
@@ -105,6 +108,7 @@ function toPreviewInvoice(quote: QuoteWithClient): InvoiceWithClient {
 
 export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
   const { showToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
   const { convert } = useReportingData();
   const { isElectron } = useDesktop();
   const { pendingQuoteDraft, consumePendingQuoteDraft } = useAiCapture();
@@ -484,47 +488,25 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
 
   const handleDeleteQuote = async (quote: QuoteWithClient) => {
     const canTrash = Boolean(isElectron && window.billflow?.trash);
-    try {
-      if (canTrash) {
-        await window.billflow!.trash!.move("quote", [quote.id]);
-        await refresh(["quotes"]);
-        let undone = false;
-        showToast(`Moved proposal ${quote.code} to Trash.`, {
-          type: "success",
-          durationMs: 6000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (undone) return;
-              undone = true;
-              void (async () => {
-                try {
-                  await window.billflow!.trash!.restore("quote", [quote.id]);
-                  await refresh(["quotes"]);
-                  showToast(`Restored proposal ${quote.code} from Trash.`);
-                } catch (err) {
-                  showToast(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not restore proposal from Trash.",
-                    "error",
-                  );
-                }
-              })();
-            },
-          },
-        });
-      } else {
-        await deleteQuote(quote.id);
-        await refresh(["quotes"]);
-        showToast(`Deleted proposal ${quote.code}`);
-      }
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Could not delete proposal.",
-        "error",
-      );
-    }
+    await trashWithUndo({
+      kind: "quote",
+      ids: quote.id,
+      label: `proposal ${quote.code}`,
+      undoable: canTrash,
+      movedMessage: canTrash
+        ? `Moved proposal ${quote.code} to Trash.`
+        : `Deleted proposal ${quote.code}`,
+      remove: async () => {
+        if (canTrash) {
+          await window.billflow!.trash!.move("quote", [quote.id]);
+        } else {
+          await deleteQuote(quote.id);
+        }
+      },
+      refresh: () => refresh(["quotes"]),
+      errorFallback: "Could not delete proposal.",
+      restoreErrorFallback: "Could not restore proposal from Trash.",
+    });
   };
 
   const handleOpenQuotePdf = async (quote: QuoteWithClient) => {
@@ -843,11 +825,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                       }
                       className="ui-field w-full px-3"
                     >
-                      <option value="geometric-teal">Geometric Teal</option>
-                      <option value="executive-wave">Executive Wave</option>
-                      <option value="scarlet-modern">Scarlet Modern</option>
-                      <option value="apex-orange">Apex Orange</option>
-                      <option value="noir-crimson">Noir Crimson</option>
+                      {INVOICE_TEMPLATE_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 </div>
@@ -889,143 +871,63 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                   </label>
                 </div>
 
-                {/* Line Items + Catalog Quick Fill */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-content-neutral-700">
-                      Scoped Deliverables *
-                    </span>
-                    {catalogItems.length > 0 && (
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          const selected = catalogItems.find(
-                            (it) => it.id === e.target.value,
-                          );
-                          if (!selected) return;
-                          const converted = convert(selected.priceCents, selected.currency, formCurrency);
-                          if (converted === null) {
-                            showToast("Load exchange rates before adding this catalog item.", "error");
-                            return;
-                          }
-                          setFormItems((prev) => [
-                            ...prev.filter((r) => r.description.trim() !== ""),
-                            {
-                              id: crypto.randomUUID(),
-                              catalogId: selected.id,
-                              description: selected.title,
-                              quantity: 1,
-                              unitPrice: (converted / 100).toFixed(2),
-                            },
-                          ]);
-                        }}
-                        className="ui-field px-2.5 text-xs max-w-[220px]"
-                      >
-                        <option value="">+ Add from Catalog...</option>
-                        {catalogItems.map((item) => {
-                          const original = formatCents(item.priceCents, item.currency);
-                          const converted = convert(item.priceCents, item.currency, formCurrency);
-                          const price = item.currency === formCurrency
-                            ? original
-                            : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
-                          return <option key={item.id} value={item.id}>{item.title} ({price})</option>;
-                        })}
-                      </select>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {formItems.map((item, idx) => (
-                      <div key={item.id} className="grid grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          required
-                          value={item.description}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? { ...row, description: e.target.value }
-                                  : row,
-                              ),
-                            )
-                          }
-                          placeholder={`Deliverable #${idx + 1}`}
-                          className="ui-field col-span-6 px-3 text-xs"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          value={item.quantity}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? {
-                                      ...row,
-                                      quantity: Math.max(
-                                        1,
-                                        Number.parseInt(e.target.value, 10) || 1,
-                                      ),
-                                    }
-                                  : row,
-                              ),
-                            )
-                          }
-                          className="ui-field col-span-2 px-2 text-xs text-center"
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={item.unitPrice}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? { ...row, unitPrice: e.target.value }
-                                  : row,
-                              ),
-                            )
-                          }
-                          className="ui-field col-span-3 px-2.5 text-xs text-right"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormItems((prev) =>
-                              prev.length > 1
-                                ? prev.filter((r) => r.id !== item.id)
-                                : prev,
-                            )
-                          }
-                          className="col-span-1 text-content-neutral-400 hover:text-content-rose-600 cursor-pointer flex justify-center"
-                          title="Remove line item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="small"
-                    onClick={() =>
-                      setFormItems((prev) => [
-                        ...prev,
-                        {
-                          id: crypto.randomUUID(),
-                          description: "",
-                          quantity: 1,
-                          unitPrice: "0",
-                        },
-                      ])
+                <InvoiceLineItemsEditor
+                  variant="compact"
+                  title="Scoped Deliverables"
+                  descriptionPlaceholder={(idx) => `Deliverable #${idx + 1}`}
+                  items={formItems}
+                  currency={formCurrency}
+                  catalogItems={catalogItems}
+                  formatCatalogOption={(item) => {
+                    const original = formatCents(item.priceCents, item.currency);
+                    const converted = convert(item.priceCents, item.currency, formCurrency);
+                    const price =
+                      item.currency === formCurrency
+                        ? original
+                        : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
+                    return `${item.title} (${price})`;
+                  }}
+                  onSelectCatalogItem={(id) => {
+                    const selected = catalogItems.find((it) => it.id === id);
+                    if (!selected) return;
+                    const converted = convert(selected.priceCents, selected.currency, formCurrency);
+                    if (converted === null) {
+                      showToast("Load exchange rates before adding this catalog item.", "error");
+                      return;
                     }
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Line Item</span>
-                  </Button>
-                </div>
+                    setFormItems((prev) => [
+                      ...prev.filter((r) => r.description.trim() !== ""),
+                      {
+                        id: crypto.randomUUID(),
+                        catalogId: selected.id,
+                        description: selected.title,
+                        quantity: 1,
+                        unitPrice: (converted / 100).toFixed(2),
+                      },
+                    ]);
+                  }}
+                  onUpdateItem={(id, patch) =>
+                    setFormItems((prev) =>
+                      prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+                    )
+                  }
+                  onAddItem={() =>
+                    setFormItems((prev) => [
+                      ...prev,
+                      {
+                        id: crypto.randomUUID(),
+                        description: "",
+                        quantity: 1,
+                        unitPrice: "0",
+                      },
+                    ])
+                  }
+                  onRemoveItem={(id) =>
+                    setFormItems((prev) =>
+                      prev.length > 1 ? prev.filter((r) => r.id !== id) : prev,
+                    )
+                  }
+                />
 
                 {/* Totals Row */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
@@ -1038,11 +940,11 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                       onChange={(e) => changeCurrency(e.target.value as Currency)}
                       className="ui-field w-full px-3 text-xs"
                     >
-                      <option value="USD">USD</option>
-                      <option value="EUR">EUR</option>
-                      <option value="LKR">LKR</option>
-                      <option value="GBP">GBP</option>
-                      <option value="CAD">CAD</option>
+                      {CURRENCY_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="space-y-1">

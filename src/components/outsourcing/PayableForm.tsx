@@ -16,8 +16,13 @@ import {
   useWorkOrders,
 } from "@/lib/data/DataProvider";
 import { formatCents } from "@/lib/format";
+import { CURRENCY_CODES } from "@/lib/options";
 import { payableAmount } from "@/lib/payable-math";
 import { localDateKey } from "@/lib/visual-metrics";
+import {
+  AdvancePaymentSection,
+  VendorPaymentDetailsCard,
+} from "./outsourcing-shared";
 import type { Currency } from "@/types/billing";
 import type { PayableVendor, WorkOrderItem } from "@/types/outsourcing";
 
@@ -263,21 +268,13 @@ export function PayableForm({
                 </label>
               </fieldset>
             )}
-            {vendorId &&
-              (() => {
-                const selectedVendor = vendors.find((v) => v.id === vendorId);
-                if (!selectedVendor?.paymentDetails) return null;
-                return (
-                  <div className="rounded-lg border border-line-neutral-200 bg-surface-neutral-50 px-3 py-2 text-xs">
-                    <p className="font-semibold text-content-neutral-800">
-                      Linked vendor payment details
-                    </p>
-                    <p className="mt-0.5 whitespace-pre-line font-mono text-[11.5px] text-content-neutral-600">
-                      {selectedVendor.paymentDetails}
-                    </p>
-                  </div>
-                );
-              })()}
+            {vendorId && (
+              <VendorPaymentDetailsCard
+                paymentDetails={
+                  vendors.find((v) => v.id === vendorId)?.paymentDetails
+                }
+              />
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs">
                 <span>Currency</span>
@@ -289,7 +286,7 @@ export function PayableForm({
                     setCurrency(event.target.value as Currency)
                   }
                 >
-                  {["USD", "LKR", "EUR", "GBP", "CAD"].map((value) => (
+                  {CURRENCY_CODES.map((value) => (
                     <option key={value}>{value}</option>
                   ))}
                 </select>
@@ -439,51 +436,15 @@ export function PayableForm({
               </label>
             )}
             {!order && (
-              <div className="rounded-lg border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold">
-                    Advance payment given now (Optional)
-                  </span>
-                  {total !== null && total > 0 && (
-                    <button
-                      type="button"
-                      className="text-[11px] font-medium text-accent hover:underline"
-                      onClick={() =>
-                        setAdvanceAmount(
-                          (Math.round(total / 2) / 100).toFixed(2),
-                        )
-                      }
-                    >
-                      Fill 50% advance
-                    </button>
-                  )}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs">
-                    <span className="block">Advance amount ({currency})</span>
-                    <input
-                      className="ui-field w-full font-mono"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      value={advanceAmount}
-                      onChange={(event) =>
-                        setAdvanceAmount(event.target.value)
-                      }
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span className="block">Advance paid on</span>
-                    <input
-                      className="ui-field w-full"
-                      type="date"
-                      value={advanceDate}
-                      onChange={(event) => setAdvanceDate(event.target.value)}
-                    />
-                  </label>
-                </div>
-              </div>
+              <AdvancePaymentSection
+                title="Advance payment given now (Optional)"
+                currency={currency}
+                amount={advanceAmount}
+                onAmountChange={setAdvanceAmount}
+                date={advanceDate}
+                onDateChange={setAdvanceDate}
+                totalCents={total}
+              />
             )}
             <p className="text-sm font-semibold">
               Total {total === null ? "—" : formatCents(total, currency)}

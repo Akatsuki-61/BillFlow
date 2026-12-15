@@ -28,6 +28,9 @@ import { useReportingData } from "@/context/ReportingContext";
 import { formatCents, formatDateDisplay, parseAmountToCents } from "@/lib/format";
 import { localDateKey } from "@/lib/visual-metrics";
 import { useToast } from "@/context/ToastContext";
+import { CURRENCY_CODES, INVOICE_TEMPLATE_OPTIONS } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
+import { InvoiceLineItemsEditor } from "./InvoiceFormSections";
 import type { Currency, InvoiceTemplateId } from "@/types/billing";
 import type {
   RecurringAutoStatus,
@@ -57,6 +60,7 @@ const CADENCE_LABELS: Record<RecurringCadence, string> = {
 
 export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
   const { showToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
   const { convert } = useReportingData();
   const { isElectron } = useDesktop();
   const {
@@ -533,56 +537,28 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                       const canTrash = Boolean(
                         isElectron && window.billflow?.trash,
                       );
-                      try {
-                        if (canTrash) {
-                          await window.billflow!.trash!.move("recurring", [
-                            rule.id,
-                          ]);
-                          await refresh(["recurringRules"]);
-                          let undone = false;
-                          showToast(`Moved "${rule.title}" to Trash.`, {
-                            type: "success",
-                            durationMs: 6000,
-                            action: {
-                              label: "Undo",
-                              onClick: () => {
-                                if (undone) return;
-                                undone = true;
-                                void (async () => {
-                                  try {
-                                    await window.billflow!.trash!.restore(
-                                      "recurring",
-                                      [rule.id],
-                                    );
-                                    await refresh(["recurringRules"]);
-                                    showToast(
-                                      `Restored "${rule.title}" from Trash.`,
-                                    );
-                                  } catch (err) {
-                                    showToast(
-                                      err instanceof Error
-                                        ? err.message
-                                        : "Could not restore recurring rule from Trash.",
-                                      "error",
-                                    );
-                                  }
-                                })();
-                              },
-                            },
-                          });
-                        } else {
-                          await deleteRecurringRule(rule.id);
-                          await refresh(["recurringRules"]);
-                          showToast(`Deleted "${rule.title}"`);
-                        }
-                      } catch (err) {
-                        showToast(
-                          err instanceof Error
-                            ? err.message
-                            : "Could not delete recurring rule.",
-                          "error",
-                        );
-                      }
+                      await trashWithUndo({
+                        kind: "recurring",
+                        ids: rule.id,
+                        label: `"${rule.title}"`,
+                        undoable: canTrash,
+                        movedMessage: canTrash
+                          ? `Moved "${rule.title}" to Trash.`
+                          : `Deleted "${rule.title}"`,
+                        remove: async () => {
+                          if (canTrash) {
+                            await window.billflow!.trash!.move("recurring", [
+                              rule.id,
+                            ]);
+                          } else {
+                            await deleteRecurringRule(rule.id);
+                          }
+                        },
+                        refresh: () => refresh(["recurringRules"]),
+                        errorFallback: "Could not delete recurring rule.",
+                        restoreErrorFallback:
+                          "Could not restore recurring rule from Trash.",
+                      });
                     }}
                     title={isElectron ? "Move rule to Trash" : "Delete rule"}
                   >
@@ -713,142 +689,63 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                   </label>
                 </div>
 
-                {/* Line Items */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-content-neutral-700">
-                      Retainer Line Items *
-                    </span>
-                    {catalogItems.length > 0 && (
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          const selected = catalogItems.find(
-                            (it) => it.id === e.target.value,
-                          );
-                          if (!selected) return;
-                          const converted = convert(selected.priceCents, selected.currency, formCurrency);
-                          if (converted === null) {
-                            showToast("Load exchange rates before adding this catalog item.", "error");
-                            return;
-                          }
-                          setFormItems((prev) => [
-                            ...prev.filter((r) => r.description.trim() !== ""),
-                            {
-                              id: crypto.randomUUID(),
-                              catalogId: selected.id,
-                              description: selected.title,
-                              quantity: 1,
-                              unitPrice: (converted / 100).toFixed(2),
-                            },
-                          ]);
-                        }}
-                        className="ui-field px-2.5 text-xs max-w-[220px]"
-                      >
-                        <option value="">+ Add from Catalog...</option>
-                        {catalogItems.map((item) => {
-                          const original = formatCents(item.priceCents, item.currency);
-                          const converted = convert(item.priceCents, item.currency, formCurrency);
-                          const price = item.currency === formCurrency
-                            ? original
-                            : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
-                          return <option key={item.id} value={item.id}>{item.title} ({price})</option>;
-                        })}
-                      </select>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {formItems.map((item, idx) => (
-                      <div key={item.id} className="grid grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          required
-                          value={item.description}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? { ...row, description: e.target.value }
-                                  : row,
-                              ),
-                            )
-                          }
-                          placeholder={`Retainer item #${idx + 1}`}
-                          className="ui-field col-span-6 px-3 text-xs"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          value={item.quantity}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? {
-                                      ...row,
-                                      quantity: Math.max(
-                                        1,
-                                        Number.parseInt(e.target.value, 10) || 1,
-                                      ),
-                                    }
-                                  : row,
-                              ),
-                            )
-                          }
-                          className="ui-field col-span-2 px-2 text-xs text-center"
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={item.unitPrice}
-                          onChange={(e) =>
-                            setFormItems((prev) =>
-                              prev.map((row) =>
-                                row.id === item.id
-                                  ? { ...row, unitPrice: e.target.value }
-                                  : row,
-                              ),
-                            )
-                          }
-                          className="ui-field col-span-3 px-2.5 text-xs text-right"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormItems((prev) =>
-                              prev.length > 1
-                                ? prev.filter((r) => r.id !== item.id)
-                                : prev,
-                            )
-                          }
-                          className="col-span-1 text-content-neutral-400 hover:text-content-rose-600 cursor-pointer flex justify-center"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="small"
-                    onClick={() =>
-                      setFormItems((prev) => [
-                        ...prev,
-                        {
-                          id: crypto.randomUUID(),
-                          description: "",
-                          quantity: 1,
-                          unitPrice: "0",
-                        },
-                      ])
+                <InvoiceLineItemsEditor
+                  variant="compact"
+                  title="Retainer Line Items"
+                  descriptionPlaceholder={(idx) => `Retainer item #${idx + 1}`}
+                  items={formItems}
+                  currency={formCurrency}
+                  catalogItems={catalogItems}
+                  formatCatalogOption={(item) => {
+                    const original = formatCents(item.priceCents, item.currency);
+                    const converted = convert(item.priceCents, item.currency, formCurrency);
+                    const price =
+                      item.currency === formCurrency
+                        ? original
+                        : `${original} → ${converted === null ? "rate unavailable" : formatCents(converted, formCurrency)}`;
+                    return `${item.title} (${price})`;
+                  }}
+                  onSelectCatalogItem={(id) => {
+                    const selected = catalogItems.find((it) => it.id === id);
+                    if (!selected) return;
+                    const converted = convert(selected.priceCents, selected.currency, formCurrency);
+                    if (converted === null) {
+                      showToast("Load exchange rates before adding this catalog item.", "error");
+                      return;
                     }
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Line Item</span>
-                  </Button>
-                </div>
+                    setFormItems((prev) => [
+                      ...prev.filter((r) => r.description.trim() !== ""),
+                      {
+                        id: crypto.randomUUID(),
+                        catalogId: selected.id,
+                        description: selected.title,
+                        quantity: 1,
+                        unitPrice: (converted / 100).toFixed(2),
+                      },
+                    ]);
+                  }}
+                  onUpdateItem={(id, patch) =>
+                    setFormItems((prev) =>
+                      prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+                    )
+                  }
+                  onAddItem={() =>
+                    setFormItems((prev) => [
+                      ...prev,
+                      {
+                        id: crypto.randomUUID(),
+                        description: "",
+                        quantity: 1,
+                        unitPrice: "0",
+                      },
+                    ])
+                  }
+                  onRemoveItem={(id) =>
+                    setFormItems((prev) =>
+                      prev.length > 1 ? prev.filter((r) => r.id !== id) : prev,
+                    )
+                  }
+                />
 
                 {/* Options */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -861,11 +758,11 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                       onChange={(e) => changeCurrency(e.target.value as Currency)}
                       className="ui-field w-full px-3 text-xs"
                     >
-                      <option value="USD">USD</option>
-                      <option value="EUR">EUR</option>
-                      <option value="LKR">LKR</option>
-                      <option value="GBP">GBP</option>
-                      <option value="CAD">CAD</option>
+                      {CURRENCY_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="space-y-1">
@@ -894,11 +791,11 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                       }
                       className="ui-field w-full px-3 text-xs"
                     >
-                      <option value="geometric-teal">Geometric Teal</option>
-                      <option value="executive-wave">Executive Wave</option>
-                      <option value="scarlet-modern">Scarlet Modern</option>
-                      <option value="apex-orange">Apex Orange</option>
-                      <option value="noir-crimson">Noir Crimson</option>
+                      {INVOICE_TEMPLATE_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="space-y-1">

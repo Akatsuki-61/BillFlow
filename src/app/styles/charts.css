@@ -58,10 +58,6 @@
   max-inline-size: 100%;
   margin-inline-start: auto;
 }
-.dashboard-widget .dashboard-insight {
-  border-radius: var(--ui-radius-card);
-  box-shadow: var(--ui-card-shadow);
-}
 
 .summary-value {
   font-size: clamp(32px, 2.9vw, 46px);
@@ -90,15 +86,6 @@
   border-radius: 9999px;
 }
 
-.pipeline-bar-active {
-  background: linear-gradient(
-    180deg,
-    var(--data-blue-deep) 0%,
-    var(--data-blue) 56%,
-    color-mix(in srgb, var(--data-blue), #ffffff 28%) 100%
-  );
-  box-shadow: 0 -4px 20px rgba(34, 116, 245, 0.22);
-}
 .pipeline-stage-active {
   background: linear-gradient(
     180deg,
@@ -182,16 +169,6 @@
     #22c55e,
     #38bdf8,
     #8b5cf6
-  );
-}
-.profile-accent-ring {
-  background: conic-gradient(
-    from 180deg,
-    var(--theme-accent-solid),
-    color-mix(in srgb, var(--theme-accent-solid), #f97316 42%),
-    color-mix(in srgb, var(--theme-accent-solid), #ffffff 42%),
-    var(--theme-accent),
-    var(--theme-accent-solid)
   );
 }
 

@@ -15,6 +15,7 @@ import { PROFILE_ACCENT_STYLES } from "@/components/profiles/ProfileAvatarTile";
 import type { AccentPreference } from "@/lib/theme";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
+import { INVOICE_TEMPLATE_OPTIONS } from "@/lib/options";
 import { MAX_BACKUP_BYTES } from "@/lib/backup-limits";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { formatDisplayVersion } from "@/lib/version";
@@ -96,50 +97,6 @@ const EncryptedBackupCard = dynamic(
 );
 
 type SettingsTab = "profile" | "invoices" | "ai" | "data" | "appearance";
-
-const INVOICE_TEMPLATE_OPTIONS: Array<{
-  id: InvoiceTemplateId;
-  name: string;
-  summary: string;
-  surfaceLabel: string;
-  color: string;
-}> = [
-  {
-    id: "geometric-teal",
-    name: "Geometric Teal",
-    summary: "Teal & slate header on white",
-    surfaceLabel: "Light",
-    color: "#00A887",
-  },
-  {
-    id: "executive-wave",
-    name: "Executive Wave",
-    summary: "Charcoal wave & amber table",
-    surfaceLabel: "Light",
-    color: "#EAA828",
-  },
-  {
-    id: "scarlet-modern",
-    name: "Scarlet Modern",
-    summary: "Split red header & dotted rows",
-    surfaceLabel: "Light",
-    color: "#E5252A",
-  },
-  {
-    id: "apex-orange",
-    name: "Apex Orange",
-    summary: "Orange header & grid table",
-    surfaceLabel: "Light",
-    color: "#F25C05",
-  },
-  {
-    id: "noir-crimson",
-    name: "Noir Crimson",
-    summary: "Dark page with red pill rows",
-    surfaceLabel: "Dark",
-    color: "#D9383A",
-  },
-];
 
 type ResetScope = "profile" | "application";
 
@@ -431,83 +388,92 @@ function SettingsContent() {
       );
     }
   };
-  const handleImportMode = async (mode: "replace" | "merge") => {
-    setImportMode(mode);
-    if (selectedDiskBackup && window.billflow?.settings?.preflightBackupFile) {
-      const version = ++importReadVersion.current;
-      setIsValidatingImport(true);
-      try {
-        const preview = await window.billflow.settings.preflightBackupFile(
-          selectedDiskBackup.token,
-          mode,
-        );
-        if (version === importReadVersion.current) {
-          setSelectedDiskBackup((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  importedClients: preview.importedClients,
-                  importedInvoices: preview.importedInvoices,
-                }
-              : prev,
-          );
-          setImportError(null);
-        }
-      } catch (error) {
-        if (version === importReadVersion.current)
-          setImportError(
-            error instanceof Error
-              ? error.message
-              : "Backup validation failed.",
-          );
-      } finally {
-        if (version === importReadVersion.current) setIsValidatingImport(false);
-      }
-      return;
-    }
-    if (!parsedImport) return;
+  const runVersionedBackupTask = async (
+    task: (isCurrent: () => boolean) => Promise<void>,
+    onError?: () => void,
+  ) => {
     const version = ++importReadVersion.current;
-    setIsValidatingImport(true);
-    try {
-      await window.billflow?.settings.preflight?.(parsedImport, mode);
-      if (version === importReadVersion.current) setImportError(null);
-    } catch (error) {
-      if (version === importReadVersion.current)
-        setImportError(
-          error instanceof Error ? error.message : "Backup validation failed.",
-        );
-    } finally {
-      if (version === importReadVersion.current) setIsValidatingImport(false);
-    }
-  };
-  const handleChooseDiskBackup = async () => {
-    if (!window.billflow?.settings?.chooseBackupFile) return;
-    const version = ++importReadVersion.current;
+    const isCurrent = () => version === importReadVersion.current;
     setIsValidatingImport(true);
     setImportError(null);
     try {
-      const chosen = await window.billflow.settings.chooseBackupFile(importMode);
-      if (version !== importReadVersion.current) return;
-      if (chosen.canceled) return;
-      setImportFile(null);
-      setParsedImport(null);
-      setSelectedDiskBackup({
-        token: chosen.token,
-        fileName: chosen.fileName,
-        importedClients: chosen.importedClients,
-        importedInvoices: chosen.importedInvoices,
-        receiptsCount: chosen.receiptsCount,
-      });
+      await task(isCurrent);
     } catch (error) {
-      if (version !== importReadVersion.current) return;
-      setSelectedDiskBackup(null);
+      if (!isCurrent()) return;
+      onError?.();
       setImportError(
         error instanceof Error ? error.message : "Backup validation failed.",
       );
     } finally {
-      if (version === importReadVersion.current) setIsValidatingImport(false);
+      if (isCurrent()) setIsValidatingImport(false);
     }
   };
+
+  const handleImportMode = async (mode: "replace" | "merge") => {
+    setImportMode(mode);
+    if (selectedDiskBackup && window.billflow?.settings?.preflightBackupFile) {
+      await runVersionedBackupTask(async (isCurrent) => {
+        const preview = await window.billflow!.settings.preflightBackupFile!(
+          selectedDiskBackup.token,
+          mode,
+        );
+        if (!isCurrent()) return;
+        setSelectedDiskBackup((prev) =>
+          prev
+            ? {
+                ...prev,
+                importedClients: preview.importedClients,
+                importedInvoices: preview.importedInvoices,
+              }
+            : prev,
+        );
+      });
+      return;
+    }
+    if (!parsedImport) return;
+    await runVersionedBackupTask(async () => {
+      await window.billflow?.settings.preflight?.(parsedImport, mode);
+    });
+  };
+
+  const selectDiskBackup = async (
+    loader: () => Promise<
+      | { canceled: true }
+      | {
+          canceled?: false;
+          token: string;
+          fileName: string;
+          importedClients: number;
+          importedInvoices: number;
+          receiptsCount: number;
+        }
+    >,
+  ) => {
+    await runVersionedBackupTask(
+      async (isCurrent) => {
+        const result = await loader();
+        if (!isCurrent() || result.canceled) return;
+        setImportFile(null);
+        setParsedImport(null);
+        setSelectedDiskBackup({
+          token: result.token,
+          fileName: result.fileName,
+          importedClients: result.importedClients,
+          importedInvoices: result.importedInvoices,
+          receiptsCount: result.receiptsCount,
+        });
+      },
+      () => setSelectedDiskBackup(null),
+    );
+  };
+
+  const handleChooseDiskBackup = async () => {
+    if (!window.billflow?.settings?.chooseBackupFile) return;
+    await selectDiskBackup(() =>
+      window.billflow!.settings.chooseBackupFile!(importMode),
+    );
+  };
+
   const handleDropDiskBackup = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDraggingBackup(false);
@@ -520,34 +486,11 @@ function SettingsContent() {
       setImportError("Backup staging is unavailable in this environment.");
       return;
     }
-    const version = ++importReadVersion.current;
-    setIsValidatingImport(true);
-    setImportError(null);
-    try {
-      const staged = await window.billflow.settings.stageBackupFile(
-        file,
-        importMode,
-      );
-      if (version !== importReadVersion.current) return;
-      setImportFile(null);
-      setParsedImport(null);
-      setSelectedDiskBackup({
-        token: staged.token,
-        fileName: staged.fileName,
-        importedClients: staged.importedClients,
-        importedInvoices: staged.importedInvoices,
-        receiptsCount: staged.receiptsCount,
-      });
-    } catch (error) {
-      if (version !== importReadVersion.current) return;
-      setSelectedDiskBackup(null);
-      setImportError(
-        error instanceof Error ? error.message : "Backup validation failed.",
-      );
-    } finally {
-      if (version === importReadVersion.current) setIsValidatingImport(false);
-    }
+    await selectDiskBackup(() =>
+      window.billflow!.settings.stageBackupFile!(file, importMode),
+    );
   };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -596,41 +539,25 @@ function SettingsContent() {
   };
 
   const handleConfirmImport = async () => {
-    if (selectedDiskBackup && window.billflow?.settings?.importBackupFile) {
-      setIsImporting(true);
-      try {
-        const res = await window.billflow.settings.importBackupFile(
-          selectedDiskBackup.token,
-          importMode,
-        );
-        await refreshWorkspace();
-        showToast(
-          `${importMode === "merge" ? "Merged" : "Restored"} ${res.importedClients} clients and ${res.importedInvoices} invoices.`,
-          "success",
-        );
-        setIsImportModalOpen(false);
-        setSelectedDiskBackup(null);
-        setImportFile(null);
-        setParsedImport(null);
-      } catch (err: unknown) {
-        const msg =
-          err instanceof Error ? err.message : "Could not import the backup.";
-        setImportError(msg);
-        showToast(msg, "error");
-      } finally {
-        setIsImporting(false);
-      }
-      return;
-    }
-    if (!parsedImport) return;
+    const useDisk = Boolean(
+      selectedDiskBackup && window.billflow?.settings?.importBackupFile,
+    );
+    if (!useDisk && !parsedImport) return;
     setIsImporting(true);
     try {
-      const res = await importData(parsedImport, importMode);
+      const res = useDisk
+        ? await window.billflow!.settings.importBackupFile!(
+            selectedDiskBackup!.token,
+            importMode,
+          )
+        : await importData(parsedImport!, importMode);
+      if (useDisk) await refreshWorkspace();
       showToast(
         `${importMode === "merge" ? "Merged" : "Restored"} ${res.importedClients} clients and ${res.importedInvoices} invoices.`,
         "success",
       );
       setIsImportModalOpen(false);
+      setSelectedDiskBackup(null);
       setImportFile(null);
       setParsedImport(null);
     } catch (err: unknown) {

@@ -51,10 +51,8 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* Unified Geometric Sans Typography (replaces legacy serif helpers across all screens) */
-.font-newspaper,
-.font-editorial-serif,
-.font-serif-heading {
+/* Unified Geometric Sans Typography */
+.font-newspaper {
   font-family:
     var(--font-inter),
     "Inter",
@@ -108,11 +106,11 @@ body {
     color var(--motion-fast) var(--motion-ease);
 }
 
-button[aria-expanded] > :is(.hairline-chevron-down, .lucide-chevron-down, .motion-chevron) {
+button[aria-expanded] > :is(.hairline-chevron-down, .motion-chevron) {
   transform: rotate(0deg);
 }
 
-button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down, .motion-chevron) {
+button[aria-expanded="true"] > :is(.hairline-chevron-down, .motion-chevron) {
   transform: rotate(180deg);
 }
 
@@ -141,21 +139,6 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
 
 .success-confirm-pulse {
   animation: success-confirm-pulse 420ms var(--ease-on-screen) both;
-}
-
-@keyframes mask-reveal-down {
-  from {
-    clip-path: inset(0 0 100% 0 round 12px);
-    opacity: 0.7;
-  }
-  to {
-    clip-path: inset(0 0 0 0 round 12px);
-    opacity: 1;
-  }
-}
-
-.mask-reveal-down {
-  animation: mask-reveal-down 210ms var(--ease-on-screen) both;
 }
 
 @keyframes vt-mask-reveal {
@@ -257,37 +240,6 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
   }
 }
 
-/* Lucide helpers follow the same restrained motion as the rest of the interface. */
-.icon-hover-scale {
-  transition:
-    transform var(--motion-normal) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-.icon-hover-scale:hover,
-.group:hover .icon-hover-scale {
-  transform: scale(1.05);
-}
-
-.icon-hover-rotate {
-  transition:
-    transform var(--motion-normal) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-.icon-hover-rotate:hover,
-.group:hover .icon-hover-rotate {
-  transform: rotate(6deg) scale(1.05);
-}
-
-.icon-hover-bounce {
-  transition:
-    transform var(--motion-normal) var(--motion-ease),
-    color var(--motion-fast) var(--motion-ease);
-}
-.icon-hover-bounce:hover,
-.group:hover .icon-hover-bounce {
-  transform: translateY(-1px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -298,10 +250,7 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .lucide-chevron-down,
   }
 
   :where(button, a, [role="button"], .motion-card),
-  :where(button, a) svg,
-  .icon-hover-scale,
-  .icon-hover-rotate,
-  .icon-hover-bounce {
+  :where(button, a) svg {
     transform: none !important;
     translate: none !important;
     scale: none !important;

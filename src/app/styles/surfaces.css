@@ -152,13 +152,6 @@
   width: 34px;
   height: 34px;
 }
-.zentra-circle-btn--elevated {
-  width: 34px;
-  height: 34px;
-}
-.zentra-circle-btn--elevated:hover {
-  color: var(--theme-accent);
-}
 
 /* Zentra Floating 3D Metric / Delta / Peak Pill Badge */
 .zentra-pill-badge {

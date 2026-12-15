@@ -185,46 +185,46 @@
     transform: translateY(-1.2px) rotate(-12deg);
   }
 }
-.workspace-nav button:not(:disabled) > :is(.hairline-bell, .lucide-bell) {
+.workspace-nav button:not(:disabled) > .hairline-bell {
   transform-origin: 50% 18%;
 }
-.workspace-nav button:not(:disabled) > :is(.hairline-sparkles, .lucide-sparkles) {
+.workspace-nav button:not(:disabled) > .hairline-sparkles {
   transform-origin: 50% 50%;
 }
-.workspace-nav button:not(:disabled) > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2) {
+.workspace-nav button:not(:disabled) > .hairline-sparkles path:nth-of-type(2) {
   transform-box: fill-box;
   transform-origin: center;
 }
-.workspace-nav :is(a, button):not(:disabled) > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) {
+.workspace-nav :is(a, button):not(:disabled) > .hairline-trash {
   transform-origin: 50% 62%;
   overflow: visible;
 }
-.workspace-nav :is(a, button):not(:disabled) > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1) {
+.workspace-nav :is(a, button):not(:disabled) > .hairline-trash path:nth-of-type(1) {
   transform-box: fill-box;
   transform-origin: 92% 100%;
 }
-.workspace-nav button:not(:disabled):hover > :is(.hairline-bell, .lucide-bell),
-.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-bell, .lucide-bell) {
+.workspace-nav button:not(:disabled):hover > .hairline-bell,
+.workspace-nav button:not(:disabled):focus-visible > .hairline-bell {
   animation: nav-bell-ring 620ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
-.workspace-nav button:not(:disabled):hover > :is(.hairline-search, .lucide-search),
-.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-search, .lucide-search) {
+.workspace-nav button:not(:disabled):hover > .hairline-search,
+.workspace-nav button:not(:disabled):focus-visible > .hairline-search {
   animation: nav-search-inspect 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.workspace-nav button:not(:disabled):hover > :is(.hairline-sparkles, .lucide-sparkles),
-.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-sparkles, .lucide-sparkles) {
+.workspace-nav button:not(:disabled):hover > .hairline-sparkles,
+.workspace-nav button:not(:disabled):focus-visible > .hairline-sparkles {
   animation: nav-sparkles-twinkle 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.workspace-nav button:not(:disabled):hover > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2),
-.workspace-nav button:not(:disabled):focus-visible > :is(.hairline-sparkles, .lucide-sparkles) path:nth-of-type(2) {
+.workspace-nav button:not(:disabled):hover > .hairline-sparkles path:nth-of-type(2),
+.workspace-nav button:not(:disabled):focus-visible > .hairline-sparkles path:nth-of-type(2) {
   animation: nav-sparkles-glint 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.workspace-nav :is(a, button):not(:disabled):hover > :is(.hairline-trash, .lucide-trash, .lucide-trash-2),
-.workspace-nav :is(a, button):not(:disabled):focus-visible > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) {
+.workspace-nav :is(a, button):not(:disabled):hover > .hairline-trash,
+.workspace-nav :is(a, button):not(:disabled):focus-visible > .hairline-trash {
   animation: nav-trash-tilt 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.workspace-nav :is(a, button):not(:disabled):hover > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1),
-.workspace-nav :is(a, button):not(:disabled):focus-visible > :is(.hairline-trash, .lucide-trash, .lucide-trash-2) path:nth-of-type(1) {
+.workspace-nav :is(a, button):not(:disabled):hover > .hairline-trash path:nth-of-type(1),
+.workspace-nav :is(a, button):not(:disabled):focus-visible > .hairline-trash path:nth-of-type(1) {
   animation: nav-trash-lid 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @media (forced-colors: active) {
@@ -234,16 +234,6 @@
   }
 }
 
-/* Global scrollbar hiding utility */
-.no-scrollbar {
-  -ms-overflow-style: none !important;
-  scrollbar-width: none !important;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-}
 .workspace-popover[data-motion-surface="menu"] {
   padding: 18px;
   border-radius: 22px;

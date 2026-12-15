@@ -11,6 +11,7 @@ import {
   ProfileAvatarTile,
 } from "@/components/profiles/ProfileAvatarTile";
 import { PROFILE_ROLE_LIST, type UpdateProfileInput } from "@/types/profiles";
+import { CURRENCY_OPTIONS } from "@/lib/options";
 import type { Currency } from "@/types/billing";
 import type { UpdateSettingsInput } from "@/types/settings";
 
@@ -18,14 +19,6 @@ export type WorkspaceProfileDraft = Pick<
   UpdateProfileInput,
   "name" | "role" | "avatar" | "accent" | "photoData"
 >;
-
-const CURRENCIES = [
-  ["USD", "US Dollar"],
-  ["EUR", "Euro"],
-  ["LKR", "Sri Lankan Rupee"],
-  ["GBP", "British Pound"],
-  ["CAD", "Canadian Dollar"],
-] as const;
 
 export function WorkspaceProfileFields({
   draft,
@@ -143,9 +136,9 @@ export function WorkspaceProfileFields({
               })
             }
           >
-            {CURRENCIES.map(([code, label]) => (
-              <option key={code} value={code}>
-                {code} · {label}
+            {CURRENCY_OPTIONS.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} · {c.name}
               </option>
             ))}
           </select>

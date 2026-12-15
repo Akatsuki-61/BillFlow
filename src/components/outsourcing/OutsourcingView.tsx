@@ -11,7 +11,14 @@ import { toPreviewInvoiceFromWorkOrder } from "./work-order-preview";
  * - Unified Trash (`/trash`): Soft-deletes work orders and vendors via `window.billflow.trash.move(...)` with a 6s Undo toast.
  */
 import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
-import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
+import { CURRENCY_OPTIONS } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
+import {
+  AdvancePaymentSection,
+  VendorPaymentDetailsCard,
+  openWorkOrderWhatsApp,
+  summarizeVendorOrdersByCurrency,
+} from "./outsourcing-shared";
 import {
   useReportingData,
   ReportingGuard,
@@ -22,11 +29,9 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { PayableForm } from "./PayableForm";
 import { PhoneField } from "@/components/ui/PhoneField";
-import { ImageUpload } from "@/components/ui/ImageUpload";
 import {
   openMessageDraft,
   smsDraft,
-  whatsAppDraft,
   type WhatsAppTarget,
 } from "@/lib/message-drafts";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
@@ -44,6 +49,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Code2,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -56,22 +62,22 @@ import {
   FileCheck,
   RotateCcw,
   MessageCircle,
-  Copy,
   Trash2,
   Eye,
 } from "@/components/icons";
 import { formatWorkOrderPaymentSummary } from "@/lib/payment-summary";
 
-import { Button, PageHeader, EmptyState } from "@/components/ui/Workspace";
+import {
+  Button,
+  PageHeader,
+  EmptyState,
+  SegmentedControl,
+} from "@/components/ui/Workspace";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
 import { m, useReducedMotion } from "motion/react";
-import {
-  SPRING_NAV_GLIDE,
-  SPRING_MENU_POPOVER,
-  listRowTransition,
-} from "@/lib/motion";
+import { SPRING_MENU_POPOVER, listRowTransition } from "@/lib/motion";
 import {
   useClients,
   useInvoices,
@@ -86,11 +92,7 @@ import { formatCents } from "@/lib/format";
 import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
 import type { VendorItem, WorkOrderItem } from "@/types/outsourcing";
 import type { Currency, InvoiceTemplateId } from "@/types/billing";
-import {
-  buildContractorWhatsAppMessage,
-  createWhatsAppPayloadFromWorkOrder,
-  normalizeWhatsAppPhone,
-} from "@/lib/whatsapp";
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp";
 import "./outsourcing.css";
 
 // Lazy-load the shared Invoice/Proposal/Voucher live preview modal so template
@@ -110,7 +112,7 @@ export type { VendorItem, WorkOrderItem };
 export default function OutsourcingView() {
   const reporting = useReportingData();
   const searchParams = useSearchParams();
-  const { clients, createClient } = useClients();
+  const { clients } = useClients();
   const { invoices } = useInvoices();
   const { tasks } = useTasks();
   const { isElectron, refresh } = useDesktop();
@@ -168,7 +170,6 @@ export default function OutsourcingView() {
     null,
   );
   const [editingVendor, setEditingVendor] = useState<VendorItem | null>(null);
-  const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   const [isVendorModalOpen, setIsVendorModalOpen] = useState(false);
   const [isWorkOrderModalOpen, setIsWorkOrderModalOpen] = useState(false);
   const [deletingWorkOrder, setDeletingWorkOrder] =
@@ -286,22 +287,6 @@ export default function OutsourcingView() {
   };
 
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-
-  // Add Client Form States with explicit validation
-  const [clientName, setClientName] = useState("");
-  const clientCategory = "Enterprise";
-  const [clientContactPerson, setClientContactPerson] = useState("");
-  const clientContactRole = "";
-  const [clientEmail, setClientEmail] = useState("");
-  const [clientPhone, setClientPhone] = useState("");
-  const [clientCurrency, setClientCurrency] = useState<Currency>(
-    activeCurrency || "USD",
-  );
-  const [clientDriveUrl, setClientDriveUrl] = useState("");
-  const [clientFormErrors, setClientFormErrors] = useState<
-    Record<string, string>
-  >({});
-  const [isSubmittingClient, setIsSubmittingClient] = useState(false);
 
   // New Work Order Form States
   const [woVendorId, setWoVendorId] = useState("");
@@ -422,6 +407,7 @@ export default function OutsourcingView() {
 
   // Shared stacked toast notifications
   const { showToast: pushToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
 
   // Show auto-dismissing toast feedback
   const showToast = (
@@ -437,99 +423,33 @@ export default function OutsourcingView() {
    */
   const confirmMoveToTrash = async () => {
     if (movingToTrash || !window.billflow?.trash) return;
-    if (deletingWorkOrder) {
-      const target = deletingWorkOrder;
-      setMovingToTrash(true);
-      try {
-        await window.billflow.trash.move("workOrder", [target.id]);
-        await refresh();
-        setDeletingWorkOrder(null);
-        let undone = false;
-        pushToast(`Moved work order "${target.scope}" to Trash.`, {
-          type: "success",
-          durationMs: 6000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (undone) return;
-              undone = true;
-              void (async () => {
-                try {
-                  await window.billflow!.trash!.restore("workOrder", [
-                    target.id,
-                  ]);
-                  await refresh();
-                  showToast(
-                    `Restored work order "${target.scope}" from Trash.`,
-                  );
-                } catch (err) {
-                  showToast(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not restore work order from Trash.",
-                    "error",
-                  );
-                }
-              })();
-            },
-          },
-        });
-      } catch (err) {
-        showToast(
-          err instanceof Error
-            ? err.message
-            : "Could not move work order to Trash.",
-          "error",
-        );
-      } finally {
-        setMovingToTrash(false);
-      }
-      return;
-    }
+    const isOrder = Boolean(deletingWorkOrder);
+    const target = deletingWorkOrder ?? deletingVendor;
+    if (!target) return;
+    const kind = isOrder ? "workOrder" : "vendor";
+    const label = isOrder
+      ? `work order "${(target as WorkOrderItem).scope}"`
+      : `contractor "${(target as VendorItem).name}"`;
 
-    if (deletingVendor) {
-      const target = deletingVendor;
-      setMovingToTrash(true);
-      try {
-        await window.billflow.trash.move("vendor", [target.id]);
-        await refresh();
-        setDeletingVendor(null);
-        let undone = false;
-        pushToast(`Moved contractor "${target.name}" to Trash.`, {
-          type: "success",
-          durationMs: 6000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (undone) return;
-              undone = true;
-              void (async () => {
-                try {
-                  await window.billflow!.trash!.restore("vendor", [target.id]);
-                  await refresh();
-                  showToast(`Restored contractor "${target.name}" from Trash.`);
-                } catch (err) {
-                  showToast(
-                    err instanceof Error
-                      ? err.message
-                      : "Could not restore contractor from Trash.",
-                    "error",
-                  );
-                }
-              })();
-            },
-          },
-        });
-      } catch (err) {
-        showToast(
-          err instanceof Error
-            ? err.message
-            : "Could not move contractor to Trash.",
-          "error",
-        );
-      } finally {
-        setMovingToTrash(false);
-      }
+    setMovingToTrash(true);
+    try {
+      await trashWithUndo({
+        kind,
+        ids: target.id,
+        label,
+        remove: async () => {
+          await window.billflow!.trash!.move(kind, [target.id]);
+        },
+        refresh: () => refresh(),
+        onAfterRemove: () => {
+          if (isOrder) setDeletingWorkOrder(null);
+          else setDeletingVendor(null);
+        },
+        errorFallback: `Could not move ${isOrder ? "work order" : "contractor"} to Trash.`,
+        restoreErrorFallback: `Could not restore ${isOrder ? "work order" : "contractor"} from Trash.`,
+      });
+    } finally {
+      setMovingToTrash(false);
     }
   };
 
@@ -789,17 +709,12 @@ export default function OutsourcingView() {
       return;
     }
 
-    const payload = createWhatsAppPayloadFromWorkOrder(
-      { ...order, vendorPhone: `+${normalizedPhone}` },
-      settings?.businessName,
-    );
     try {
-      await openMessageDraft(
-        whatsAppDraft(
-          normalizedPhone,
-          buildContractorWhatsAppMessage(payload),
-          target,
-        ),
+      await openWorkOrderWhatsApp(
+        order,
+        normalizedPhone,
+        target,
+        settings?.businessName,
       );
       showToast(`WhatsApp draft opened for +${normalizedPhone}.`);
     } catch (error) {
@@ -824,69 +739,6 @@ export default function OutsourcingView() {
     }
   };
 
-  // Submit handler for adding a new client
-  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    setClientFormErrors({});
-    const errors: Record<string, string> = {};
-
-    if (!clientName.trim()) {
-      errors.name = "Client name cannot be blank or contain only spaces";
-    }
-    const emailError = validateClientEmail(clientEmail);
-    if (emailError) errors.email = emailError;
-
-    if (Object.keys(errors).length > 0) {
-      setClientFormErrors(errors);
-      requestAnimationFrame(() =>
-        form
-          .querySelector<HTMLInputElement>(
-            errors.name ? '[name="name"]' : '[name="email"]',
-          )
-          ?.focus(),
-      );
-      return;
-    }
-    if (!form.reportValidity()) return;
-
-    setIsSubmittingClient(true);
-    try {
-      await createClient({
-        name: clientName.trim(),
-        category: clientCategory,
-        contactPerson: clientContactPerson.trim() || clientName.trim(),
-        contactRole: clientContactRole.trim() || undefined,
-        email: clientEmail.trim(),
-        phone: clientPhone.trim() || undefined,
-        currency: clientCurrency,
-        driveUrl: clientDriveUrl.trim() || undefined,
-      });
-
-      showToast("Saved client profile");
-      setClientName("");
-      setClientEmail("");
-      setClientPhone("");
-      setClientDriveUrl("");
-      setClientFormErrors({});
-      setIsClientModalOpen(false);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to save client";
-      const emailError = getClientEmailError(msg);
-      if (emailError) {
-        setClientFormErrors({ email: emailError });
-        requestAnimationFrame(() =>
-          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
-        );
-      } else {
-        showToast(msg, "error");
-      }
-    } finally {
-      setIsSubmittingClient(false);
-    }
-  };
-
-  // Submit handler for adding a reusable vendor profile
   // Submit handler for creating a per-job Work Order
   const handleCreateWorkOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1028,11 +880,8 @@ export default function OutsourcingView() {
     switch (type) {
       case "design":
         return <SlidersHorizontal className="text-text-body text-[13px]" />;
-      case "devops":
-        return <Code2 className="text-text-body text-[13px]" />;
       case "legal":
         return <FileText className="text-text-body text-[13px]" />;
-      case "development":
       default:
         return <Code2 className="text-text-body text-[13px]" />;
     }
@@ -1083,6 +932,17 @@ export default function OutsourcingView() {
     });
   }, [vendors, workOrders, searchQuery, statusFilter, showArchivedVendors]);
 
+  const headerTooltipHandlers = (kind: "payable" | "workorder") => ({
+    "aria-describedby":
+      headerTooltip?.kind === kind ? "outsourcing-header-tooltip" : undefined,
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) =>
+      openHeaderTooltip(kind, e.currentTarget),
+    onPointerLeave: () => setHeaderTooltip(null),
+    onFocus: (e: React.FocusEvent<HTMLElement>) =>
+      openHeaderTooltip(kind, e.currentTarget),
+    onBlur: () => setHeaderTooltip(null),
+  });
+
   return (
     <div className="workspace-page motion-page outsourcing-page-container">
       {/* Top Header */}
@@ -1091,19 +951,7 @@ export default function OutsourcingView() {
           <Button
             variant="secondary"
             title="Standalone Contractor Payable: Create an itemized payout voucher with line items, discounts, and payment links without needing a linked task."
-            aria-describedby={
-              headerTooltip?.kind === "payable"
-                ? "outsourcing-header-tooltip"
-                : undefined
-            }
-            onPointerEnter={(e) =>
-              openHeaderTooltip("payable", e.currentTarget)
-            }
-            onMouseEnter={(e) => openHeaderTooltip("payable", e.currentTarget)}
-            onPointerLeave={() => setHeaderTooltip(null)}
-            onMouseLeave={() => setHeaderTooltip(null)}
-            onFocus={(e) => openHeaderTooltip("payable", e.currentTarget)}
-            onBlur={() => setHeaderTooltip(null)}
+            {...headerTooltipHandlers("payable")}
             onClick={() => {
               setHeaderTooltip(null);
               setActiveTab("work-orders");
@@ -1118,21 +966,7 @@ export default function OutsourcingView() {
             variant="primary"
             type="button"
             title="Task-Linked Work Order: Delegate an active task from your Kanban board to a subcontractor with milestone due date and deliverable review tracking."
-            aria-describedby={
-              headerTooltip?.kind === "workorder"
-                ? "outsourcing-header-tooltip"
-                : undefined
-            }
-            onPointerEnter={(e) =>
-              openHeaderTooltip("workorder", e.currentTarget)
-            }
-            onMouseEnter={(e) =>
-              openHeaderTooltip("workorder", e.currentTarget)
-            }
-            onPointerLeave={() => setHeaderTooltip(null)}
-            onMouseLeave={() => setHeaderTooltip(null)}
-            onFocus={(e) => openHeaderTooltip("workorder", e.currentTarget)}
-            onBlur={() => setHeaderTooltip(null)}
+            {...headerTooltipHandlers("workorder")}
             onClick={() => {
               setHeaderTooltip(null);
               openNewWorkOrder();
@@ -1278,45 +1112,22 @@ export default function OutsourcingView() {
         {/* Section Header with Tab Switcher */}
         <div className="vendor-directory-header">
           <div className="space-y-1">
-            {/* View Switcher Tabs */}
-            <div
-              className="ui-segmented ui-segmented--compact"
-              role="group"
-              aria-label="Outsourcing section"
-            >
-              {(
-                [
-                  {
-                    id: "work-orders",
-                    label: `Payable Work Orders (${workOrders.length})`,
-                  },
-                  {
-                    id: "vendors",
-                    label: `Vendor Directory (${vendors.filter((v) => !v.archivedAt).length})`,
-                  },
-                ] as const
-              ).map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    aria-pressed={isActive}
-                    data-has-pill="true"
-                  >
-                    {isActive && (
-                      <m.span
-                        layoutId="outsourcing-main-tab-pill"
-                        transition={SPRING_NAV_GLIDE}
-                        className="ui-segmented-pill"
-                      />
-                    )}
-                    <span className="relative z-10">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedControl
+              label="Outsourcing section"
+              className="ui-segmented--compact"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
+                {
+                  value: "work-orders",
+                  label: `Payable Work Orders (${workOrders.length})`,
+                },
+                {
+                  value: "vendors",
+                  label: `Vendor Directory (${vendors.filter((v) => !v.archivedAt).length})`,
+                },
+              ]}
+            />
             <p className="vendor-directory-subtitle">
               {activeTab === "work-orders"
                 ? "Track contractor delivery and payments separately."
@@ -1351,39 +1162,17 @@ export default function OutsourcingView() {
               </button>
             )}
 
-            <div
-              className="ui-segmented ui-segmented--compact"
-              role="group"
-              aria-label="Payout status filter"
-            >
-              {(
-                [
-                  { id: "ALL", label: "All" },
-                  { id: "PENDING", label: "Pending" },
-                  { id: "PAID", label: "Paid" },
-                ] as const
-              ).map((item) => {
-                const isActive = statusFilter === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setStatusFilter(item.id)}
-                    aria-pressed={isActive}
-                    data-has-pill="true"
-                  >
-                    {isActive && (
-                      <m.span
-                        layoutId="outsourcing-status-pill"
-                        transition={SPRING_NAV_GLIDE}
-                        className="ui-segmented-pill"
-                      />
-                    )}
-                    <span className="relative z-10">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedControl
+              label="Payout status filter"
+              className="ui-segmented--compact"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "ALL", label: "All" },
+                { value: "PENDING", label: "Pending" },
+                { value: "PAID", label: "Paid" },
+              ]}
+            />
           </div>
         </div>
 
@@ -1675,25 +1464,8 @@ export default function OutsourcingView() {
               const linkedOrders = workOrders.filter(
                 (w) => w.vendorId === vendor.id,
               );
-              const totalsByCurrency = new Map<
-                string,
-                { agreed: number; paid: number; remaining: number }
-              >();
-              for (const order of linkedOrders) {
-                const entry = totalsByCurrency.get(order.currency) ?? {
-                  agreed: 0,
-                  paid: 0,
-                  remaining: 0,
-                };
-                const rem = remainingPayout(order);
-                entry.agreed += order.feeCents;
-                entry.paid += order.payoutAmountCents ?? 0;
-                entry.remaining += rem;
-                totalsByCurrency.set(order.currency, entry);
-              }
-              const currencySummaries = [...totalsByCurrency.entries()].sort(
-                ([a], [b]) => a.localeCompare(b),
-              );
+              const currencySummaries =
+                summarizeVendorOrdersByCurrency(linkedOrders);
               return (
                 <m.div
                   key={vendor.id}
@@ -1934,213 +1706,6 @@ export default function OutsourcingView() {
               showToast("Payable saved.");
             }}
           />
-        )}
-      </MotionPresence>
-      <MotionPresence>
-        {editingVendor && (
-          <Dialog width={620} onClose={() => setEditingVendor(null)}>
-            <form
-              className="app-dialog-form"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (!editingVendor.name.trim()) {
-                  showToast("Vendor name cannot be blank.", "error");
-                  return;
-                }
-                if (!editingVendor.service.trim()) {
-                  showToast("Primary service cannot be blank.", "error");
-                  return;
-                }
-                try {
-                  const vendor = await updateVendor(editingVendor.id, {
-                    name: editingVendor.name.trim(),
-                    service: editingVendor.service.trim(),
-                    iconType: editingVendor.iconType,
-                    email: editingVendor.email?.trim() || null,
-                    phone: editingVendor.phone?.trim() || null,
-                    billingAddress:
-                      editingVendor.billingAddress?.trim() || null,
-                    paymentDetails:
-                      editingVendor.paymentDetails?.trim() || null,
-                    notes: editingVendor.notes?.trim() || null,
-                    photoData: editingVendor.photoData ?? null,
-                  });
-                  if (selectedVendor?.id === vendor.id) {
-                    setSelectedVendor(vendor);
-                  }
-                  setEditingVendor(null);
-                  showToast("Vendor details saved.");
-                } catch (error) {
-                  showToast(
-                    error instanceof Error
-                      ? error.message
-                      : "Could not update the vendor.",
-                    "error",
-                  );
-                }
-              }}
-            >
-              <div className="app-dialog-header">
-                <h3>Edit vendor details</h3>
-              </div>
-              <div className="app-dialog-body">
-                <div className="app-dialog-section space-y-3 p-5">
-                  <label className="block space-y-1 text-xs">
-                    <span>
-                      Vendor / Contractor Name{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      className="ui-field w-full"
-                      value={editingVendor.name}
-                      onChange={(event) =>
-                        setEditingVendor({
-                          ...editingVendor,
-                          name: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block space-y-1 text-xs">
-                      <span>
-                        Primary Service / Specialty{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </span>
-                      <input
-                        type="text"
-                        required
-                        maxLength={160}
-                        className="ui-field w-full"
-                        value={editingVendor.service}
-                        onChange={(event) =>
-                          setEditingVendor({
-                            ...editingVendor,
-                            service: event.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span>Category</span>
-                      <select
-                        className="ui-field w-full"
-                        value={editingVendor.iconType}
-                        onChange={(event) =>
-                          setEditingVendor({
-                            ...editingVendor,
-                            iconType: event.target
-                              .value as VendorItem["iconType"],
-                          })
-                        }
-                      >
-                        <option value="development">
-                          Software Development
-                        </option>
-                        <option value="design">UI/UX Design</option>
-                        <option value="devops">DevOps &amp; Cloud</option>
-                        <option value="legal">Legal &amp; Compliance</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block space-y-1 text-xs">
-                      <span>Contractor Email</span>
-                      <input
-                        type="email"
-                        maxLength={120}
-                        placeholder="hello@colombocraft.lk"
-                        className="ui-field w-full"
-                        value={editingVendor.email || ""}
-                        onChange={(event) =>
-                          setEditingVendor({
-                            ...editingVendor,
-                            email: event.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                    <PhoneField
-                      label="Vendor phone"
-                      value={editingVendor.phone || ""}
-                      onChange={(phone) =>
-                        setEditingVendor({ ...editingVendor, phone })
-                      }
-                    />
-                  </div>
-                  <label className="block space-y-1 text-xs">
-                    <span>Billing address</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={1000}
-                      value={editingVendor.billingAddress || ""}
-                      onChange={(event) =>
-                        setEditingVendor({
-                          ...editingVendor,
-                          billingAddress: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="block space-y-1 text-xs">
-                    <span>Payment / Bank Details</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={3}
-                      maxLength={2000}
-                      placeholder="Bank name, account number, branch, SWIFT/IBAN, Wise or PayPal..."
-                      value={editingVendor.paymentDetails || ""}
-                      onChange={(event) =>
-                        setEditingVendor({
-                          ...editingVendor,
-                          paymentDetails: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="block space-y-1 text-xs">
-                    <span>Notes &amp; Capabilities</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={1000}
-                      value={editingVendor.notes || ""}
-                      onChange={(event) =>
-                        setEditingVendor({
-                          ...editingVendor,
-                          notes: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <ImageUpload
-                    label="Vendor photo"
-                    value={editingVendor.photoData}
-                    onChange={(photoData) =>
-                      setEditingVendor({ ...editingVendor, photoData })
-                    }
-                  />
-                </div>
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  onClick={() => setEditingVendor(null)}
-                >
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit">
-                  Save vendor
-                </Button>
-              </div>
-            </form>
-          </Dialog>
         )}
       </MotionPresence>
 
@@ -2533,41 +2098,18 @@ export default function OutsourcingView() {
                               {vendor.billingAddress}
                             </p>
                           )}
-                          {vendor.paymentDetails && (
-                            <div className="space-y-1.5 rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-content-neutral-900">
-                                  Payment / Bank Details
-                                </span>
-                                <Button
-                                  variant="ghost"
-                                  size="small"
-                                  type="button"
-                                  onClick={async () => {
-                                    try {
-                                      await navigator.clipboard.writeText(
-                                        vendor.paymentDetails || "",
-                                      );
-                                      showToast(
-                                        "Copied vendor payment details",
-                                      );
-                                    } catch {
-                                      showToast(
-                                        "Could not copy payment details",
-                                        "error",
-                                      );
-                                    }
-                                  }}
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                  Copy
-                                </Button>
-                              </div>
-                              <p className="whitespace-pre-line text-content-neutral-700 font-mono text-[11.5px]">
-                                {vendor.paymentDetails}
-                              </p>
-                            </div>
-                          )}
+                          <VendorPaymentDetailsCard
+                            title="Payment / Bank Details"
+                            paymentDetails={vendor.paymentDetails}
+                            onCopy={async (details) => {
+                              try {
+                                await navigator.clipboard.writeText(details);
+                                showToast("Copied vendor payment details");
+                              } catch {
+                                showToast("Could not copy payment details", "error");
+                              }
+                            }}
+                          />
                           <Button
                             variant="secondary"
                             size="small"
@@ -2595,65 +2137,39 @@ export default function OutsourcingView() {
                                 </button>
                               )}
                             </div>
-                            {(() => {
-                              const byCurrency = new Map<
-                                string,
-                                {
-                                  agreed: number;
-                                  paid: number;
-                                  remaining: number;
-                                }
-                              >();
-                              for (const order of orders) {
-                                const entry = byCurrency.get(
-                                  order.currency,
-                                ) ?? {
-                                  agreed: 0,
-                                  paid: 0,
-                                  remaining: 0,
-                                };
-                                entry.agreed += order.feeCents;
-                                entry.paid += order.payoutAmountCents ?? 0;
-                                entry.remaining += remainingPayout(order);
-                                byCurrency.set(order.currency, entry);
-                              }
-                              return [...byCurrency.entries()]
-                                .sort(([a], [b]) => a.localeCompare(b))
-                                .map(([currency, totals]) => (
-                                  <div
-                                    key={currency}
-                                    className="grid grid-cols-3 gap-2 rounded-lg border border-line-neutral-200 bg-surface px-2.5 py-2 tabular-nums"
-                                  >
-                                    <div>
-                                      <p className="text-[10.5px] text-content-neutral-500">
-                                        Total agreed ({currency})
-                                      </p>
-                                      <p className="font-mono font-semibold text-content-neutral-900">
-                                        {formatCents(totals.agreed, currency)}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="text-[10.5px] text-content-neutral-500">
-                                        Paid / Advance
-                                      </p>
-                                      <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                                        {formatCents(totals.paid, currency)}
-                                      </p>
-                                    </div>
-                                    <div>
-                                      <p className="text-[10.5px] text-content-neutral-500">
-                                        Still to pay
-                                      </p>
-                                      <p className="font-mono font-semibold text-amber-700 dark:text-amber-400">
-                                        {formatCents(
-                                          totals.remaining,
-                                          currency,
-                                        )}
-                                      </p>
-                                    </div>
+                            {summarizeVendorOrdersByCurrency(orders).map(
+                              ([currency, totals]) => (
+                                <div
+                                  key={currency}
+                                  className="grid grid-cols-3 gap-2 rounded-lg border border-line-neutral-200 bg-surface px-2.5 py-2 tabular-nums"
+                                >
+                                  <div>
+                                    <p className="text-[10.5px] text-content-neutral-500">
+                                      Total agreed ({currency})
+                                    </p>
+                                    <p className="font-mono font-semibold text-content-neutral-900">
+                                      {formatCents(totals.agreed, currency)}
+                                    </p>
                                   </div>
-                                ));
-                            })()}
+                                  <div>
+                                    <p className="text-[10.5px] text-content-neutral-500">
+                                      Paid / Advance
+                                    </p>
+                                    <p className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                                      {formatCents(totals.paid, currency)}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[10.5px] text-content-neutral-500">
+                                      Still to pay
+                                    </p>
+                                    <p className="font-mono font-semibold text-amber-700 dark:text-amber-400">
+                                      {formatCents(totals.remaining, currency)}
+                                    </p>
+                                  </div>
+                                </div>
+                              ),
+                            )}
                             {orders.length > 0 ? (
                               <div className="space-y-1.5 pt-1">
                                 {orders.map((order) => {
@@ -3047,23 +2563,15 @@ export default function OutsourcingView() {
                   )}
                   {!isCreatingNewVendorInline &&
                     woVendorId &&
-                    woVendorId !== "__new__" &&
-                    (() => {
-                      const linkedVendor = vendors.find(
-                        (v) => v.id === woVendorId,
-                      );
-                      if (!linkedVendor?.paymentDetails) return null;
-                      return (
-                        <div className="mt-2 rounded-xl border border-line-neutral-200 bg-surface-neutral-50 px-3 py-2 text-[11.5px]">
-                          <p className="font-semibold text-content-neutral-800">
-                            Linked Vendor Payment Details
-                          </p>
-                          <p className="mt-0.5 whitespace-pre-line font-mono text-content-neutral-600">
-                            {linkedVendor.paymentDetails}
-                          </p>
-                        </div>
-                      );
-                    })()}
+                    woVendorId !== "__new__" && (
+                      <VendorPaymentDetailsCard
+                        className="mt-2"
+                        title="Linked Vendor Payment Details"
+                        paymentDetails={
+                          vendors.find((v) => v.id === woVendorId)?.paymentDetails
+                        }
+                      />
+                    )}
                   {woFormErrors.vendor && (
                     <p className="text-content-rose-600 text-[11px] mt-1 font-medium">
                       {woFormErrors.vendor}
@@ -3229,95 +2737,34 @@ export default function OutsourcingView() {
                       }
                       className="ui-field w-full text-[12.5px] px-3 py-2 border border-border-muted rounded-xl focus:outline-none focus:ring-2 focus:ring-focus font-semibold"
                     >
-                      <option value="LKR">LKR (Rs.)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="GBP">GBP (£)</option>
-                      <option value="CAD">CAD (CA$)</option>
+                      {CURRENCY_OPTIONS.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.shortLabel}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
 
-                {/* Optional Vendor Advance Payment Given */}
-                <div className="rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-semibold text-text-secondary">
-                      Vendor Advance Payment Given (Optional)
-                    </span>
-                    {parseFloat(woFee) > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setWoAdvanceAmount(
-                            (Math.round(parseFloat(woFee) * 50) / 100).toFixed(
-                              2,
-                            ),
-                          )
-                        }
-                        className="text-[11px] font-medium text-accent hover:underline"
-                      >
-                        Fill 50% advance
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="outsourcing-view-advance-amount"
-                        className="block text-[11px] font-medium text-content-neutral-600 mb-1"
-                      >
-                        Advance Amount ({woCurrency})
-                      </label>
-                      <input
-                        id="outsourcing-view-advance-amount"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={woAdvanceAmount}
-                        onChange={(e) => setWoAdvanceAmount(e.target.value)}
-                        className="ui-field w-full text-[12.5px] px-3 py-1.5 border border-border-muted rounded-xl font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor="outsourcing-view-advance-paid-date"
-                        className="block text-[11px] font-medium text-content-neutral-600 mb-1"
-                      >
-                        Advance Paid Date
-                      </label>
-                      <input
-                        id="outsourcing-view-advance-paid-date"
-                        type="date"
-                        value={woAdvanceDate}
-                        onChange={(e) => setWoAdvanceDate(e.target.value)}
-                        className="ui-field w-full text-[12.5px] px-3 py-1.5 border border-border-muted rounded-xl"
-                      />
-                    </div>
-                  </div>
-                  {woFormErrors.advance && (
-                    <p className="text-content-rose-600 text-[11px]">
-                      {woFormErrors.advance}
-                    </p>
-                  )}
-                  {!woFormErrors.advance &&
-                    parseFloat(woAdvanceAmount) > 0 &&
-                    parseFloat(woFee) >= parseFloat(woAdvanceAmount) && (
-                      <p className="text-[11px] text-content-neutral-500">
-                        Remaining balance after advance:{" "}
-                        <strong className="font-mono text-content-neutral-800">
-                          {formatCents(
-                            Math.max(
-                              0,
-                              Math.round(parseFloat(woFee) * 100) -
-                                Math.round(parseFloat(woAdvanceAmount) * 100),
-                            ),
-                            woCurrency,
-                          )}
-                        </strong>
-                      </p>
-                    )}
-                </div>
+                <AdvancePaymentSection
+                  title="Vendor Advance Payment Given (Optional)"
+                  currency={woCurrency}
+                  amount={woAdvanceAmount}
+                  onAmountChange={setWoAdvanceAmount}
+                  date={woAdvanceDate}
+                  onDateChange={setWoAdvanceDate}
+                  totalCents={
+                    parseFloat(woFee) > 0
+                      ? Math.round(parseFloat(woFee) * 100)
+                      : null
+                  }
+                  error={woFormErrors.advance}
+                  showRemainingSummary
+                  amountInputId="outsourcing-view-advance-amount"
+                  dateInputId="outsourcing-view-advance-paid-date"
+                  amountLabel={`Advance Amount (${woCurrency})`}
+                  dateLabel="Advance Paid Date"
+                />
 
                 {/* Target Due Date & Delivery URL */}
                 <div className="grid grid-cols-2 gap-3.5">
@@ -3419,180 +2866,16 @@ export default function OutsourcingView() {
       </MotionPresence>
 
       <VendorProfileDialog
-        open={isVendorModalOpen}
-        onClose={() => setIsVendorModalOpen(false)}
+        open={isVendorModalOpen || Boolean(editingVendor)}
+        vendor={editingVendor}
+        onSaved={(saved) => {
+          if (selectedVendor?.id === saved.id) setSelectedVendor(saved);
+        }}
+        onClose={() => {
+          setIsVendorModalOpen(false);
+          setEditingVendor(null);
+        }}
       />
-
-      {/* Modal Dialog: Add Client */}
-      <MotionPresence>
-        {isClientModalOpen && (
-          <Dialog onClose={() => setIsClientModalOpen(false)} width={620}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-accent" />
-                <h3 className="outsourcing-modal-title">Add Client Profile</h3>
-              </div>
-            </div>
-            <form
-              onSubmit={handleAddClient}
-              noValidate
-              className="app-dialog-form"
-            >
-              <div className="app-dialog-body">
-                <div>
-                  <label
-                    htmlFor="outsourcing-client-name"
-                    className="block text-[12px] font-semibold text-text-secondary mb-1"
-                  >
-                    Client Organization Name{" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    id="outsourcing-client-name"
-                    name="name"
-                    required
-                    aria-invalid={Boolean(clientFormErrors.name)}
-                    aria-describedby={
-                      clientFormErrors.name
-                        ? "outsourcing-client-name-error"
-                        : undefined
-                    }
-                    placeholder="e.g. Lanka Horizon Travels (Pvt) Ltd"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
-                    className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus"
-                  />
-                  {clientFormErrors.name && (
-                    <p
-                      id="outsourcing-client-name-error"
-                      className="text-content-rose-600 text-[11px] mt-1"
-                    >
-                      {clientFormErrors.name}
-                    </p>
-                  )}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="outsourcing-client-email"
-                    className="block text-[12px] font-semibold text-text-secondary mb-1"
-                  >
-                    Email Address{" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="email"
-                    id="outsourcing-client-email"
-                    name="email"
-                    required
-                    aria-invalid={Boolean(clientFormErrors.email)}
-                    aria-describedby={
-                      clientFormErrors.email
-                        ? "outsourcing-client-email-error"
-                        : undefined
-                    }
-                    placeholder="finance@lankahorizon.lk"
-                    value={clientEmail}
-                    onChange={(e) => {
-                      const email = e.target.value;
-                      setClientEmail(email);
-                      if (clientFormErrors.email && !validateClientEmail(email))
-                        setClientFormErrors((previous) => ({
-                          ...previous,
-                          email: "",
-                        }));
-                    }}
-                    className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
-                  />
-                  {clientFormErrors.email && (
-                    <p
-                      id="outsourcing-client-email-error"
-                      className="text-content-rose-600 text-[11px] mt-1"
-                    >
-                      {clientFormErrors.email}
-                    </p>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="outsourcing-view-billing-currency"
-                      className="block text-[12px] font-semibold text-text-secondary mb-1"
-                    >
-                      Billing Currency
-                    </label>
-                    <select
-                      id="outsourcing-view-billing-currency"
-                      value={clientCurrency}
-                      onChange={(e) =>
-                        setClientCurrency(e.target.value as Currency)
-                      }
-                      className="ui-field w-full text-[12.5px] px-3 py-2 border border-border-muted rounded-xl"
-                    >
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="LKR">LKR (Rs.)</option>
-                      <option value="GBP">GBP (£)</option>
-                      <option value="CAD">CAD (CA$)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="outsourcing-view-contact-person"
-                      className="block text-[12px] font-semibold text-text-secondary mb-1"
-                    >
-                      Contact Person
-                    </label>
-                    <input
-                      id="outsourcing-view-contact-person"
-                      type="text"
-                      placeholder="e.g. Tharindu Silva"
-                      value={clientContactPerson}
-                      onChange={(e) => setClientContactPerson(e.target.value)}
-                      className="ui-field w-full text-[12.5px] px-3 py-2 border border-border-muted rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="work-order-client-link"
-                    className="block text-[12px] font-semibold text-text-secondary mb-1"
-                  >
-                    Client Resource Link / Drive Folder
-                  </label>
-                  <input
-                    id="work-order-client-link"
-                    type="url"
-                    placeholder="https://drive.google.com/drive/folders/..."
-                    value={clientDriveUrl}
-                    onChange={(e) => setClientDriveUrl(e.target.value)}
-                    className="ui-field w-full text-[12.5px] px-3 py-2 border border-border-muted rounded-xl"
-                  />
-                </div>
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => setIsClientModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingClient}
-                >
-                  {isSubmittingClient ? "Saving..." : "Save Client"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
-        )}
-      </MotionPresence>
 
       <MotionPresence>
         {(deletingWorkOrder || deletingVendor) && (
@@ -3918,16 +3201,11 @@ export default function OutsourcingView() {
                       },
                     });
                   }
-                  const payload = createWhatsAppPayloadFromWorkOrder(
-                    { ...whatsappPrompt.order, vendorPhone: formattedPhone },
+                  await openWorkOrderWhatsApp(
+                    whatsappPrompt.order,
+                    normalized,
+                    whatsappPrompt.target,
                     settings?.businessName,
-                  );
-                  await openMessageDraft(
-                    whatsAppDraft(
-                      normalized,
-                      buildContractorWhatsAppMessage(payload),
-                      whatsappPrompt.target,
-                    ),
                   );
                   setWhatsappPrompt(null);
                   setWhatsappPromptPhone("");

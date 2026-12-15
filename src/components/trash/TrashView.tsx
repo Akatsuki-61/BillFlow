@@ -144,24 +144,11 @@ function TrashViewContent({
     }
   }, [isElectron]);
 
-  const loadTrash = fetchTrash;
-
   useEffect(() => {
     if (!isElectron || !window.billflow?.trash) return;
-    const reqId = ++requestRef.current;
-    window.billflow.trash
-      .list()
-      .then((data) => {
-        if (reqId !== requestRef.current) return;
-        setError("");
-        setTrashData(data);
-      })
-      .catch((err: unknown) => {
-        if (reqId !== requestRef.current) return;
-        setError(
-          err instanceof Error ? err.message : "Could not load Trash items.",
-        );
-      });
+    const frameId = requestAnimationFrame(() => {
+      void fetchTrash();
+    });
 
     const handleLocked = () => {
       requestRef.current += 1;
@@ -182,6 +169,7 @@ function TrashViewContent({
     });
 
     return () => {
+      cancelAnimationFrame(frameId);
       requestRef.current += 1;
       unsubscribe?.();
       window.removeEventListener("billflow:workspace-locked", handleLocked);
@@ -271,7 +259,7 @@ function TrashViewContent({
       }
       const restoredKeys = new Set(targets.map((t) => `${t.kind}:${t.id}`));
       setSelectedKeys((prev) => prev.filter((k) => !restoredKeys.has(k)));
-      await Promise.all([loadTrash(), refresh()]);
+      await Promise.all([fetchTrash(), refresh()]);
       showToast(
         targets.length === 1
           ? "Item restored from Trash."
@@ -307,7 +295,7 @@ function TrashViewContent({
         setSelectedKeys((prev) => prev.filter((k) => !purgedKeys.has(k)));
         setConfirmPurgeTargets(null);
       }
-      await Promise.all([loadTrash(), refresh()]);
+      await Promise.all([fetchTrash(), refresh()]);
       showToast(
         deletedCount === 1
           ? "Permanently deleted 1 item."

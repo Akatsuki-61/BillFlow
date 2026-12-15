@@ -11,7 +11,7 @@ import React, {
   useCallback,
 } from "react";
 import Link from "next/link";
-import { AnimatePresence, m, MotionConfig } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";
 import {
   SPRING_NAV_GLIDE,
@@ -29,14 +29,6 @@ import {
   Moon,
   Monitor,
   ArrowUpRight,
-  Receipt,
-  Users,
-  ClipboardList,
-  Shapes,
-  CreditCard,
-  GitFork,
-  BarChart3,
-  LayoutGrid,
   X,
   Lock,
   UsersRound,
@@ -59,7 +51,6 @@ import { useWidgetContext } from "@/context/WidgetContext";
 import { useProfiles } from "@/context/ProfileContext";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import {
-  PROFILE_AVATAR_ICONS,
   PROFILE_ACCENT_STYLES,
   ProfileAvatarTile,
 } from "@/components/profiles/ProfileAvatarTile";
@@ -84,23 +75,17 @@ interface NavItem {
   id: string;
   name: string;
   href: string;
-  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }
 
 const mainNavItems: NavItem[] = [
-  { id: "dashboard", name: "Home", href: "/", icon: LayoutGrid },
-  { id: "invoices", name: "Invoices", href: "/invoices", icon: Receipt },
-  { id: "clients", name: "Clients", href: "/clients", icon: Users },
-  { id: "catalog", name: "Catalog", href: "/catalog", icon: Shapes },
-  { id: "tasks", name: "Tasks", href: "/tasks", icon: ClipboardList },
-  {
-    id: "outsourcing",
-    name: "Outsourcing",
-    href: "/outsourcing",
-    icon: GitFork,
-  },
-  { id: "expenses", name: "Expenses", href: "/expenses", icon: CreditCard },
-  { id: "analytics", name: "Analytics", href: "/analytics", icon: BarChart3 },
+  { id: "dashboard", name: "Home", href: "/" },
+  { id: "invoices", name: "Invoices", href: "/invoices" },
+  { id: "clients", name: "Clients", href: "/clients" },
+  { id: "catalog", name: "Catalog", href: "/catalog" },
+  { id: "tasks", name: "Tasks", href: "/tasks" },
+  { id: "outsourcing", name: "Outsourcing", href: "/outsourcing" },
+  { id: "expenses", name: "Expenses", href: "/expenses" },
+  { id: "analytics", name: "Analytics", href: "/analytics" },
 ];
 
 const creationCommands = [
@@ -161,6 +146,93 @@ type SearchResult = {
 const recordLink = (route: string, key: string, id: string) =>
   `${route}?${key}=${encodeURIComponent(id)}`;
 
+function NotificationItemRow({
+  title,
+  detail,
+  href,
+  isRead,
+  badge,
+  meta,
+  metaClassName = "text-xs font-medium tabular-nums text-content-neutral-900 shrink-0 text-right",
+  detailClassName = "text-[11.5px] text-content-neutral-600 truncate",
+  markReadLabel,
+  onNavigate,
+  onMarkRead,
+}: {
+  title: string;
+  detail: string;
+  href?: string;
+  isRead: boolean;
+  badge?: React.ReactNode;
+  meta?: string;
+  metaClassName?: string;
+  detailClassName?: string;
+  markReadLabel: string;
+  onNavigate: () => void;
+  onMarkRead: () => void;
+}) {
+  const body = (
+    <div className="min-w-0 flex-1 text-left">
+      <div className="flex items-center gap-1.5">
+        {!isRead && (
+          <span
+            aria-hidden="true"
+            className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
+          />
+        )}
+        <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
+          {title}
+        </p>
+        {badge}
+      </div>
+      <p className={detailClassName}>{detail}</p>
+    </div>
+  );
+
+  return (
+    <div
+      className={`w-full rounded-[12px] p-2.5 transition-colors ${
+        isRead
+          ? "bg-surface-neutral-50/50 opacity-65"
+          : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        {href ? (
+          <Link
+            href={href}
+            onClick={onNavigate}
+            className="min-w-0 flex-1 text-left"
+          >
+            {body}
+          </Link>
+        ) : (
+          body
+        )}
+        {meta && <span className={metaClassName}>{meta}</span>}
+      </div>
+      {!isRead && (
+        <div className="mt-1.5 flex justify-end">
+          <button
+            type="button"
+            title="Mark as read"
+            aria-label={markReadLabel}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onMarkRead();
+            }}
+            className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Check className="w-3 h-3" />
+            <span>Mark as read</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
@@ -188,8 +260,6 @@ export default function Sidebar() {
     openProfileGate,
     lockCurrentProfile,
   } = useProfiles();
-  const ActiveProfileIcon =
-    PROFILE_AVATAR_ICONS[activeProfile.avatar] ?? UsersRound;
   const activeProfileStyle =
     PROFILE_ACCENT_STYLES[activeProfile.accent] ?? PROFILE_ACCENT_STYLES.blue;
   const {
@@ -609,7 +679,6 @@ export default function Sidebar() {
   const trashActive = isNavActive(pathname, "/trash");
 
   return (
-    <MotionConfig reducedMotion="user">
       <header
         className={`workspace-nav w-full shrink-0 bg-canvas select-none z-30 ${dragClass}`}
       >
@@ -969,69 +1038,23 @@ export default function Sidebar() {
                     </div>
 
                     <div className="pt-2.5 space-y-2 max-h-[380px] overflow-y-auto">
-                      {activeAlerts.map((alert) => {
-                        const isRead = readNotificationSet.has(alert.id);
-                        return (
-                          <div
-                            key={alert.id}
-                            className={`w-full rounded-[12px] p-2.5 transition-colors ${
-                              isRead
-                                ? "bg-surface-neutral-50/50 opacity-65"
-                                : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <Link
-                                href={alert.href}
-                                onClick={() => setNotificationsOpen(false)}
-                                className="min-w-0 flex-1 text-left"
-                              >
-                                <div className="flex items-center gap-1.5">
-                                  {!isRead && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                                    />
-                                  )}
-                                  <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-                                    {alert.title}
-                                  </p>
-                                </div>
-                                <p className="text-[11.5px] text-content-neutral-600 truncate">
-                                  {alert.detail}
-                                </p>
-                              </Link>
-                              {alert.amount && (
-                                <span className="text-xs font-medium tabular-nums text-content-neutral-900 shrink-0 text-right">
-                                  {alert.amount}
-                                </span>
-                              )}
-                            </div>
-                            {!isRead && (
-                              <div className="mt-1.5 flex justify-end">
-                                <button
-                                  type="button"
-                                  title="Mark as read"
-                                  aria-label={`Mark ${alert.title} as read`}
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    const next = markNotificationRead(
-                                      alert.id,
-                                      activeProfile?.id,
-                                    );
-                                    setReadNotificationIds(next);
-                                  }}
-                                  className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Check className="w-3 h-3" />
-                                  <span>Mark as read</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {activeAlerts.map((alert) => (
+                        <NotificationItemRow
+                          key={alert.id}
+                          title={alert.title}
+                          detail={alert.detail}
+                          href={alert.href}
+                          isRead={readNotificationSet.has(alert.id)}
+                          meta={alert.amount}
+                          markReadLabel={`Mark ${alert.title} as read`}
+                          onNavigate={() => setNotificationsOpen(false)}
+                          onMarkRead={() =>
+                            setReadNotificationIds(
+                              markNotificationRead(alert.id, activeProfile?.id),
+                            )
+                          }
+                        />
+                      ))}
 
                       {inboxItems.length > 0 && (
                         <div
@@ -1057,28 +1080,25 @@ export default function Sidebar() {
                             </button>
                           </div>
                           {inboxItems.map((item) => {
-                            const isRead = readNotificationSet.has(item.id);
-                            const timeLabel = (() => {
-                              const ms = Date.parse(item.createdAt);
-                              return Number.isFinite(ms)
-                                ? new Date(ms).toLocaleTimeString([], {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })
-                                : "";
-                            })();
-                            const content = (
-                              <div className="min-w-0 flex-1 text-left">
-                                <div className="flex items-center gap-1.5">
-                                  {!isRead && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                                    />
-                                  )}
-                                  <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-                                    {item.title}
-                                  </p>
+                            const ms = Date.parse(item.createdAt);
+                            const timeLabel = Number.isFinite(ms)
+                              ? new Date(ms).toLocaleTimeString([], {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })
+                              : "";
+                            return (
+                              <NotificationItemRow
+                                key={item.id}
+                                title={item.title}
+                                detail={item.detail}
+                                href={item.href}
+                                isRead={readNotificationSet.has(item.id)}
+                                detailClassName="text-[11.5px] text-content-neutral-600 line-clamp-2"
+                                meta={timeLabel || undefined}
+                                metaClassName="text-[10.5px] tabular-nums text-content-neutral-400 shrink-0"
+                                markReadLabel={`Mark ${item.detail} as read`}
+                                badge={
                                   <span
                                     className={`ui-status-pill !py-0 !px-1.5 !text-[9.5px] ${
                                       item.deliveredVia === "native"
@@ -1090,62 +1110,17 @@ export default function Sidebar() {
                                       ? "Native"
                                       : "In-app"}
                                   </span>
-                                </div>
-                                <p className="text-[11.5px] text-content-neutral-600 line-clamp-2">
-                                  {item.detail}
-                                </p>
-                              </div>
-                            );
-                            return (
-                              <div
-                                key={item.id}
-                                className={`w-full rounded-[12px] p-2.5 transition-colors ${
-                                  isRead
-                                    ? "bg-surface-neutral-50/50 opacity-65"
-                                    : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
-                                }`}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  {item.href ? (
-                                    <Link
-                                      href={item.href}
-                                      onClick={() => setNotificationsOpen(false)}
-                                      className="min-w-0 flex-1 text-left"
-                                    >
-                                      {content}
-                                    </Link>
-                                  ) : (
-                                    content
-                                  )}
-                                  {timeLabel && (
-                                    <span className="text-[10.5px] tabular-nums text-content-neutral-400 shrink-0">
-                                      {timeLabel}
-                                    </span>
-                                  )}
-                                </div>
-                                {!isRead && (
-                                  <div className="mt-1.5 flex justify-end">
-                                    <button
-                                      type="button"
-                                      title="Mark as read"
-                                      aria-label={`Mark ${item.detail} as read`}
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        const next = markNotificationRead(
-                                          item.id,
-                                          activeProfile?.id,
-                                        );
-                                        setReadNotificationIds(next);
-                                      }}
-                                      className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Check className="w-3 h-3" />
-                                      <span>Mark as read</span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                                }
+                                onNavigate={() => setNotificationsOpen(false)}
+                                onMarkRead={() =>
+                                  setReadNotificationIds(
+                                    markNotificationRead(
+                                      item.id,
+                                      activeProfile?.id,
+                                    ),
+                                  )
+                                }
+                              />
                             );
                           })}
                         </div>
@@ -1183,82 +1158,14 @@ export default function Sidebar() {
                 className="relative w-[42px] h-[42px] p-[2px] rounded-full profile-iridescent-ring flex items-center justify-center cursor-pointer group transition-[transform,box-shadow] duration-200 hover:scale-105"
               >
                 <span className="relative w-full h-full rounded-full p-[1.5px] bg-canvas flex items-center justify-center">
-                <span
-                  className="relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
-                  style={{
-                    background: activeProfileStyle.bg,
-                    color: activeProfileStyle.iconColor,
-                  }}
-                >
-                  {/* Profile studio geometric contour artwork */}
-                  {!activeProfile.photoData && (
-                    <svg
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                      viewBox="0 0 100 100"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <circle
-                        cx="82"
-                        cy="18"
-                        r="34"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="2.2"
-                      />
-                      <circle
-                        cx="82"
-                        cy="18"
-                        r="54"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="1.6"
-                      />
-                      <path
-                        d="M-10 80 Q 42 58, 110 86"
-                        stroke={activeProfileStyle.patternStroke}
-                        strokeWidth="2.2"
-                      />
-                      <rect
-                        x="0"
-                        y="0"
-                        width="100"
-                        height="48"
-                        fill={`url(#${sheenId})`}
-                        opacity="0.22"
-                      />
-                      <defs>
-                        <linearGradient
-                          id={sheenId}
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop offset="0%" stopColor="#FFFFFF" />
-                          <stop
-                            offset="100%"
-                            stopColor="#FFFFFF"
-                            stopOpacity="0"
-                          />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                  )}
-                  {activeProfile.photoData ? (
-                    <Image
-                      unoptimized
-                      src={activeProfile.photoData}
-                      alt=""
-                      fill
-                      sizes="42px"
-                      className="z-10 object-cover"
-                    />
-                  ) : (
-                    <ActiveProfileIcon
-                      className="w-4 h-4 relative z-10"
-                      strokeWidth={2}
-                    />
-                  )}
-                </span>
+                  <ProfileAvatarTile
+                    avatar={activeProfile.avatar}
+                    photoData={activeProfile.photoData}
+                    accent={activeProfile.accent}
+                    size="sm"
+                    shape="circle"
+                    className="w-full h-full"
+                  />
                 </span>
 
                 {activeProfile.hasPassword && (
@@ -1381,51 +1288,32 @@ export default function Sidebar() {
                         </button>
                       )}
 
-                      <Link
-                        href="/settings"
-                        onClick={() => setProfileOpen(false)}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                          isNavActive(pathname, "/settings")
-                            ? "bg-surface-neutral-100 text-content-neutral-950"
-                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Settings className="w-4 h-4 text-content-neutral-500" />
-                          Settings
-                        </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                      </Link>
-                      <Link
-                        href="/trash"
-                        onClick={() => setProfileOpen(false)}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                          isNavActive(pathname, "/trash")
-                            ? "bg-surface-neutral-100 text-content-neutral-950"
-                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Trash2 className="w-4 h-4 text-content-neutral-500" />
-                          Trash
-                        </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                      </Link>
-                      <Link
-                        href="/support"
-                        onClick={() => setProfileOpen(false)}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                          isNavActive(pathname, "/support")
-                            ? "bg-surface-neutral-100 text-content-neutral-950"
-                            : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <HelpCircle className="w-4 h-4 text-content-neutral-500" />
-                          Support & Docs
-                        </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                      </Link>
+                      {[
+                        { href: "/settings", label: "Settings", Icon: Settings },
+                        { href: "/trash", label: "Trash", Icon: Trash2 },
+                        {
+                          href: "/support",
+                          label: "Support & Docs",
+                          Icon: HelpCircle,
+                        },
+                      ].map(({ href, label, Icon }) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          onClick={() => setProfileOpen(false)}
+                          className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
+                            isNavActive(pathname, href)
+                              ? "bg-surface-neutral-100 text-content-neutral-950"
+                              : "text-content-neutral-700 hover:bg-surface-neutral-100"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Icon className="w-4 h-4 text-content-neutral-500" />
+                            {label}
+                          </span>
+                          <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
+                        </Link>
+                      ))}
                       <button
                         type="button"
                         onClick={() => {
@@ -1463,6 +1351,5 @@ export default function Sidebar() {
           </div>
         </div>
       </header>
-    </MotionConfig>
   );
 }

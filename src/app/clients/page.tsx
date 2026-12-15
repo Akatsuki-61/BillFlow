@@ -8,6 +8,8 @@ import { ImageUpload } from "@/components/ui/ImageUpload";
 import { PhoneField } from "@/components/ui/PhoneField";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
+import { CURRENCY_OPTIONS } from "@/lib/options";
+import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { clientBalanceInCurrency } from "@/lib/client-balances";
 import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 
@@ -66,6 +68,363 @@ const ProjectMarginDrawer = dynamic(
     ),
   { ssr: false, loading: () => null },
 );
+
+interface ClientFormState {
+  name: string;
+  category: string;
+  contactPerson: string;
+  contactRole: string;
+  email: string;
+  phone: string;
+  whatsappPhone: string;
+  billingAddress: string;
+  relationshipNotes: string;
+  photoData: string | null;
+  currency: Currency;
+  driveUrl: string;
+}
+
+const emptyClientForm = (currency: Currency): ClientFormState => ({
+  name: "",
+  category: "Enterprise",
+  contactPerson: "",
+  contactRole: "",
+  email: "",
+  phone: "",
+  whatsappPhone: "",
+  billingAddress: "",
+  relationshipNotes: "",
+  photoData: null,
+  currency,
+  driveUrl: "",
+});
+
+function ClientFormModal({
+  mode,
+  data,
+  errors,
+  submitting,
+  onChange,
+  onClearEmailError,
+  onSubmit,
+  onClose,
+  draftAvailable,
+  onRestoreDraft,
+}: {
+  mode: "create" | "edit";
+  data: ClientFormState;
+  errors: Record<string, string>;
+  submitting: boolean;
+  onChange: (patch: Partial<ClientFormState>) => void;
+  onClearEmailError: () => void;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  onClose: () => void;
+  draftAvailable?: boolean;
+  onRestoreDraft?: () => void;
+}) {
+  const isEdit = mode === "edit";
+  const prefix = isEdit ? "edit-client" : "add-client";
+  const contactIdSuffix = isEdit ? "-2" : "";
+
+  return (
+    <Dialog onClose={onClose} width={620}>
+      <div className="app-dialog-header">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
+            <Building className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-content-neutral-900">
+              {isEdit ? "Edit Client Profile" : "Add New Client"}
+            </h3>
+            <p className="text-xs text-content-neutral-400">
+              {isEdit
+                ? "Update relationship details and default delivery location"
+                : "Create a new client profile in your local directory."}
+            </p>
+          </div>
+        </div>
+        {!isEdit && draftAvailable && onRestoreDraft && (
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={onRestoreDraft}
+              className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
+              title="Restore previously typed client draft"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore</span>
+            </Button>
+          </div>
+        )}
+      </div>
+      <form onSubmit={onSubmit} noValidate className="app-dialog-form">
+        <div className="app-dialog-body">
+          <div>
+            <label
+              htmlFor={`${prefix}-name`}
+              className="block mb-1.5 text-content-neutral-700 font-semibold"
+            >
+              {isEdit ? "Client Name" : "Client / Company Name"}{" "}
+              <span className="text-content-rose-500 font-bold">*</span>
+            </label>
+            <input
+              type="text"
+              id={`${prefix}-name`}
+              name="name"
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? `${prefix}-name-error` : undefined}
+              required
+              value={data.name}
+              onChange={(e) => onChange({ name: e.target.value })}
+              placeholder="e.g. Serendib Exports (Pvt) Ltd"
+              className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
+                errors.name
+                  ? "border-line-rose-400 bg-surface-rose-50/20"
+                  : "border-line-neutral-200"
+              }`}
+            />
+            {errors.name && (
+              <span
+                id={`${prefix}-name-error`}
+                className="text-content-rose-600 text-[11px] mt-1 block"
+              >
+                {errors.name}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor={`${prefix}-category`}
+                className="block mb-1.5 text-content-neutral-700 font-semibold"
+              >
+                Category
+              </label>
+              <select
+                id={`${prefix}-category`}
+                value={data.category}
+                onChange={(e) => onChange({ category: e.target.value })}
+                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+              >
+                {isEdit &&
+                  !CLIENT_CATEGORY_OPTIONS.includes(
+                    data.category as (typeof CLIENT_CATEGORY_OPTIONS)[number],
+                  ) &&
+                  data.category && (
+                    <option value={data.category}>{data.category}</option>
+                  )}
+                {CLIENT_CATEGORY_OPTIONS.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor={`${prefix}-currency`}
+                className="block mb-1.5 text-content-neutral-700 font-semibold"
+              >
+                Billing Currency{" "}
+                <span className="text-content-rose-500 font-bold">*</span>
+              </label>
+              <select
+                id={`${prefix}-currency`}
+                name={isEdit ? "currency" : undefined}
+                value={data.currency}
+                onChange={(e) =>
+                  onChange({ currency: e.target.value as Currency })
+                }
+                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+              >
+                {CURRENCY_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.fullLabel}
+                  </option>
+                ))}
+              </select>
+              {isEdit && (
+                <p className="text-[11px] text-content-neutral-400 mt-1">
+                  Default currency for new invoices. Existing invoices keep
+                  their issued currency.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor={`clients-content-contact-person${contactIdSuffix}`}
+                className="block mb-1.5 text-content-neutral-700 font-semibold"
+              >
+                Contact Person
+              </label>
+              <input
+                id={`clients-content-contact-person${contactIdSuffix}`}
+                type="text"
+                value={data.contactPerson}
+                onChange={(e) => onChange({ contactPerson: e.target.value })}
+                placeholder="e.g. Dilshan Perera"
+                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`clients-content-contact-role${contactIdSuffix}`}
+                className="block mb-1.5 text-content-neutral-700 font-semibold"
+              >
+                Contact Role
+              </label>
+              <input
+                id={`clients-content-contact-role${contactIdSuffix}`}
+                type="text"
+                value={data.contactRole}
+                onChange={(e) => onChange({ contactRole: e.target.value })}
+                placeholder="e.g. Managing Director"
+                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label
+                htmlFor={`${prefix}-email`}
+                className="block mb-1.5 text-content-neutral-700 font-semibold"
+              >
+                Email Address{" "}
+                <span className="text-content-rose-500 font-bold">*</span>
+              </label>
+              <input
+                type="email"
+                id={`${prefix}-email`}
+                name="email"
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={
+                  errors.email ? `${prefix}-email-error` : undefined
+                }
+                required
+                value={data.email}
+                onChange={(e) => {
+                  const email = e.target.value;
+                  onChange({ email });
+                  if (errors.email && !validateClientEmail(email)) {
+                    onClearEmailError();
+                  }
+                }}
+                placeholder="dilshan@serendibexports.lk"
+                className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
+              />
+              {errors.email && (
+                <span
+                  id={`${prefix}-email-error`}
+                  className="text-content-rose-600 text-[11px] mt-1 block"
+                >
+                  {errors.email}
+                </span>
+              )}
+            </div>
+
+            <PhoneField
+              label="Phone number"
+              value={data.phone}
+              onChange={(phone) => onChange({ phone })}
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <PhoneField
+              label="WhatsApp number"
+              value={data.whatsappPhone}
+              onChange={(whatsappPhone) => onChange({ whatsappPhone })}
+            />
+            <ImageUpload
+              label="Client photo"
+              value={data.photoData}
+              onChange={(photoData) => onChange({ photoData })}
+            />
+            <label className="space-y-1 text-xs">
+              <span>Billing address</span>
+              <textarea
+                className="ui-field w-full"
+                rows={2}
+                maxLength={1000}
+                placeholder="e.g. No. 42, Galle Road, Colombo 03"
+                value={data.billingAddress}
+                onChange={(e) => onChange({ billingAddress: e.target.value })}
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span>Relationship notes</span>
+              <textarea
+                className="ui-field w-full"
+                rows={2}
+                maxLength={4000}
+                value={data.relationshipNotes}
+                onChange={(e) =>
+                  onChange({ relationshipNotes: e.target.value })
+                }
+              />
+            </label>
+          </div>
+
+          <div>
+            <label
+              htmlFor={
+                isEdit
+                  ? "client-delivery-location"
+                  : "clients-content-google-drive-folder-link"
+              }
+              className="block mb-1.5 text-content-neutral-700 font-semibold"
+            >
+              {isEdit
+                ? "Default Delivery Location / Drive Folder Link"
+                : "Google Drive Folder Link"}
+            </label>
+            <input
+              id={
+                isEdit
+                  ? "client-delivery-location"
+                  : "clients-content-google-drive-folder-link"
+              }
+              type="url"
+              value={data.driveUrl}
+              onChange={(e) => onChange({ driveUrl: e.target.value })}
+              placeholder="https://drive.google.com/drive/folders/..."
+              className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
+            />
+            {isEdit && (
+              <p className="text-[11px] text-content-neutral-400 mt-1">
+                Updates default delivery location for future invoices. Existing
+                invoices preserve their historical delivery link and issued
+                snapshot.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="app-dialog-footer">
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" disabled={submitting}>
+            {submitting
+              ? "Saving..."
+              : isEdit
+                ? "Update Client Profile"
+                : "Save Client"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
 
 function ClientsContent() {
   const reporting = useReportingData();
@@ -135,24 +494,16 @@ function ClientsContent() {
 
 
   const { showToast: pushToast } = useToast();
+  const trashWithUndo = useTrashWithUndo();
+
+  const defaultClientCurrency = (settings?.defaultCurrency ||
+    activeCurrency ||
+    "USD") as Currency;
 
   // Add Client Form State
-  const [formData, setFormData] = useState({
-    name: "",
-    category: "Enterprise",
-    contactPerson: "",
-    contactRole: "",
-    email: "",
-    phone: "",
-    whatsappPhone: "",
-    billingAddress: "",
-    relationshipNotes: "",
-    photoData: null as string | null,
-    currency: (settings?.defaultCurrency ||
-      activeCurrency ||
-      "USD") as Currency,
-    driveUrl: "",
-  });
+  const [formData, setFormData] = useState<ClientFormState>(() =>
+    emptyClientForm(defaultClientCurrency),
+  );
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [isSubmittingClient, setIsSubmittingClient] = useState(false);
   const draftStore = useWorkspaceDraft("client");
@@ -228,22 +579,9 @@ function ClientsContent() {
   const [editingClient, setEditingClient] = useState<ClientWithStats | null>(
     null,
   );
-  const [editFormData, setEditFormData] = useState({
-    name: "",
-    category: "Enterprise",
-    contactPerson: "",
-    contactRole: "",
-    email: "",
-    phone: "",
-    whatsappPhone: "",
-    billingAddress: "",
-    relationshipNotes: "",
-    photoData: null as string | null,
-    currency: (settings?.defaultCurrency ||
-      activeCurrency ||
-      "USD") as Currency,
-    driveUrl: "",
-  });
+  const [editFormData, setEditFormData] = useState<ClientFormState>(() =>
+    emptyClientForm(defaultClientCurrency),
+  );
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>(
     {},
   );
@@ -263,25 +601,56 @@ function ClientsContent() {
     pushToast(message, type);
   };
 
-  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    setFormErrors({});
-
+  const validateAndFocusClientForm = (
+    form: HTMLFormElement,
+    data: ClientFormState,
+    setErrors: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+  ): boolean => {
+    setErrors({});
     const errors: Record<string, string> = {};
-    if (!formData.name.trim()) errors.name = "Client name is required";
-    const emailError = validateClientEmail(formData.email);
+    if (!data.name.trim()) errors.name = "Client name is required";
+    const emailError = validateClientEmail(data.email);
     if (emailError) errors.email = emailError;
 
     if (Object.keys(errors).length > 0) {
-      setFormErrors(errors);
+      setErrors(errors);
       requestAnimationFrame(() =>
         form
-          .querySelector<HTMLInputElement>(errors.name ? '[name="name"]' : '[name="email"]')
+          .querySelector<HTMLInputElement>(
+            errors.name ? '[name="name"]' : '[name="email"]',
+          )
           ?.focus(),
       );
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const handleClientSaveError = (
+    err: unknown,
+    fallback: string,
+    form: HTMLFormElement,
+    setErrors: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+  ) => {
+    const msg =
+      err && typeof err === "object" && "message" in err
+        ? String(err.message)
+        : fallback;
+    const emailError = getClientEmailError(msg);
+    if (emailError) {
+      setErrors({ email: emailError });
+      requestAnimationFrame(() =>
+        form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
+      );
+    } else {
+      showToast(msg, "error");
+    }
+  };
+
+  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (!validateAndFocusClientForm(form, formData, setFormErrors)) return;
 
     setIsSubmittingClient(true);
     try {
@@ -302,37 +671,10 @@ function ClientsContent() {
 
       await draftStore.clear();
       closeAddClientModal(false);
-      setFormData({
-        name: "",
-        category: "Enterprise",
-        contactPerson: "",
-        contactRole: "",
-        email: "",
-        phone: "",
-        whatsappPhone: "",
-        billingAddress: "",
-        relationshipNotes: "",
-        photoData: null as string | null,
-        currency: (settings?.defaultCurrency ||
-          activeCurrency ||
-          "USD") as Currency,
-        driveUrl: "",
-      });
+      setFormData(emptyClientForm(defaultClientCurrency));
       showToast(`Client "${created.name}" added successfully!`);
     } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Failed to add client";
-      const emailError = getClientEmailError(msg);
-      if (emailError) {
-        setFormErrors({ email: emailError });
-        requestAnimationFrame(() =>
-          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
-        );
-      } else {
-        showToast(msg, "error");
-      }
+      handleClientSaveError(err, "Failed to add client", form, setFormErrors);
     } finally {
       setIsSubmittingClient(false);
     }
@@ -361,22 +703,8 @@ function ClientsContent() {
     e.preventDefault();
     if (!editingClient) return;
     const form = e.currentTarget;
-    setEditFormErrors({});
-
-    const errors: Record<string, string> = {};
-    if (!editFormData.name.trim()) errors.name = "Client name is required";
-    const emailError = validateClientEmail(editFormData.email);
-    if (emailError) errors.email = emailError;
-
-    if (Object.keys(errors).length > 0) {
-      setEditFormErrors(errors);
-      requestAnimationFrame(() =>
-        form
-          .querySelector<HTMLInputElement>(errors.name ? '[name="name"]' : '[name="email"]')
-          ?.focus(),
-      );
+    if (!validateAndFocusClientForm(form, editFormData, setEditFormErrors))
       return;
-    }
 
     setIsSubmittingEdit(true);
     try {
@@ -399,19 +727,12 @@ function ClientsContent() {
       setEditingClient(null);
       showToast(`Client "${updated.name}" updated successfully!`);
     } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Failed to update client";
-      const emailError = getClientEmailError(msg);
-      if (emailError) {
-        setEditFormErrors({ email: emailError });
-        requestAnimationFrame(() =>
-          form.querySelector<HTMLInputElement>('[name="email"]')?.focus(),
-        );
-      } else {
-        showToast(msg, "error");
-      }
+      handleClientSaveError(
+        err,
+        "Failed to update client",
+        form,
+        setEditFormErrors,
+      );
     } finally {
       setIsSubmittingEdit(false);
     }
@@ -423,59 +744,39 @@ function ClientsContent() {
     const target = clientToDelete;
     const canTrash = Boolean(isElectron && window.billflow?.clients?.trash);
     try {
-      if (canTrash) {
-        await window.billflow!.clients.trash([target.id]);
-        await refresh();
-      } else {
-        await deleteClient(target.id);
-      }
-      setMenuTrigger(null);
-      if (selectedClientForHistory?.id === target.id) {
-        setSelectedClientForHistory(null);
-      }
-      if (marginDrawerClient?.id === target.id) {
-        setMarginDrawerClient(null);
-      }
-      setClientToDelete(null);
-      if (canTrash && window.billflow?.clients?.restore) {
-        let undone = false;
-        pushToast(`Moved "${target.name}" to Client Trash.`, {
-          type: "success",
-          durationMs: 6000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (undone) return;
-              undone = true;
-              void (async () => {
-                try {
-                  await window.billflow!.clients.restore([target.id]);
-                  await refresh();
-                  showToast(`Restored "${target.name}" from Trash.`);
-                } catch (err: unknown) {
-                  const msg =
-                    err && typeof err === "object" && "message" in err
-                      ? String(err.message)
-                      : "Failed to restore client";
-                  showToast(msg, "error");
-                }
-              })();
-            },
-          },
-        });
-      } else {
-        showToast(
-          canTrash
-            ? `Moved "${target.name}" to Client Trash.`
-            : `Client "${target.name}" removed from directory.`,
-        );
-      }
-    } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Failed to remove client";
-      showToast(msg, "error");
+      await trashWithUndo({
+        kind: "client",
+        ids: target.id,
+        label: `"${target.name}"`,
+        remove: async () => {
+          if (canTrash) {
+            await window.billflow!.clients.trash([target.id]);
+          } else {
+            await deleteClient(target.id);
+          }
+        },
+        refresh: canTrash ? () => refresh() : undefined,
+        restore:
+          canTrash && window.billflow?.clients?.restore
+            ? (ids) => window.billflow!.clients.restore(ids)
+            : undefined,
+        undoable: Boolean(canTrash && window.billflow?.clients?.restore),
+        onAfterRemove: () => {
+          setMenuTrigger(null);
+          if (selectedClientForHistory?.id === target.id) {
+            setSelectedClientForHistory(null);
+          }
+          if (marginDrawerClient?.id === target.id) {
+            setMarginDrawerClient(null);
+          }
+          setClientToDelete(null);
+        },
+        movedMessage: canTrash
+          ? `Moved "${target.name}" to Client Trash.`
+          : `Client "${target.name}" removed from directory.`,
+        errorFallback: "Failed to remove client",
+        restoreErrorFallback: "Failed to restore client",
+      });
     } finally {
       setIsDeletingClient(false);
     }
@@ -1090,609 +1391,42 @@ function ClientsContent() {
       {/* Add Client Modal */}
       <MotionPresence>
         {isAddModalOpen && (
-          <Dialog onClose={() => closeAddClientModal()} width={620}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
-                  <Building className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    Add New Client
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Create a new client profile in your local directory.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {draftStore.available && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={handleRestoreClientDraft}
-                    className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
-                    title="Restore previously typed client draft"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-            <form
-              onSubmit={handleAddClient}
-              noValidate
-              className="app-dialog-form"
-            >
-              <div className="app-dialog-body">
-                <div>
-                  <label
-                    htmlFor="add-client-name"
-                    className="block mb-1.5 text-content-neutral-700 font-semibold"
-                  >
-                    Client / Company Name{" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    id="add-client-name"
-                    name="name"
-                    aria-invalid={Boolean(formErrors.name)}
-                    aria-describedby={formErrors.name ? "add-client-name-error" : undefined}
-                    required
-                    value={formData.name}
-                    onChange={(e) =>
-                      setFormData({ ...formData, name: e.target.value })
-                    }
-                    placeholder="e.g. Serendib Exports (Pvt) Ltd"
-                    className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                      formErrors.name
-                        ? "border-line-rose-400 bg-surface-rose-50/20"
-                        : "border-line-neutral-200"
-                    }`}
-                  />
-                  {formErrors.name && (
-                    <span
-                      id="add-client-name-error"
-                      className="text-content-rose-600 text-[11px] mt-1 block"
-                    >
-                      {formErrors.name}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="add-client-category"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Category
-                    </label>
-                    <select
-                      id="add-client-category"
-                      value={formData.category}
-                      onChange={(e) =>
-                        setFormData({ ...formData, category: e.target.value })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      {CLIENT_CATEGORY_OPTIONS.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="add-client-currency"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Billing Currency{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <select
-                      id="add-client-currency"
-                      value={formData.currency}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          currency: e.target.value as Currency,
-                        })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      <option value="USD">USD ($ - US Dollar)</option>
-                      <option value="EUR">EUR (€ - Euro)</option>
-                      <option value="LKR">LKR (Rs. - Sri Lanka Rupee)</option>
-                      <option value="GBP">GBP (£ - British Pound)</option>
-                      <option value="CAD">CAD (CA$ - Canadian Dollar)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="clients-content-contact-person" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Contact Person
-                    </label>
-                    <input id="clients-content-contact-person"
-                      type="text"
-                      value={formData.contactPerson}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          contactPerson: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Dilshan Perera"
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="clients-content-contact-role" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Contact Role
-                    </label>
-                    <input id="clients-content-contact-role"
-                      type="text"
-                      value={formData.contactRole}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          contactRole: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Managing Director"
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="add-client-email"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Email Address{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="email"
-                      id="add-client-email"
-                      name="email"
-                      aria-invalid={Boolean(formErrors.email)}
-                      aria-describedby={formErrors.email ? "add-client-email-error" : undefined}
-                      required
-                      value={formData.email}
-                      onChange={(e) => {
-                        const email = e.target.value;
-                        setFormData({ ...formData, email });
-                        if (formErrors.email && !validateClientEmail(email))
-                          setFormErrors((previous) => ({ ...previous, email: "" }));
-                      }}
-                      placeholder="dilshan@serendibexports.lk"
-                      className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
-                    />
-                    {formErrors.email && (
-                      <span
-                        id="add-client-email-error"
-                        className="text-content-rose-600 text-[11px] mt-1 block"
-                      >
-                        {formErrors.email}
-                      </span>
-                    )}
-                  </div>
-
-                  <PhoneField
-                    label="Phone number"
-                    value={formData.phone}
-                    onChange={(phone) =>
-                      setFormData((previous) => ({ ...previous, phone }))
-                    }
-                  />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <PhoneField
-                    label="WhatsApp number"
-                    value={formData.whatsappPhone}
-                    onChange={(whatsappPhone) =>
-                      setFormData((previous) => ({
-                        ...previous,
-                        whatsappPhone,
-                      }))
-                    }
-                  />
-                  <ImageUpload
-                    label="Client photo"
-                    value={formData.photoData}
-                    onChange={(photoData) =>
-                      setFormData((previous) => ({ ...previous, photoData }))
-                    }
-                  />
-                  <label className="space-y-1 text-xs">
-                    <span>Billing address</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={1000}
-                      placeholder="e.g. No. 42, Galle Road, Colombo 03"
-                      value={formData.billingAddress}
-                      onChange={(event) =>
-                        setFormData((previous) => ({
-                          ...previous,
-                          billingAddress: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span>Relationship notes</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={4000}
-                      value={formData.relationshipNotes}
-                      onChange={(event) =>
-                        setFormData((previous) => ({
-                          ...previous,
-                          relationshipNotes: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                </div>
-
-                <div>
-                  <label htmlFor="clients-content-google-drive-folder-link" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                    Google Drive Folder Link
-                  </label>
-                  <input id="clients-content-google-drive-folder-link"
-                    type="url"
-                    value={formData.driveUrl}
-                    onChange={(e) =>
-                      setFormData({ ...formData, driveUrl: e.target.value })
-                    }
-                    placeholder="https://drive.google.com/drive/folders/..."
-                    className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                  />
-                </div>
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => closeAddClientModal()}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingClient}
-                >
-                  {isSubmittingClient ? "Saving..." : "Save Client"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <ClientFormModal
+            mode="create"
+            data={formData}
+            errors={formErrors}
+            submitting={isSubmittingClient}
+            onChange={(patch) =>
+              setFormData((prev) => ({ ...prev, ...patch }))
+            }
+            onClearEmailError={() =>
+              setFormErrors((prev) => ({ ...prev, email: "" }))
+            }
+            onSubmit={handleAddClient}
+            onClose={() => void closeAddClientModal()}
+            draftAvailable={draftStore.available}
+            onRestoreDraft={handleRestoreClientDraft}
+          />
         )}
       </MotionPresence>
 
       {/* Edit Client Modal */}
       <MotionPresence>
         {editingClient && (
-          <Dialog onClose={() => setEditingClient(null)} width={620}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
-                  <Building className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    Edit Client Profile
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Update relationship details and default delivery location
-                  </p>
-                </div>
-              </div>
-            </div>
-            <form
-              onSubmit={handleUpdateClient}
-              noValidate
-              className="app-dialog-form"
-            >
-              <div className="app-dialog-body">
-                <div>
-                  <label
-                    htmlFor="edit-client-name"
-                    className="block mb-1.5 text-content-neutral-700 font-semibold"
-                  >
-                    Client Name{" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    id="edit-client-name"
-                    name="name"
-                    aria-invalid={Boolean(editFormErrors.name)}
-                    aria-describedby={editFormErrors.name ? "edit-client-name-error" : undefined}
-                    required
-                    value={editFormData.name}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        name: e.target.value,
-                      })
-                    }
-                    placeholder="e.g. Serendib Exports (Pvt) Ltd"
-                    className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                      editFormErrors.name
-                        ? "border-line-rose-400 bg-surface-rose-50/20"
-                        : "border-line-neutral-200"
-                    }`}
-                  />
-                  {editFormErrors.name && (
-                    <span
-                      id="edit-client-name-error"
-                      className="text-content-rose-600 text-[11px] mt-1 block"
-                    >
-                      {editFormErrors.name}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="edit-client-category"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Category
-                    </label>
-                    <select
-                      id="edit-client-category"
-                      value={editFormData.category}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          category: e.target.value,
-                        })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      {!CLIENT_CATEGORY_OPTIONS.includes(
-                        editFormData.category as (typeof CLIENT_CATEGORY_OPTIONS)[number],
-                      ) &&
-                        editFormData.category && (
-                          <option value={editFormData.category}>
-                            {editFormData.category}
-                          </option>
-                        )}
-                      {CLIENT_CATEGORY_OPTIONS.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="edit-client-currency"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Billing Currency{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <select
-                      id="edit-client-currency"
-                      name="currency"
-                      value={editFormData.currency}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          currency: e.target.value as Currency,
-                        })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      <option value="USD">USD ($ - US Dollar)</option>
-                      <option value="EUR">EUR (€ - Euro)</option>
-                      <option value="LKR">LKR (Rs. - Sri Lanka Rupee)</option>
-                      <option value="GBP">GBP (£ - British Pound)</option>
-                      <option value="CAD">CAD (CA$ - Canadian Dollar)</option>
-                    </select>
-                    <p className="text-[11px] text-content-neutral-400 mt-1">
-                      Default currency for new invoices. Existing invoices keep
-                      their issued currency.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="clients-content-contact-person-2" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Contact Person
-                    </label>
-                    <input id="clients-content-contact-person-2"
-                      type="text"
-                      value={editFormData.contactPerson}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          contactPerson: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Dilshan Perera"
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="clients-content-contact-role-2" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Contact Role
-                    </label>
-                    <input id="clients-content-contact-role-2"
-                      type="text"
-                      value={editFormData.contactRole}
-                      onChange={(e) =>
-                        setEditFormData({
-                          ...editFormData,
-                          contactRole: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Managing Director"
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="edit-client-email"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Email Address{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <input
-                      type="email"
-                      id="edit-client-email"
-                      name="email"
-                      aria-invalid={Boolean(editFormErrors.email)}
-                      aria-describedby={editFormErrors.email ? "edit-client-email-error" : undefined}
-                      required
-                      value={editFormData.email}
-                      onChange={(e) => {
-                        const email = e.target.value;
-                        setEditFormData({ ...editFormData, email });
-                        if (editFormErrors.email && !validateClientEmail(email))
-                          setEditFormErrors((previous) => ({ ...previous, email: "" }));
-                      }}
-                      placeholder="dilshan@serendibexports.lk"
-                      className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
-                    />
-                    {editFormErrors.email && (
-                      <span
-                        id="edit-client-email-error"
-                        className="text-content-rose-600 text-[11px] mt-1 block"
-                      >
-                        {editFormErrors.email}
-                      </span>
-                    )}
-                  </div>
-
-                  <PhoneField
-                    label="Phone number"
-                    value={editFormData.phone}
-                    onChange={(phone) =>
-                      setEditFormData((previous) => ({ ...previous, phone }))
-                    }
-                  />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <PhoneField
-                    label="WhatsApp number"
-                    value={editFormData.whatsappPhone}
-                    onChange={(whatsappPhone) =>
-                      setEditFormData((previous) => ({
-                        ...previous,
-                        whatsappPhone,
-                      }))
-                    }
-                  />
-                  <ImageUpload
-                    label="Client photo"
-                    value={editFormData.photoData}
-                    onChange={(photoData) =>
-                      setEditFormData((previous) => ({
-                        ...previous,
-                        photoData,
-                      }))
-                    }
-                  />
-                  <label className="space-y-1 text-xs">
-                    <span>Billing address</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={1000}
-                      placeholder="e.g. No. 42, Galle Road, Colombo 03"
-                      value={editFormData.billingAddress}
-                      onChange={(event) =>
-                        setEditFormData((previous) => ({
-                          ...previous,
-                          billingAddress: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="space-y-1 text-xs">
-                    <span>Relationship notes</span>
-                    <textarea
-                      className="ui-field w-full"
-                      rows={2}
-                      maxLength={4000}
-                      value={editFormData.relationshipNotes}
-                      onChange={(event) =>
-                        setEditFormData((previous) => ({
-                          ...previous,
-                          relationshipNotes: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                </div>
-
-                <div>
-                  <label htmlFor="client-delivery-location" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                    Default Delivery Location / Drive Folder Link
-                  </label>
-                  <input id="client-delivery-location"
-                    type="url"
-                    value={editFormData.driveUrl}
-                    onChange={(e) =>
-                      setEditFormData({
-                        ...editFormData,
-                        driveUrl: e.target.value,
-                      })
-                    }
-                    placeholder="https://drive.google.com/drive/folders/..."
-                    className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                  />
-                  <p className="text-[11px] text-content-neutral-400 mt-1">
-                    Updates default delivery location for future invoices.
-                    Existing invoices preserve their historical delivery link
-                    and issued snapshot.
-                  </p>
-                </div>
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => setEditingClient(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingEdit}
-                >
-                  {isSubmittingEdit ? "Saving..." : "Update Client Profile"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <ClientFormModal
+            mode="edit"
+            data={editFormData}
+            errors={editFormErrors}
+            submitting={isSubmittingEdit}
+            onChange={(patch) =>
+              setEditFormData((prev) => ({ ...prev, ...patch }))
+            }
+            onClearEmailError={() =>
+              setEditFormErrors((prev) => ({ ...prev, email: "" }))
+            }
+            onSubmit={handleUpdateClient}
+            onClose={() => setEditingClient(null)}
+          />
         )}
       </MotionPresence>
 

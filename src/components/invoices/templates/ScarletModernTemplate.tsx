@@ -1,8 +1,12 @@
 "use client";
 
 import { InvoiceSupplement } from "./InvoiceSupplement";
-import { Phone, Mail, MapPin } from "@/components/icons";
-import { getTemplateDocumentLabels, type InvoiceTemplateProps } from "./types";
+import {
+  TemplateContactBar,
+  TemplateMetaRows,
+  TemplateRecipientHeader,
+} from "./shared";
+import { prepareTemplateModel, type InvoiceTemplateProps } from "./types";
 
 export function ScarletModernTemplate({
   invoice,
@@ -15,69 +19,32 @@ export function ScarletModernTemplate({
   formatMoney,
   formatDate,
 }: InvoiceTemplateProps) {
-  const labels = getTemplateDocumentLabels(documentKind);
-  const contactPerson = invoice.clientContactPerson || client?.contactPerson;
-  const subtotalCents =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items.reduce(
-          (sum, item) => sum + item.quantity * item.unitPriceCents,
-          0,
-        )
-      : invoice.amountCents;
-
-  const paidCents =
-    invoice.payments && invoice.payments.length > 0
-      ? invoice.payments
-          .filter((payment) => !payment.correction)
-          .reduce((sum, p) => sum + p.amountCents, 0)
-      : invoice.paidCents || 0;
-
-  const balanceDueCents = Math.max(0, invoice.amountCents - paidCents);
-
-  const displayItems =
-    invoice.items && invoice.items.length > 0
-      ? invoice.items
-      : [
-          {
-            description: "Professional Services & Development Sprint",
-            quantity: 1,
-            unitPriceCents: invoice.amountCents,
-          },
-        ];
+  const {
+    labels,
+    contactPerson,
+    subtotalCents,
+    paidCents,
+    balanceDueCents,
+    displayItems,
+  } = prepareTemplateModel(invoice, client, documentKind);
 
   return (
     <div
       id="invoice-document-sheet"
       className="w-full max-w-[720px] bg-white text-[#1F242D] rounded-sm shadow-xl min-h-[1020px] relative overflow-hidden select-text border border-black/5 flex flex-col font-sans"
     >
-      {/* 1. TOP SPLIT GEOMETRIC HEADER */}
       <div className="relative w-full h-[125px] overflow-hidden select-none">
-        {/* Background SVG Polygons */}
         <div className="absolute inset-0 pointer-events-none z-0">
-          <svg
-            viewBox="0 0 720 125"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full"
-            preserveAspectRatio="none"
-          >
-            {/* Left Dark Slate Polygon */}
+          <svg viewBox="0 0 720 125" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full" preserveAspectRatio="none">
             <polygon points="0,0 295,0 380,125 0,125" fill="#1E2229" />
-            {/* Right Vibrant Crimson Red Polygon */}
             <polygon points="295,0 720,0 720,125 380,125" fill="#E5252A" />
           </svg>
         </div>
 
-        {/* Content Over Header */}
         <div className="relative z-10 flex justify-between items-center h-full px-8 text-white">
-          {/* Left: Brand Identity */}
           <div className="flex items-center gap-3.5 max-w-[280px]">
             <div className="w-10 h-10 rounded-lg bg-[#E5252A] flex items-center justify-center p-2 shadow-sm flex-shrink-0">
-              <img
-                src="/brand/logo-white.png"
-                alt="Logo"
-                className="w-6 h-6 object-contain"
-              />
+              <img src="/brand/logo-white.png" alt="Logo" className="w-6 h-6 object-contain" />
             </div>
             <div className="min-w-0">
               <h1 className="text-[17px] font-black uppercase tracking-wider leading-tight text-white truncate">
@@ -89,104 +56,53 @@ export function ScarletModernTemplate({
             </div>
           </div>
 
-          {/* Right: INVOICE Title & Metadata */}
           <div className="text-right">
             <div className="text-[32px] font-black tracking-[2px] text-white uppercase leading-none mb-2">
               {labels.title}
             </div>
             <div className="space-y-1.5 text-xs text-white/90">
-              <div className="flex justify-end gap-4">
-                <span className="text-white/75 font-bold">{labels.codeLabel}</span>
-                <span className="font-extrabold text-white tabular-nums min-w-[95px] text-right">
-                  {invoice.code}
-                </span>
-              </div>
-              <div className="flex justify-end gap-4">
-                <span className="text-white/75 font-bold">Date:</span>
-                <span className="font-semibold text-white min-w-[95px] text-right">
-                  {formatDate(invoice.issueDate)}
-                </span>
-              </div>
-              {invoice.dueDate && (
-                <div className="flex justify-end gap-4">
-                  <span className="text-white/75 font-bold">{labels.dueDateLabel}</span>
-                  <span className="font-semibold text-white min-w-[95px] text-right">
-                    {formatDate(invoice.dueDate)}
-                  </span>
-                </div>
-              )}
+              <TemplateMetaRows
+                invoice={invoice}
+                labels={labels}
+                formatDate={formatDate}
+                labelClass="text-white/75 font-bold"
+                valueClass="text-white"
+              />
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2. BODY CONTENT */}
       <div className="relative z-10 px-8 pt-7 pb-4 flex-1 flex flex-col">
-        {/* Client Header */}
         <div className="mb-6">
-          {/* Left: INVOICE TO */}
-          <div>
-            <div className="text-[11px] font-black text-[#E5252A] uppercase tracking-wider mb-1">
-              {labels.recipientHeadingUpper}
-            </div>
-            <h2 className="text-lg font-black text-slate-900 tracking-tight">
-              {invoice.clientName}
-            </h2>
-            {contactPerson && (
-              <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                {contactPerson}
-                {client?.contactRole ? `, ${client.contactRole}` : ""}
-              </p>
-            )}
-            {client?.phone && (
-              <p className="text-xs text-slate-600 mt-0.5">
-                Phone: {client.phone}
-              </p>
-            )}
-            {invoice.clientEmail && (
-              <p className="text-xs text-slate-600 mt-0.5">
-                {invoice.clientEmail}
-              </p>
-            )}
-          </div>
+          <TemplateRecipientHeader
+            heading={labels.recipientHeadingUpper}
+            headingClass="text-[11px] font-black text-[#E5252A] uppercase tracking-wider mb-1"
+            invoice={invoice}
+            client={client}
+            contactPerson={contactPerson}
+          />
         </div>
 
-        {/* 3. LINE ITEMS TABLE (Split Header: Crimson & Slate, Dotted Row Dividers) */}
         <div className="w-full mb-6">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="text-xs font-extrabold uppercase tracking-wider text-white">
-                <th className="py-2.5 px-3 bg-[#E5252A] text-white w-10 text-center">
-                  No.
-                </th>
-                <th className="py-2.5 px-4 bg-[#E5252A] text-white">
-                  Product Description
-                </th>
-                <th className="py-2.5 px-4 bg-[#1E2229] text-right w-28 text-white">
-                  Price
-                </th>
-                <th className="py-2.5 px-3 bg-[#1E2229] text-center w-16 text-white">
-                  QTY.
-                </th>
-                <th className="py-2.5 px-4 bg-[#1E2229] text-right w-28 text-white">
-                  Total
-                </th>
+                <th className="py-2.5 px-3 bg-[#E5252A] text-white w-10 text-center">No.</th>
+                <th className="py-2.5 px-4 bg-[#E5252A] text-white">Product Description</th>
+                <th className="py-2.5 px-4 bg-[#1E2229] text-right w-28 text-white">Price</th>
+                <th className="py-2.5 px-3 bg-[#1E2229] text-center w-16 text-white">QTY.</th>
+                <th className="py-2.5 px-4 bg-[#1E2229] text-right w-28 text-white">Total</th>
               </tr>
             </thead>
             <tbody>
               {displayItems.map((item, index) => (
-                <tr
-                  key={index}
-                  className="border-b border-dotted border-slate-300 hover:bg-slate-50/50 transition-colors"
-                >
+                <tr key={index} className="border-b border-dotted border-slate-300 hover:bg-slate-50/50 transition-colors">
                   <td className="py-3.5 px-3 text-center text-xs font-bold text-slate-400 tabular-nums align-top">
                     {index + 1}
                   </td>
                   <td className="py-3.5 px-4 align-top">
-                    <div className="text-xs font-bold text-slate-900">
-                      {item.description}
-                    </div>
-                    <div className="text-[10.5px] text-slate-500 mt-0.5"></div>
+                    <div className="text-xs font-bold text-slate-900">{item.description}</div>
                   </td>
                   <td className="py-3.5 px-4 text-right text-xs font-semibold text-slate-700 tabular-nums align-top">
                     {formatMoney(item.unitPriceCents, invoice.currency)}
@@ -195,10 +111,7 @@ export function ScarletModernTemplate({
                     {item.quantity}
                   </td>
                   <td className="py-3.5 px-4 text-right text-xs font-bold text-slate-900 tabular-nums align-top">
-                    {formatMoney(
-                      item.quantity * item.unitPriceCents,
-                      invoice.currency,
-                    )}
+                    {formatMoney(item.quantity * item.unitPriceCents, invoice.currency)}
                   </td>
                 </tr>
               ))}
@@ -206,9 +119,7 @@ export function ScarletModernTemplate({
           </table>
         </div>
 
-        {/* 4. TOTALS & SUMMARY */}
         <div className="grid grid-cols-2 gap-8 items-start mb-6 pt-2">
-          {/* Left: Big Total Due */}
           <div>
             <div className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
               {labels.isQuote
@@ -239,14 +150,11 @@ export function ScarletModernTemplate({
             {!labels.isQuote && paidCents > 0 ? (
               <div className="text-xs text-emerald-600 font-semibold mt-0.5">
                 Paid to date:{" "}
-                <span className="font-bold">
-                  {formatMoney(paidCents, invoice.currency)}
-                </span>
+                <span className="font-bold">{formatMoney(paidCents, invoice.currency)}</span>
               </div>
             ) : null}
           </div>
 
-          {/* Right: Subtotal & Tax Breakdown */}
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between text-slate-600 py-0.5">
               <span className="font-semibold">Subtotal:</span>
@@ -254,7 +162,6 @@ export function ScarletModernTemplate({
                 {formatMoney(subtotalCents, invoice.currency)}
               </span>
             </div>
-
             {invoice.discountCents ? (
               <div className="flex justify-between text-rose-600 py-0.5">
                 <span className="font-semibold">Discount:</span>
@@ -263,7 +170,6 @@ export function ScarletModernTemplate({
                 </span>
               </div>
             ) : null}
-
             {invoice.taxCents ? (
               <div className="flex justify-between text-slate-600 py-0.5">
                 <span className="font-semibold">Tax:</span>
@@ -275,7 +181,6 @@ export function ScarletModernTemplate({
           </div>
         </div>
 
-        {/* Solid Crimson Grand Total Bar */}
         <div className="w-full bg-[#E5252A] text-white px-5 py-2.5 rounded-sm flex justify-between items-center mb-6 shadow-sm">
           <span className="text-sm font-black uppercase tracking-wider text-white">
             {labels.totalLabel}
@@ -285,7 +190,6 @@ export function ScarletModernTemplate({
           </span>
         </div>
 
-        {/* 5. TERMS & CONDITIONS */}
         <div className="mt-auto pb-3">
           <div className="max-w-xl">
             <div className="text-xs font-black text-[#E5252A] uppercase tracking-wider mb-1">
@@ -299,56 +203,16 @@ export function ScarletModernTemplate({
         </div>
       </div>
 
-      <InvoiceSupplement
-        invoice={invoice}
-        client={client}
-        settings={settings}
-      />
-      {/* 6. BOTTOM SPLIT GEOMETRIC FOOTER */}
+      <InvoiceSupplement invoice={invoice} client={client} settings={settings} />
+
       <div className="relative w-full h-[40px] overflow-hidden select-none">
         <div className="absolute inset-0 pointer-events-none z-0">
-          <svg
-            viewBox="0 0 720 40"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full"
-            preserveAspectRatio="none"
-          >
-            {/* Left Crimson Polygon */}
+          <svg viewBox="0 0 720 40" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full" preserveAspectRatio="none">
             <polygon points="0,0 470,0 520,40 0,40" fill="#E5252A" />
-            {/* Right Dark Slate Polygon */}
             <polygon points="470,0 720,0 720,40 520,40" fill="#1E2229" />
           </svg>
         </div>
-
-        <div className="relative z-10 flex items-center justify-between h-full px-8 text-white text-[11px] font-semibold">
-          {/* Contact Icons Inside Crimson Bar */}
-          <div className="flex items-center gap-6 text-white">
-            {settings?.phone && (
-              <div className="flex items-center gap-1.5">
-                <Phone variant="solid" className="w-3.5 h-3.5 text-white opacity-90" />
-                <span>{settings.phone}</span>
-              </div>
-            )}
-            {(settings?.email || settings?.website) && (
-              <div className="flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-white opacity-90" />
-                <span>{settings?.email || settings?.website}</span>
-              </div>
-            )}
-            {settings?.address && (
-              <div className="flex items-center gap-1.5 truncate max-w-[200px]">
-                <MapPin className="w-3.5 h-3.5 text-white opacity-90 flex-shrink-0" />
-                <span className="truncate">{settings.address}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Right Accent Details */}
-          <div className="text-neutral-300 text-[10px] font-bold tracking-wider uppercase">
-            BillFlow
-          </div>
-        </div>
+        <TemplateContactBar settings={settings} />
       </div>
     </div>
   );
