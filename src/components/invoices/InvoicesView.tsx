@@ -14,7 +14,6 @@ import {
 } from "./InvoiceMenus";
 import { PaymentFields } from "./PaymentFields";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
-import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
 import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
@@ -24,17 +23,13 @@ import {
 
 import { PhoneField } from "@/components/ui/PhoneField";
 import {
-  InvoiceWorkflowSelect,
   InvoiceStatusBulk,
   workflowStages,
 } from "./InvoiceStatusBulk";
 
 import { buildSampleInvoice } from "./sample-invoice";
-import { ImportCompletedTasksModal } from "./ImportCompletedTasksModal";
-import { PaymentInspectionModal } from "./PaymentInspectionModal";
-import { InvoiceBulkImportControl } from "./InvoiceBulkImport";
 import {
-  InvoiceFinancialSummary,
+  InvoiceDeliveryAndNotesSection,
   InvoiceLineItemsEditor,
 } from "./InvoiceFormSections";
 import { CURRENCY_OPTIONS } from "@/lib/options";
@@ -48,6 +43,7 @@ import { buildDuplicateInvoiceDraft } from "@/lib/invoice-duplicate";
 
 import {
   Button,
+  ExportOptionCard,
   PageHeader,
   SegmentedControl,
   EmptyState,
@@ -154,6 +150,30 @@ const RecurringRulesTab = dynamic(
   () => import("./RecurringRulesTab").then((m) => m.RecurringRulesTab),
   { ssr: false, loading: () => null },
 );
+const ImportCompletedTasksModal = dynamic(
+  () =>
+    import("./ImportCompletedTasksModal").then(
+      (m) => m.ImportCompletedTasksModal,
+    ),
+  { ssr: false, loading: () => null },
+);
+const PaymentInspectionModal = dynamic(
+  () =>
+    import("./PaymentInspectionModal").then((m) => m.PaymentInspectionModal),
+  { ssr: false, loading: () => null },
+);
+const InvoiceBulkImportControl = dynamic(
+  () =>
+    import("./InvoiceBulkImport").then((m) => m.InvoiceBulkImportControl),
+  { ssr: false, loading: () => null },
+);
+const WorkspaceActivityPanel = dynamic(
+  () =>
+    import("@/components/ui/WorkspaceActivityPanel").then(
+      (m) => m.WorkspaceActivityPanel,
+    ),
+  { ssr: false, loading: () => null },
+);
 
 const ACCENT_ICON_CLASS = "text-accent-deep-solid dark:text-accent";
 
@@ -212,6 +232,10 @@ export default function InvoicesView() {
   const [importTrigger, setImportTrigger] = useState<HTMLButtonElement | null>(
     null,
   );
+  const [hasOpenedBulkImport, setHasOpenedBulkImport] = useState(false);
+  if (importTrigger && !hasOpenedBulkImport) {
+    setHasOpenedBulkImport(true);
+  }
   const reducedMotion = useReducedMotion();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1475,7 +1499,9 @@ export default function InvoicesView() {
         label: targets.length === 1 ? "invoice" : `${targets.length} invoices`,
         undoable: isElectron,
         movedMessage: !isElectron
-          ? "Invoice deleted."
+          ? targets.length === 1
+            ? "Invoice deleted."
+            : `Deleted ${targets.length} invoices.`
           : targets.length === 1
             ? "Moved to Invoice Trash."
             : `Moved ${targets.length} invoices to Invoice Trash.`,
@@ -1487,7 +1513,9 @@ export default function InvoicesView() {
           if (isElectron) {
             await window.billflow!.invoices.trash(targets);
           } else {
-            await deleteInvoice(targets[0]);
+            for (const id of targets) {
+              await deleteInvoice(id);
+            }
           }
         },
         refresh: isElectron ? () => refresh() : undefined,
@@ -2263,26 +2291,28 @@ export default function InvoicesView() {
           </Button>
         </div>
       </PageHeader>
-      <InvoiceBulkImportControl
-        open={Boolean(importTrigger)}
-        returnFocusTo={importTrigger}
-        onOpenChange={(open) => {
-          if (!open) setImportTrigger(null);
-        }}
-        clients={clients}
-        defaultCurrency={
-          (settings?.defaultCurrency || activeCurrency || "USD") as Currency
-        }
-        defaultDueDays={settings?.defaultDueDays ?? 7}
-        createInvoice={createInvoice}
-        onImported={async (count) => {
-          await refresh();
-          showToast(
-            `Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`,
-          );
-        }}
-        onError={(msg) => showToast(msg, "error")}
-      />
+      {(hasOpenedBulkImport || Boolean(importTrigger)) && (
+        <InvoiceBulkImportControl
+          open={Boolean(importTrigger)}
+          returnFocusTo={importTrigger}
+          onOpenChange={(open) => {
+            if (!open) setImportTrigger(null);
+          }}
+          clients={clients}
+          defaultCurrency={
+            (settings?.defaultCurrency || activeCurrency || "USD") as Currency
+          }
+          defaultDueDays={settings?.defaultDueDays ?? 7}
+          createInvoice={createInvoice}
+          onImported={async (count) => {
+            await refresh();
+            showToast(
+              `Imported ${count} invoice${count === 1 ? "" : "s"} from CSV.`,
+            );
+          }}
+          onError={(msg) => showToast(msg, "error")}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 w-full">
         <div className="flex flex-wrap items-center gap-2">
@@ -3424,51 +3454,16 @@ export default function InvoicesView() {
                   }
                 />
 
-                {/* Delivery Link */}
-                <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                  <label
-                    htmlFor="invoice-delivery-url"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
-                  >
-                    Delivery Location URL (Google Drive, GitHub repo, or Staging
-                    URL)
-                  </label>
-                  <input
-                    id="invoice-delivery-url"
-                    type="url"
-                    value={newDeliveryUrl}
-                    onChange={(e) => setNewDeliveryUrl(e.target.value)}
-                    placeholder={
-                      settings?.defaultDeliveryUrl ||
-                      "https://drive.google.com/drive/folders/..."
-                    }
-                    className="ui-field w-full px-3.5 font-mono text-xs"
-                  />
-                  <p className="text-[11px] text-content-neutral-400">
-                    Links directly to client deliverables, PDF invoice, and
-                    tasks board.
-                  </p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block space-y-1 text-xs font-medium">
-                    <span>Online payment URL</span>
-                    <input
-                      type="url"
-                      className="ui-field w-full"
-                      placeholder="https://"
-                      value={newPaymentUrl}
-                      onChange={(event) => setNewPaymentUrl(event.target.value)}
-                    />
-                  </label>
-                  <InvoiceWorkflowSelect
-                    value={newWorkflowStage}
-                    onChange={setNewWorkflowStage}
-                  />
-                </div>
-
-                <InvoiceFinancialSummary
+                <InvoiceDeliveryAndNotesSection
                   mode="create"
                   currency={newCurrency}
+                  deliveryUrl={newDeliveryUrl}
+                  onDeliveryUrlChange={setNewDeliveryUrl}
+                  defaultDeliveryUrl={settings?.defaultDeliveryUrl}
+                  paymentUrl={newPaymentUrl}
+                  onPaymentUrlChange={setNewPaymentUrl}
+                  workflowStage={newWorkflowStage}
+                  onWorkflowStageChange={setNewWorkflowStage}
                   discount={newDiscount}
                   onDiscountChange={setNewDiscount}
                   discountPlaceholder="e.g. 10000 (First-time client discount)"
@@ -3479,25 +3474,9 @@ export default function InvoicesView() {
                   onRequireAdvanceChange={setRequireAdvance}
                   advancePercent={advancePercent}
                   onAdvancePercentChange={setAdvancePercent}
+                  notes={newNotes}
+                  onNotesChange={setNewNotes}
                 />
-
-                {/* Notes */}
-                <div>
-                  <label
-                    htmlFor="invoices-view-internal-notes"
-                    className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                  >
-                    Internal Notes
-                  </label>
-                  <textarea
-                    id="invoices-view-internal-notes"
-                    rows={2}
-                    value={newNotes}
-                    onChange={(e) => setNewNotes(e.target.value)}
-                    placeholder="e.g. Estimate assumptions or project reminders"
-                    className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
-                  />
-                </div>
 
                 {/* Actions */}
               </div>
@@ -4089,49 +4068,16 @@ export default function InvoicesView() {
                     onSelectCatalogItem={handleEditCatalogSelect}
                   />
 
-                  {/* Delivery Link */}
-                  <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                    <label
-                      htmlFor="invoice-delivery-url-2"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
-                    >
-                      Delivery Location URL (Google Drive, GitHub repo, or
-                      Staging URL)
-                    </label>
-                    <input
-                      id="invoice-delivery-url-2"
-                      type="url"
-                      value={editDeliveryUrl}
-                      onChange={(e) => setEditDeliveryUrl(e.target.value)}
-                      placeholder={
-                        settings?.defaultDeliveryUrl ||
-                        "https://drive.google.com/drive/folders/..."
-                      }
-                      className="ui-field w-full px-3.5 font-mono text-xs"
-                    />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block space-y-1 text-xs font-medium">
-                      <span>Online payment URL</span>
-                      <input
-                        type="url"
-                        className="ui-field w-full"
-                        placeholder="https://"
-                        value={editPaymentUrl}
-                        onChange={(event) =>
-                          setEditPaymentUrl(event.target.value)
-                        }
-                      />
-                    </label>
-                    <InvoiceWorkflowSelect
-                      value={editWorkflowStage}
-                      onChange={setEditWorkflowStage}
-                    />
-                  </div>
-
-                  <InvoiceFinancialSummary
+                  <InvoiceDeliveryAndNotesSection
                     mode="edit"
                     currency={editCurrency}
+                    deliveryUrl={editDeliveryUrl}
+                    onDeliveryUrlChange={setEditDeliveryUrl}
+                    defaultDeliveryUrl={settings?.defaultDeliveryUrl}
+                    paymentUrl={editPaymentUrl}
+                    onPaymentUrlChange={setEditPaymentUrl}
+                    workflowStage={editWorkflowStage}
+                    onWorkflowStageChange={setEditWorkflowStage}
                     discount={editDiscount}
                     onDiscountChange={setEditDiscount}
                     taxRate={editTaxRate}
@@ -4141,25 +4087,9 @@ export default function InvoicesView() {
                     onRequireAdvanceChange={setEditRequireAdvance}
                     advancePercent={editAdvancePercent}
                     onAdvancePercentChange={setEditAdvancePercent}
+                    notes={editNotes}
+                    onNotesChange={setEditNotes}
                   />
-
-                  {/* Job Notes */}
-                  <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
-                    <label
-                      htmlFor="invoices-view-internal-notes-2"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
-                    >
-                      Internal Notes
-                    </label>
-                    <textarea
-                      id="invoices-view-internal-notes-2"
-                      rows={2}
-                      value={editNotes}
-                      onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="e.g. Estimate assumptions or project reminders"
-                      className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
-                    />
-                  </div>
                 </div>
               </div>
               <div className="app-dialog-footer">
@@ -4334,8 +4264,11 @@ export default function InvoicesView() {
             </div>
 
             <div className="app-dialog-body space-y-2.5">
-              <button
-                type="button"
+              <ExportOptionCard
+                tone="accent"
+                title="Export as CSV (.csv)"
+                description="Standard RFC 4180 spreadsheet format for bookkeeping"
+                icon={<Upload className="w-4.5 h-4.5" strokeWidth={1.9} />}
                 onClick={() => {
                   handleExportInvoicesCsv(
                     activeTab === "Overdue" ? "overdue" : "current",
@@ -4343,23 +4276,13 @@ export default function InvoicesView() {
                   );
                   setIsExportDialogOpen(false);
                 }}
-                className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
-              >
-                <span className="w-10 h-10 rounded-[12px] bg-accent/12 text-accent flex items-center justify-center shrink-0">
-                  <Upload className="w-4.5 h-4.5" strokeWidth={1.9} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-medium text-content-neutral-950">
-                    Export as CSV (.csv)
-                  </div>
-                  <div className="text-[12px] text-content-neutral-500">
-                    Standard RFC 4180 spreadsheet format for bookkeeping
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
+              />
+              <ExportOptionCard
+                title="Export as Excel (.xls)"
+                description="Formatted Microsoft Excel workbook with summary totals"
+                icon={
+                  <FileSpreadsheet className="w-4.5 h-4.5" strokeWidth={1.9} />
+                }
                 onClick={() => {
                   handleExportInvoicesCsv(
                     activeTab === "Overdue" ? "overdue" : "current",
@@ -4367,20 +4290,7 @@ export default function InvoicesView() {
                   );
                   setIsExportDialogOpen(false);
                 }}
-                className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
-              >
-                <span className="w-10 h-10 rounded-[12px] bg-surface-neutral-100 text-content-neutral-800 flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-4.5 h-4.5" strokeWidth={1.9} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-medium text-content-neutral-950">
-                    Export as Excel (.xls)
-                  </div>
-                  <div className="text-[12px] text-content-neutral-500">
-                    Formatted Microsoft Excel workbook with summary totals
-                  </div>
-                </div>
-              </button>
+              />
             </div>
 
             <div className="app-dialog-footer">

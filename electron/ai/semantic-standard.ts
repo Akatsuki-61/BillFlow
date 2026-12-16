@@ -31,7 +31,7 @@ import {
   EXPENSE_CATEGORY_PROTOTYPES,
 } from "./shared";
 
-const IDLE_DISPOSE_MS = 5 * 60 * 1000;
+const IDLE_DISPOSE_MS = 90_000;
 const CATALOG_MATCH_THRESHOLD = 0.48;
 
 const DELIVERABLE_PROTOTYPE =

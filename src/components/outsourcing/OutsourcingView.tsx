@@ -1,5 +1,4 @@
 "use client";
-import { VendorProfileDialog } from "./VendorProfileDialog";
 import { toPreviewInvoiceFromWorkOrder } from "./work-order-preview";
 /**
  * OutsourcingView — Subcontractor Delegation, Payable Vouchers & Vendor Ledger
@@ -27,7 +26,6 @@ import {
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { PayableForm } from "./PayableForm";
 import { PhoneField } from "@/components/ui/PhoneField";
 import {
   openMessageDraft,
@@ -36,9 +34,7 @@ import {
 } from "@/lib/message-drafts";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
 import { remainingPayout } from "@/lib/cashflow-forecast";
-import { PayoutLedger } from "./PayoutLedger";
 import { Dialog } from "@/components/ui/Dialog";
-import { ReviewDeliverableModal } from "./ReviewDeliverableModal";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
 import { localDateKey, recentMonths } from "@/lib/visual-metrics";
@@ -99,6 +95,23 @@ import "./outsourcing.css";
 // rendering code is only pulled when the user opens a voucher preview.
 const InvoiceDocumentSheet = dynamic(
   () => import("@/components/invoices/InvoiceDocumentSheet"),
+  { ssr: false },
+);
+const PayableForm = dynamic(
+  () => import("./PayableForm").then((m) => m.PayableForm),
+  { ssr: false },
+);
+const PayoutLedger = dynamic(
+  () => import("./PayoutLedger").then((m) => m.PayoutLedger),
+  { ssr: false },
+);
+const ReviewDeliverableModal = dynamic(
+  () =>
+    import("./ReviewDeliverableModal").then((m) => m.ReviewDeliverableModal),
+  { ssr: false },
+);
+const VendorProfileDialog = dynamic(
+  () => import("./VendorProfileDialog").then((m) => m.VendorProfileDialog),
   { ssr: false },
 );
 
@@ -169,8 +182,12 @@ export default function OutsourcingView() {
   const [payableForm, setPayableForm] = useState<"new" | WorkOrderItem | null>(
     null,
   );
+  const [hasOpenedVendorModal, setHasOpenedVendorModal] = useState(false);
   const [editingVendor, setEditingVendor] = useState<VendorItem | null>(null);
   const [isVendorModalOpen, setIsVendorModalOpen] = useState(false);
+  if ((isVendorModalOpen || Boolean(editingVendor)) && !hasOpenedVendorModal) {
+    setHasOpenedVendorModal(true);
+  }
   const [isWorkOrderModalOpen, setIsWorkOrderModalOpen] = useState(false);
   const [deletingWorkOrder, setDeletingWorkOrder] =
     useState<WorkOrderItem | null>(null);
@@ -2865,17 +2882,19 @@ export default function OutsourcingView() {
         )}
       </MotionPresence>
 
-      <VendorProfileDialog
-        open={isVendorModalOpen || Boolean(editingVendor)}
-        vendor={editingVendor}
-        onSaved={(saved) => {
-          if (selectedVendor?.id === saved.id) setSelectedVendor(saved);
-        }}
-        onClose={() => {
-          setIsVendorModalOpen(false);
-          setEditingVendor(null);
-        }}
-      />
+      {(hasOpenedVendorModal || isVendorModalOpen || Boolean(editingVendor)) && (
+        <VendorProfileDialog
+          open={isVendorModalOpen || Boolean(editingVendor)}
+          vendor={editingVendor}
+          onSaved={(saved) => {
+            if (selectedVendor?.id === saved.id) setSelectedVendor(saved);
+          }}
+          onClose={() => {
+            setIsVendorModalOpen(false);
+            setEditingVendor(null);
+          }}
+        />
+      )}
 
       <MotionPresence>
         {(deletingWorkOrder || deletingVendor) && (

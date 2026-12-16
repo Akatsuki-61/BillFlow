@@ -7,7 +7,7 @@ import { createIdleDisposer } from "./shared";
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
 const SCAN_TIMEOUT_MS = 30_000;
 const SCAN_ERROR = "BillFlow could not read this image. Enter the details manually or try another image.";
-const IDLE_DISPOSE_MS = 5 * 60 * 1000;
+const IDLE_DISPOSE_MS = 90_000;
 
 let workerPromise: Promise<Worker> | null = null;
 const idleDisposer = createIdleDisposer(IDLE_DISPOSE_MS, disposeOcrWorker);

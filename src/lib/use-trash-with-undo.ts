@@ -13,11 +13,11 @@ export interface TrashActionOptions {
   refresh?: () => Promise<void>;
   restore?: (ids: string[]) => Promise<unknown>;
   onAfterRemove?: () => void;
-  movedMessage?: string;
-  restoredMessage?: string;
+  movedMessage?: string | (() => string);
+  restoredMessage?: string | ((restoreResult?: unknown) => string);
   errorFallback?: string;
   restoreErrorFallback?: string;
-  undoable?: boolean;
+  undoable?: boolean | (() => boolean);
 }
 
 /**
@@ -48,13 +48,18 @@ export function useTrashWithUndo() {
         if (refresh) await refresh();
         onAfterRemove?.();
 
-        if (!undoable) {
-          showToast(movedMessage, "success");
+        const resolvedUndoable =
+          typeof undoable === "function" ? undoable() : undoable;
+        const resolvedMovedMessage =
+          typeof movedMessage === "function" ? movedMessage() : movedMessage;
+
+        if (!resolvedUndoable) {
+          showToast(resolvedMovedMessage, "success");
           return true;
         }
 
         let undone = false;
-        showToast(movedMessage, {
+        showToast(resolvedMovedMessage, {
           type: "success",
           durationMs: 6000,
           action: {
@@ -67,9 +72,13 @@ export function useTrashWithUndo() {
                 : window.billflow?.trash?.restore(kind, idList);
               if (!restorePromise) return;
               void restorePromise
-                .then(async () => {
+                .then(async (restoreResult) => {
                   if (refresh) await refresh();
-                  showToast(restoredMessage, "success");
+                  const resolvedRestoredMessage =
+                    typeof restoredMessage === "function"
+                      ? restoredMessage(restoreResult)
+                      : restoredMessage;
+                  showToast(resolvedRestoredMessage, "success");
                 })
                 .catch((err) => {
                   showToast(

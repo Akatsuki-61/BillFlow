@@ -341,6 +341,8 @@ function openUpdatesDialog() {
 
 function lockWorkspaceNow() {
   lockProfileSession();
+  destroyPdfWindowPool();
+  void disposeAiResources().catch(() => {});
   syncAppBadgeCount({ tray });
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("workspace:locked");
@@ -617,6 +619,7 @@ function createWindow() {
     if (process.platform !== "darwin" || closeConfirmController.isQuitting()) {
       destroyPdfWindowPool();
     }
+    void disposeAiResources().catch(() => {});
     lockProfileSession();
     configureIpcSecurity(null, null, () => false);
     mainWindow = null;

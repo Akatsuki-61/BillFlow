@@ -255,3 +255,44 @@ export function EmptyState({
     </div>
   );
 }
+
+export function ExportOptionCard({
+  title,
+  description,
+  icon,
+  tone = "neutral",
+  disabled = false,
+  onClick,
+}: {
+  title: string;
+  description: string;
+  icon: ReactNode;
+  tone?: "accent" | "neutral";
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer disabled:opacity-60"
+    >
+      <span
+        className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${
+          tone === "accent"
+            ? "bg-accent/12 text-accent"
+            : "bg-surface-neutral-100 text-content-neutral-800"
+        }`}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-medium text-content-neutral-950">
+          {title}
+        </div>
+        <div className="text-[12px] text-content-neutral-500">{description}</div>
+      </div>
+    </button>
+  );
+}

@@ -17,6 +17,7 @@ import { recentMonths, localDateKey } from "@/lib/visual-metrics";
 
 import {
   Button,
+  ExportOptionCard,
   PageHeader,
   Switch,
   EmptyState,
@@ -63,6 +64,7 @@ import type { Currency } from "@/types/billing";
 import type { ChosenAttachmentFile } from "@/types/workflow";
 import { formatCents, formatDateDisplay } from "@/lib/format";
 import { generateExpensesCsv, downloadCsvFile } from "@/lib/csv-export";
+import { createMinimalPdf, sanitizePdfText } from "@/lib/minimal-pdf";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
 
 function AdobeBrandIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -218,6 +220,7 @@ function ExpensesContent() {
     id: string;
     merchant: string;
   } | null>(null);
+  const [isDeletingExpense, setIsDeletingExpense] = useState(false);
   const { showToast } = useToast();
   const trashWithUndo = useTrashWithUndo();
 
@@ -484,29 +487,34 @@ function ExpensesContent() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deletingExpense) return;
+    if (!deletingExpense || isDeletingExpense) return;
     const target = deletingExpense;
     const canTrash = Boolean(isElectron && window.billflow?.trash);
-    await trashWithUndo({
-      kind: "expense",
-      ids: target.id,
-      label: `expense for ${target.merchant}`,
-      remove: async () => {
-        if (canTrash) {
-          await window.billflow!.trash!.move("expense", [target.id]);
-        } else {
-          await deleteExpense(target.id);
-        }
-      },
-      refresh: canTrash ? () => refresh(["expenses"]) : undefined,
-      onAfterRemove: () => setDeletingExpense(null),
-      undoable: canTrash,
-      movedMessage: canTrash
-        ? `Moved expense for ${target.merchant} to Trash.`
-        : `Expense for ${target.merchant} deleted.`,
-      errorFallback: "Failed to delete expense.",
-      restoreErrorFallback: "Could not restore expense from Trash.",
-    });
+    setIsDeletingExpense(true);
+    try {
+      await trashWithUndo({
+        kind: "expense",
+        ids: target.id,
+        label: `expense for ${target.merchant}`,
+        remove: async () => {
+          if (canTrash) {
+            await window.billflow!.trash!.move("expense", [target.id]);
+          } else {
+            await deleteExpense(target.id);
+          }
+        },
+        refresh: canTrash ? () => refresh(["expenses"]) : undefined,
+        onAfterRemove: () => setDeletingExpense(null),
+        undoable: canTrash,
+        movedMessage: canTrash
+          ? `Moved expense for ${target.merchant} to Trash.`
+          : `Expense for ${target.merchant} deleted.`,
+        errorFallback: "Failed to delete expense.",
+        restoreErrorFallback: "Could not restore expense from Trash.",
+      });
+    } finally {
+      setIsDeletingExpense(false);
+    }
   };
 
   const applyPreset = (preset: {
@@ -687,32 +695,23 @@ function ExpensesContent() {
   const handleExportPdfReport = async () => {
     setIsExportingPdf(true);
     try {
-      const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
-      const pdfDoc = await PDFDocument.create();
-      const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
-      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
       const pageWidth = 595.28;
       const pageHeight = 841.89;
       const marginX = 44;
       const rowHeight = 20;
       const todayStr = localDateKey();
+      const pdfDoc = createMinimalPdf(pageWidth, pageHeight);
 
-      const sanitizePdfText = (value: string, maxLen = 42) => {
-        const clean = value.replace(/[^\x20-\x7E]/g, " ").trim();
-        return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}...` : clean;
-      };
-
-      let page = pdfDoc.addPage([pageWidth, pageHeight]);
+      let page = pdfDoc.addPage();
       let y = pageHeight - 52;
 
       const drawHeader = (currentPage: typeof page) => {
-        currentPage.drawText("BillFlow — Expenses Report", {
+        currentPage.drawText("BillFlow - Expenses Report", {
           x: marginX,
           y,
           size: 18,
-          font: fontBold,
-          color: rgb(0.08, 0.09, 0.12),
+          bold: true,
+          color: [0.08, 0.09, 0.12],
         });
         y -= 18;
         currentPage.drawText(
@@ -721,8 +720,7 @@ function ExpensesContent() {
             x: marginX,
             y,
             size: 9.5,
-            font: fontRegular,
-            color: rgb(0.42, 0.44, 0.49),
+            color: [0.42, 0.44, 0.49],
           },
         );
         y -= 24;
@@ -733,13 +731,13 @@ function ExpensesContent() {
           y: y - 4,
           width: pageWidth - marginX * 2,
           height: 20,
-          color: rgb(0.95, 0.95, 0.97),
+          color: [0.95, 0.95, 0.97],
         });
-        currentPage.drawText("Date", { x: marginX + 6, y: y + 2, size: 9, font: fontBold, color: rgb(0.25, 0.27, 0.32) });
-        currentPage.drawText("Merchant / Description", { x: marginX + 76, y: y + 2, size: 9, font: fontBold, color: rgb(0.25, 0.27, 0.32) });
-        currentPage.drawText("Category", { x: marginX + 290, y: y + 2, size: 9, font: fontBold, color: rgb(0.25, 0.27, 0.32) });
-        currentPage.drawText("Deductible", { x: marginX + 382, y: y + 2, size: 9, font: fontBold, color: rgb(0.25, 0.27, 0.32) });
-        currentPage.drawText("Amount", { x: marginX + 448, y: y + 2, size: 9, font: fontBold, color: rgb(0.25, 0.27, 0.32) });
+        currentPage.drawText("Date", { x: marginX + 6, y: y + 2, size: 9, bold: true, color: [0.25, 0.27, 0.32] });
+        currentPage.drawText("Merchant / Description", { x: marginX + 76, y: y + 2, size: 9, bold: true, color: [0.25, 0.27, 0.32] });
+        currentPage.drawText("Category", { x: marginX + 290, y: y + 2, size: 9, bold: true, color: [0.25, 0.27, 0.32] });
+        currentPage.drawText("Deductible", { x: marginX + 382, y: y + 2, size: 9, bold: true, color: [0.25, 0.27, 0.32] });
+        currentPage.drawText("Amount", { x: marginX + 448, y: y + 2, size: 9, bold: true, color: [0.25, 0.27, 0.32] });
         y -= 22;
       };
 
@@ -750,13 +748,12 @@ function ExpensesContent() {
           x: marginX + 6,
           y,
           size: 10,
-          font: fontRegular,
-          color: rgb(0.45, 0.47, 0.52),
+          color: [0.45, 0.47, 0.52],
         });
       } else {
         for (const item of searchedExpenses) {
           if (y < 64) {
-            page = pdfDoc.addPage([pageWidth, pageHeight]);
+            page = pdfDoc.addPage();
             y = pageHeight - 52;
             drawHeader(page);
           }
@@ -767,29 +764,25 @@ function ExpensesContent() {
             x: marginX + 6,
             y,
             size: 8.8,
-            font: fontRegular,
-            color: rgb(0.18, 0.2, 0.25),
+            color: [0.18, 0.2, 0.25],
           });
           page.drawText(sanitizePdfText(desc, 36), {
             x: marginX + 76,
             y,
             size: 8.8,
-            font: fontRegular,
-            color: rgb(0.1, 0.11, 0.14),
+            color: [0.1, 0.11, 0.14],
           });
           page.drawText(sanitizePdfText(item.category, 16), {
             x: marginX + 290,
             y,
             size: 8.5,
-            font: fontRegular,
-            color: rgb(0.32, 0.34, 0.4),
+            color: [0.32, 0.34, 0.4],
           });
           page.drawText(item.deductible ? "Yes" : "No", {
             x: marginX + 394,
             y,
             size: 8.8,
-            font: fontRegular,
-            color: rgb(0.25, 0.27, 0.32),
+            color: [0.25, 0.27, 0.32],
           });
           page.drawText(
             sanitizePdfText(formatCents(item.amountCents, item.currency), 16),
@@ -797,21 +790,21 @@ function ExpensesContent() {
               x: marginX + 448,
               y,
               size: 8.8,
-              font: fontBold,
-              color: rgb(0.08, 0.09, 0.12),
+              bold: true,
+              color: [0.08, 0.09, 0.12],
             },
           );
           page.drawLine({
             start: { x: marginX, y: y - 5 },
             end: { x: pageWidth - marginX, y: y - 5 },
             thickness: 0.5,
-            color: rgb(0.9, 0.91, 0.93),
+            color: [0.9, 0.91, 0.93],
           });
           y -= rowHeight;
         }
       }
 
-      const bytes = await pdfDoc.save();
+      const bytes = pdfDoc.save();
       const isFiltered =
         Boolean(openedExpenseId) ||
         selectedCategory !== "All Categories" ||
@@ -819,7 +812,7 @@ function ExpensesContent() {
       const filename = isFiltered
         ? `expenses-report-filtered-${todayStr}.pdf`
         : `expenses-report-${todayStr}.pdf`;
-      downloadBlobFile(filename, new Uint8Array(bytes), "application/pdf");
+      downloadBlobFile(filename, bytes, "application/pdf");
 
       setIsExportDialogOpen(false);
       showToast(`Exported PDF report to ${filename}.`);
@@ -1752,64 +1745,34 @@ function ExpensesContent() {
             </div>
 
             <div className="app-dialog-body space-y-2.5">
-              <button
-                type="button"
+              <ExportOptionCard
+                tone="accent"
                 disabled={isExportingPdf}
-                onClick={() => void handleExportPdfReport()}
-                className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer disabled:opacity-60"
-              >
-                <span className="w-10 h-10 rounded-[12px] bg-accent/12 text-accent flex items-center justify-center shrink-0">
-                  {isExportingPdf ? (
+                title="Export as PDF"
+                description="Save a formatted vector PDF report to disk"
+                icon={
+                  isExportingPdf ? (
                     <Loader2 className="w-4.5 h-4.5 animate-spin" />
                   ) : (
                     <FileText className="w-4.5 h-4.5" strokeWidth={1.9} />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-medium text-content-neutral-950">
-                    Export as PDF
-                  </div>
-                  <div className="text-[12px] text-content-neutral-500">
-                    Save a formatted vector PDF report to disk
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
+                  )
+                }
+                onClick={() => void handleExportPdfReport()}
+              />
+              <ExportOptionCard
+                title="Print"
+                description="Send the current expenses ledger to your printer"
+                icon={<Printer className="w-4.5 h-4.5" strokeWidth={1.9} />}
                 onClick={handlePrintReport}
-                className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
-              >
-                <span className="w-10 h-10 rounded-[12px] bg-surface-neutral-100 text-content-neutral-800 flex items-center justify-center shrink-0">
-                  <Printer className="w-4.5 h-4.5" strokeWidth={1.9} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-medium text-content-neutral-950">
-                    Print
-                  </div>
-                  <div className="text-[12px] text-content-neutral-500">
-                    Send the current expenses ledger to your printer
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportCsvReport}
-                className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer"
-              >
-                <span className="w-10 h-10 rounded-[12px] bg-surface-neutral-100 text-content-neutral-800 flex items-center justify-center shrink-0">
+              />
+              <ExportOptionCard
+                title="Export as CSV"
+                description="Download spreadsheet data (.csv) for bookkeeping"
+                icon={
                   <FileSpreadsheet className="w-4.5 h-4.5" strokeWidth={1.9} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] font-medium text-content-neutral-950">
-                    Export as CSV
-                  </div>
-                  <div className="text-[12px] text-content-neutral-500">
-                    Download spreadsheet data (.csv) for bookkeeping
-                  </div>
-                </div>
-              </button>
+                }
+                onClick={handleExportCsvReport}
+              />
             </div>
 
             <div className="app-dialog-footer">
@@ -1828,7 +1791,13 @@ function ExpensesContent() {
       {/* Delete Expense Confirmation Modal */}
       <MotionPresence>
         {deletingExpense && (
-          <Dialog onClose={() => setDeletingExpense(null)} width={460} compact>
+          <Dialog
+            onClose={() => {
+              if (!isDeletingExpense) setDeletingExpense(null);
+            }}
+            width={460}
+            compact
+          >
             <div className="app-dialog-body app-dialog-confirmation">
               <div className="w-12 h-12 rounded-xl bg-surface-rose-50 text-content-rose-600 flex items-center justify-center mx-auto mb-3.5">
                 <Trash2 className="w-6 h-6" />
@@ -1860,6 +1829,7 @@ function ExpensesContent() {
               <Button
                 variant="secondary"
                 type="button"
+                disabled={isDeletingExpense}
                 onClick={() => setDeletingExpense(null)}
               >
                 Cancel
@@ -1867,6 +1837,7 @@ function ExpensesContent() {
               <Button
                 variant="danger"
                 type="button"
+                disabled={isDeletingExpense}
                 onClick={handleConfirmDelete}
               >
                 {isElectron ? "Move to Trash" : "Delete"}

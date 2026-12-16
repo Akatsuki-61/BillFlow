@@ -27,7 +27,6 @@ import {
   setInvoiceTrash,
 } from "./invoices";
 import {
-  listClientsWithStats,
   purgeTrashedClients,
   setClientTrash,
 } from "./clients";
@@ -105,7 +104,7 @@ export function listAllTrash(): UnifiedTrashList {
   const db = getDb();
   const items: UnifiedTrashItem[] = [];
 
-  for (const inv of listInvoicesWithClient(undefined, true)) {
+  for (const inv of listInvoicesWithClient(undefined, true, true)) {
     if (!inv.trashedAt) continue;
     items.push({
       id: inv.id,
@@ -119,7 +118,20 @@ export function listAllTrash(): UnifiedTrashList {
     });
   }
 
-  for (const client of listClientsWithStats(undefined, true)) {
+  for (const client of db
+    .select({
+      id: clients.id,
+      name: clients.name,
+      contactPerson: clients.contactPerson,
+      email: clients.email,
+      category: clients.category,
+      currency: clients.currency,
+      trashedAt: clients.trashedAt,
+    })
+    .from(clients)
+    .where(isNotNull(clients.trashedAt))
+    .orderBy(desc(clients.trashedAt))
+    .all()) {
     if (!client.trashedAt) continue;
     items.push({
       id: client.id,
@@ -129,7 +141,7 @@ export function listAllTrash(): UnifiedTrashList {
         [client.contactPerson, client.email].filter(Boolean).join(" · ") || null,
       meta: client.category || null,
       amountCents: null,
-      currency: client.currency,
+      currency: client.currency as Currency,
       trashedAt: client.trashedAt,
     });
   }
@@ -191,33 +203,24 @@ export function listAllTrash(): UnifiedTrashList {
     });
   }
 
-  const vendorNames = new Map(
-    db
-      .select({ id: vendors.id, name: vendors.name })
-      .from(vendors)
-      .all()
-      .map((v) => [v.id, v.name]),
-  );
-  const invoiceCodes = new Map(
-    db
-      .select({ id: invoices.id, code: invoices.code })
-      .from(invoices)
-      .all()
-      .map((inv) => [inv.id, inv.code]),
-  );
-
-  for (const row of db
-    .select()
+  for (const { order: row, vendorName, invoiceCode } of db
+    .select({
+      order: workOrders,
+      vendorName: vendors.name,
+      invoiceCode: invoices.code,
+    })
     .from(workOrders)
+    .leftJoin(vendors, eq(workOrders.vendorId, vendors.id))
+    .leftJoin(invoices, eq(workOrders.invoiceId, invoices.id))
     .where(isNotNull(workOrders.trashedAt))
     .orderBy(desc(workOrders.trashedAt))
     .all()) {
     if (!row.trashedAt) continue;
     const contractor =
-      (row.vendorId ? vendorNames.get(row.vendorId) : undefined) ||
+      vendorName ||
       row.vendorSnapshot?.name ||
       "Contractor";
-    const invCode = row.invoiceId ? invoiceCodes.get(row.invoiceId) : undefined;
+    const invCode = invoiceCode ?? undefined;
     items.push({
       id: row.id,
       kind: "workOrder",

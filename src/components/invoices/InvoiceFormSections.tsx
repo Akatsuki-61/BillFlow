@@ -4,7 +4,12 @@ import type { ReactNode } from "react";
 import { Plus, Trash2 } from "@/components/icons";
 import { Button } from "@/components/ui/Workspace";
 import { formatCents, parseAmountToCents } from "@/lib/format";
-import type { CatalogItem, Currency } from "@/types/billing";
+import type {
+  CatalogItem,
+  Currency,
+  InvoiceWorkflowStage,
+} from "@/types/billing";
+import { InvoiceWorkflowSelect } from "./InvoiceStatusBulk";
 
 export interface EditableLineItem {
   id: string;
@@ -456,5 +461,142 @@ export function InvoiceFinancialSummary({
         )}
       </div>
     </div>
+  );
+}
+
+interface InvoiceDeliveryAndNotesSectionProps {
+  mode: "create" | "edit";
+  currency: Currency;
+  deliveryUrl: string;
+  onDeliveryUrlChange: (val: string) => void;
+  defaultDeliveryUrl?: string | null;
+  paymentUrl: string;
+  onPaymentUrlChange: (val: string) => void;
+  workflowStage: InvoiceWorkflowStage | null;
+  onWorkflowStageChange: (stage: InvoiceWorkflowStage | null) => void;
+  discount: string;
+  onDiscountChange: (val: string) => void;
+  discountPlaceholder?: string;
+  taxRate: string;
+  onTaxRateChange: (val: string) => void;
+  totals: InvoiceFinancialSummaryProps["totals"];
+  requireAdvance: boolean;
+  onRequireAdvanceChange: (checked: boolean) => void;
+  advancePercent: number;
+  onAdvancePercentChange: (pct: number) => void;
+  notes: string;
+  onNotesChange: (val: string) => void;
+}
+
+export function InvoiceDeliveryAndNotesSection({
+  mode,
+  currency,
+  deliveryUrl,
+  onDeliveryUrlChange,
+  defaultDeliveryUrl,
+  paymentUrl,
+  onPaymentUrlChange,
+  workflowStage,
+  onWorkflowStageChange,
+  discount,
+  onDiscountChange,
+  discountPlaceholder,
+  taxRate,
+  onTaxRateChange,
+  totals,
+  requireAdvance,
+  onRequireAdvanceChange,
+  advancePercent,
+  onAdvancePercentChange,
+  notes,
+  onNotesChange,
+}: InvoiceDeliveryAndNotesSectionProps) {
+  const isCreate = mode === "create";
+  const deliveryInputId = isCreate
+    ? "invoice-delivery-url"
+    : "invoice-delivery-url-2";
+  const notesInputId = isCreate
+    ? "invoices-view-internal-notes"
+    : "invoices-view-internal-notes-2";
+
+  return (
+    <>
+      <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
+        <label
+          htmlFor={deliveryInputId}
+          className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
+        >
+          Delivery Location URL (Google Drive, GitHub repo, or Staging URL)
+        </label>
+        <input
+          id={deliveryInputId}
+          type="url"
+          value={deliveryUrl}
+          onChange={(e) => onDeliveryUrlChange(e.target.value)}
+          placeholder={
+            defaultDeliveryUrl || "https://drive.google.com/drive/folders/..."
+          }
+          className="ui-field w-full px-3.5 font-mono text-xs"
+        />
+        {isCreate && (
+          <p className="text-[11px] text-content-neutral-400">
+            Links directly to client deliverables, PDF invoice, and tasks board.
+          </p>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1 text-xs font-medium">
+          <span>Online payment URL</span>
+          <input
+            type="url"
+            className="ui-field w-full"
+            placeholder="https://"
+            value={paymentUrl}
+            onChange={(event) => onPaymentUrlChange(event.target.value)}
+          />
+        </label>
+        <InvoiceWorkflowSelect
+          value={workflowStage}
+          onChange={onWorkflowStageChange}
+        />
+      </div>
+
+      <InvoiceFinancialSummary
+        mode={mode}
+        currency={currency}
+        discount={discount}
+        onDiscountChange={onDiscountChange}
+        discountPlaceholder={discountPlaceholder}
+        taxRate={taxRate}
+        onTaxRateChange={onTaxRateChange}
+        totals={totals}
+        requireAdvance={requireAdvance}
+        onRequireAdvanceChange={onRequireAdvanceChange}
+        advancePercent={advancePercent}
+        onAdvancePercentChange={onAdvancePercentChange}
+      />
+
+      <div
+        className={
+          isCreate ? undefined : "space-y-1.5 pt-2 border-t border-line-neutral-100"
+        }
+      >
+        <label
+          htmlFor={notesInputId}
+          className={`block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500${isCreate ? " mb-1.5" : ""}`}
+        >
+          Internal Notes
+        </label>
+        <textarea
+          id={notesInputId}
+          rows={2}
+          value={notes}
+          onChange={(e) => onNotesChange(e.target.value)}
+          placeholder="e.g. Estimate assumptions or project reminders"
+          className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
+        />
+      </div>
+    </>
   );
 }

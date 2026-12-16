@@ -82,9 +82,6 @@ import { useData, isTaskEligibleForInvoicing } from "@/lib/data/DataProvider";
 import type { InvoiceWithClient } from "@/types/billing";
 import type { TaskPatchInput } from "@/types/workflow";
 import TaskTiming from "@/components/tasks/TaskTiming";
-import TaskCalendarView from "@/components/tasks/TaskCalendarView";
-import EventModal from "@/components/tasks/EventModal";
-import SubmitWorkModal from "@/components/tasks/SubmitWorkModal";
 import Link from "next/link";
 import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
@@ -95,6 +92,17 @@ import {
   normalizeAndAutoFixDate,
   normalizeAndAutoFixTimeRange,
 } from "@/lib/local-calendar";
+const TaskCalendarView = dynamic(
+  () => import("@/components/tasks/TaskCalendarView"),
+  { ssr: false },
+);
+const EventModal = dynamic(() => import("@/components/tasks/EventModal"), {
+  ssr: false,
+});
+const SubmitWorkModal = dynamic(
+  () => import("@/components/tasks/SubmitWorkModal"),
+  { ssr: false },
+);
 const InvoiceDocumentSheet = dynamic(
   () => import("@/components/invoices/InvoiceDocumentSheet"),
   { ssr: false },
@@ -238,6 +246,10 @@ export default function TasksView({
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
+  const [hasOpenedEventModal, setHasOpenedEventModal] = useState(false);
+  if (isEventModalOpen && !hasOpenedEventModal) {
+    setHasOpenedEventModal(true);
+  }
   const [selectedEventToEdit, setSelectedEventToEdit] =
     useState<CalendarEventItem | null>(null);
   const [calendarTargetDate, setCalendarTargetDate] = useState<string>("");
@@ -840,7 +852,7 @@ export default function TasksView({
     const isSingle = taskIds.length === 1 && opts.singleTitle !== undefined;
     setSaving(true);
     let undoToken: string | null = null;
-    let deletedCount = taskIds.length;
+    let deletedCount = 0;
     try {
       await trashWithUndo({
         kind: "task",
@@ -856,6 +868,7 @@ export default function TasksView({
             }
           } else if (taskIds.length === 1) {
             await workflow.tasks.remove(taskIds[0]);
+            deletedCount = 1;
           } else {
             const result = await workflow.tasks.removeMany(taskIds);
             deletedCount = result.deleted;
@@ -863,29 +876,38 @@ export default function TasksView({
         },
         onAfterRemove: opts.onAfterRemove,
         restore: async () => {
-          if (!undoToken) return;
-          await workflow.tasks.undoRemove(undoToken);
+          if (!undoToken) return { restored: 0 };
+          const res = await workflow.tasks.undoRemove(undoToken);
           rememberTaskDeletion(null);
+          return res;
         },
-        undoable: isElectron && deletedCount > 0,
-        movedMessage: isElectron
-          ? isSingle
-            ? opts.singleTitle
-              ? `Moved "${opts.singleTitle}" to Trash.`
-              : "Moved task to Trash."
-            : deletedCount === 1
-              ? "Moved task to Trash."
-              : `Moved ${deletedCount} tasks to Trash.`
-          : isSingle
-            ? opts.singleTitle
-              ? `Task "${opts.singleTitle}" deleted`
-              : "Task deleted"
-            : `Deleted ${deletedCount} tasks.`,
-        restoredMessage: isSingle
-          ? opts.singleTitle
-            ? `Restored "${opts.singleTitle}" from Trash.`
-            : "Task restored from Trash."
-          : `Restored ${deletedCount} tasks.`,
+        undoable: () => isElectron && deletedCount > 0,
+        movedMessage: () =>
+          isElectron
+            ? isSingle
+              ? opts.singleTitle
+                ? `Moved "${opts.singleTitle}" to Trash.`
+                : "Moved task to Trash."
+              : deletedCount === 1
+                ? "Moved task to Trash."
+                : `Moved ${deletedCount} tasks to Trash.`
+            : isSingle
+              ? opts.singleTitle
+                ? `Task "${opts.singleTitle}" deleted`
+                : "Task deleted"
+              : `Deleted ${deletedCount} tasks.`,
+        restoredMessage: (res) => {
+          const restoredCount =
+            (res as { restored?: number } | undefined)?.restored ?? deletedCount;
+          if (isSingle) {
+            return opts.singleTitle
+              ? `Restored "${opts.singleTitle}" from Trash.`
+              : "Task restored from Trash.";
+          }
+          return restoredCount === 1
+            ? "Restored 1 task."
+            : `Restored ${restoredCount} tasks.`;
+        },
         errorFallback: isSingle
           ? "Could not delete task."
           : "Could not delete the tasks.",
@@ -2980,67 +3002,57 @@ export default function TasksView({
                     />
                   </div>
 
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      Start Time
-                    </span>
-                    <TimePickerInput
-                      aria-label="Task start time"
-                      value={(() => {
-                        const slot = getTaskTimeSlot(selectedTaskForDetail.id);
-                        return slot !== null
-                          ? (slot.startTime ?? "")
-                          : (selectedTaskForDetail.startTime ?? "");
-                      })()}
-                      disabled={saving}
-                      onChange={(e) => {
-                        const currentSlot = getTaskTimeSlot(
-                          selectedTaskForDetail.id,
-                        );
-                        const existingEnd =
-                          currentSlot !== null
-                            ? currentSlot.endTime
-                            : (selectedTaskForDetail.endTime ?? null);
-                        saveTaskTimeSlot(selectedTaskForDetail.id, {
-                          startTime: e.target.value || null,
-                          endTime: existingEnd,
-                        });
-                        setTimeSlotVersion((v) => v + 1);
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                    />
-                  </div>
-
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      End Time
-                    </span>
-                    <TimePickerInput
-                      aria-label="Task end time"
-                      value={(() => {
-                        const slot = getTaskTimeSlot(selectedTaskForDetail.id);
-                        return slot !== null
-                          ? (slot.endTime ?? "")
-                          : (selectedTaskForDetail.endTime ?? "");
-                      })()}
-                      disabled={saving}
-                      onChange={(e) => {
-                        const currentSlot = getTaskTimeSlot(
-                          selectedTaskForDetail.id,
-                        );
-                        const existingStart =
-                          currentSlot !== null
-                            ? currentSlot.startTime
-                            : (selectedTaskForDetail.startTime ?? "09:00");
-                        saveTaskTimeSlot(selectedTaskForDetail.id, {
-                          startTime: existingStart,
-                          endTime: e.target.value || null,
-                        });
-                        setTimeSlotVersion((v) => v + 1);
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                    />
-                  </div>
+                  {(
+                    [
+                      {
+                        field: "startTime",
+                        label: "Start Time",
+                        ariaLabel: "Task start time",
+                      },
+                      {
+                        field: "endTime",
+                        label: "End Time",
+                        ariaLabel: "Task end time",
+                      },
+                    ] as const
+                  ).map(({ field, label, ariaLabel }) => {
+                    const slot = getTaskTimeSlot(selectedTaskForDetail.id);
+                    const startVal =
+                      slot !== null
+                        ? slot.startTime
+                        : (selectedTaskForDetail.startTime ?? null);
+                    const endVal =
+                      slot !== null
+                        ? slot.endTime
+                        : (selectedTaskForDetail.endTime ?? null);
+                    const currentVal = field === "startTime" ? startVal : endVal;
+                    return (
+                      <div key={field}>
+                        <span className="text-content-neutral-400 block mb-1">
+                          {label}
+                        </span>
+                        <TimePickerInput
+                          aria-label={ariaLabel}
+                          value={currentVal ?? ""}
+                          disabled={saving}
+                          onChange={(e) => {
+                            const nextValue = e.target.value || null;
+                            saveTaskTimeSlot(
+                              selectedTaskForDetail.id,
+                              field === "startTime"
+                                ? { startTime: nextValue, endTime: endVal }
+                                : {
+                                    startTime: startVal ?? "09:00",
+                                    endTime: nextValue,
+                                  },
+                            );
+                            setTimeSlotVersion((v) => v + 1);
+                          }}
+                          className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -3083,17 +3095,19 @@ export default function TasksView({
       </MotionPresence>
 
       {/* USER LOCAL CALENDAR EVENT MODAL */}
-      <EventModal
-        isOpen={isEventModalOpen}
-        onClose={() => {
-          setIsEventModalOpen(false);
-          setSelectedEventToEdit(null);
-        }}
-        eventToEdit={selectedEventToEdit}
-        initialDate={calendarTargetDate}
-        initialTaskId={calendarTargetTaskId}
-        onSaved={(msg) => showToast(msg)}
-      />
+      {(hasOpenedEventModal || isEventModalOpen || Boolean(selectedEventToEdit)) && (
+        <EventModal
+          isOpen={isEventModalOpen}
+          onClose={() => {
+            setIsEventModalOpen(false);
+            setSelectedEventToEdit(null);
+          }}
+          eventToEdit={selectedEventToEdit}
+          initialDate={calendarTargetDate}
+          initialTaskId={calendarTargetTaskId}
+          onSaved={(msg) => showToast(msg)}
+        />
+      )}
       {/* SUBMIT WORK POPUP MODAL */}
       <MotionPresence>
         {taskForSubmitWork && (

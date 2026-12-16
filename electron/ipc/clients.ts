@@ -34,6 +34,7 @@ export function listClientsWithStats(
     .where(trash ? isNotNull(clients.trashedAt) : isNull(clients.trashedAt))
     .orderBy(desc(clients.createdAt))
     .all();
+  if (allClients.length === 0) return [];
   const allInvoices = preloadedInvoices ?? listInvoicesWithClient();
 
   const invoiceMap = new Map<string, typeof allInvoices>();

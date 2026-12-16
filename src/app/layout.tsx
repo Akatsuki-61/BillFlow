@@ -22,8 +22,10 @@ import {
 import { ReportingProvider } from "@/context/ReportingContext";
 import { AiCaptureProvider } from "@/context/AiCaptureContext";
 import { UpdateProvider } from "@/context/UpdateContext";
-import { SmartCaptureDrawer } from "@/components/ai/SmartCaptureDrawer";
-import { UpdateDialog } from "@/components/ui/UpdateDialog";
+import {
+  SmartCaptureDrawerHost,
+  UpdateDialogHost,
+} from "@/components/layout/LazyGlobalOverlays";
 
 import { WorkspaceTour } from "@/components/onboarding/WorkspaceTour";
 import { KeyboardShortcutsModal } from "@/components/onboarding/KeyboardShortcutsModal";
@@ -75,8 +77,8 @@ export default function RootLayout({
                       <WidgetProvider>
                         <TitleBar />
                         <Sidebar />
-                        <SmartCaptureDrawer />
-                        <UpdateDialog />
+                        <SmartCaptureDrawerHost />
+                        <UpdateDialogHost />
 
                         <WorkspaceTour />
                         <KeyboardShortcutsModal />

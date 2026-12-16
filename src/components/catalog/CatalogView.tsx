@@ -520,29 +520,34 @@ export default function CatalogView() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!deletingItem) return;
+    if (!deletingItem || saving) return;
     const target = deletingItem;
     const canTrash = Boolean(isElectron && window.billflow?.trash);
-    await trashWithUndo({
-      kind: "catalog",
-      ids: target.id,
-      label: `"${target.title}"`,
-      remove: async () => {
-        if (canTrash) {
-          await window.billflow!.trash!.move("catalog", [target.id]);
-        } else {
-          await deleteCatalogItem(target.id);
-        }
-      },
-      refresh: canTrash ? () => refresh(["catalogItems"]) : undefined,
-      onAfterRemove: () => setDeletingItem(null),
-      undoable: canTrash,
-      movedMessage: canTrash
-        ? `Moved "${target.title}" to Trash.`
-        : "Catalog item deleted successfully!",
-      errorFallback: "Failed to delete item",
-      restoreErrorFallback: "Could not restore item from Trash.",
-    });
+    setSaving(true);
+    try {
+      await trashWithUndo({
+        kind: "catalog",
+        ids: target.id,
+        label: `"${target.title}"`,
+        remove: async () => {
+          if (canTrash) {
+            await window.billflow!.trash!.move("catalog", [target.id]);
+          } else {
+            await deleteCatalogItem(target.id);
+          }
+        },
+        refresh: canTrash ? () => refresh(["catalogItems"]) : undefined,
+        onAfterRemove: () => setDeletingItem(null),
+        undoable: canTrash,
+        movedMessage: canTrash
+          ? `Moved "${target.title}" to Trash.`
+          : "Catalog item deleted successfully!",
+        errorFallback: "Failed to delete item",
+        restoreErrorFallback: "Could not restore item from Trash.",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleOpenCreateInvoice = (item: CatalogItem) => {
@@ -947,7 +952,9 @@ export default function CatalogView() {
         {deletingItem && (
           <Dialog
             key="catalog-delete"
-            onClose={() => setDeletingItem(null)}
+            onClose={() => {
+              if (!saving) setDeletingItem(null);
+            }}
             width={560}
           >
             <div className="app-dialog-header">
@@ -984,6 +991,7 @@ export default function CatalogView() {
               <Button
                 variant="secondary"
                 type="button"
+                disabled={saving}
                 onClick={() => setDeletingItem(null)}
               >
                 Cancel

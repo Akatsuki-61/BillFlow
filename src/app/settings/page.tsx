@@ -1,11 +1,9 @@
 "use client";
 import { hasActiveModal } from "@/lib/overlay-focus";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
-import { WorkspaceActivityPanel } from "@/components/ui/WorkspaceActivityPanel";
 import { localDateKey } from "@/lib/visual-metrics";
 import { CurrencyRateSettings } from "@/context/ReportingContext";
 import { AppearanceFields, FinancialDigestSettings } from "@/components/settings/WorkspaceAppearance";
-import { SignatureEditor } from "@/components/settings/SignatureEditor";
 import { PhoneField } from "@/components/ui/PhoneField";
 import {
   WorkspaceProfileFields,
@@ -62,7 +60,6 @@ import {
   RefreshCw,
   ArrowUpCircle,
 } from "@/components/icons";
-import { AiSettingsPanel } from "@/components/settings/AiSettingsPanel";
 import { useAppUpdates } from "@/context/UpdateContext";
 import { useToast } from "@/context/ToastContext";
 import { useSettings, useDesktop } from "@/lib/data/DataProvider";
@@ -82,10 +79,37 @@ import type {
 } from "@/types/billing";
 import dynamic from "next/dynamic";
 import { profileStorageKey } from "@/lib/profile-scope";
-import { InvoiceTemplateMiniPreview } from "@/components/settings/InvoiceTemplateMiniPreview";
 
 const InvoiceDocumentSheet = dynamic(
   () => import("@/components/invoices/InvoiceDocumentSheet"),
+  { ssr: false },
+);
+const AiSettingsPanel = dynamic(
+  () =>
+    import("@/components/settings/AiSettingsPanel").then(
+      (m) => m.AiSettingsPanel,
+    ),
+  { ssr: false },
+);
+const SignatureEditor = dynamic(
+  () =>
+    import("@/components/settings/SignatureEditor").then(
+      (m) => m.SignatureEditor,
+    ),
+  { ssr: false },
+);
+const WorkspaceActivityPanel = dynamic(
+  () =>
+    import("@/components/ui/WorkspaceActivityPanel").then(
+      (m) => m.WorkspaceActivityPanel,
+    ),
+  { ssr: false },
+);
+const InvoiceTemplateMiniPreview = dynamic(
+  () =>
+    import("@/components/settings/InvoiceTemplateMiniPreview").then(
+      (m) => m.InvoiceTemplateMiniPreview,
+    ),
   { ssr: false },
 );
 const EncryptedBackupCard = dynamic(

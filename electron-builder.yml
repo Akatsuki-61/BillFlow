@@ -18,7 +18,14 @@ files:
   - "!node_modules/onnxruntime-web/**/*"
   - "!node_modules/@huggingface/transformers/{src,types}/**/*"
   - "!node_modules/@huggingface/transformers/dist/transformers.web.*"
+  - "!node_modules/@huggingface/transformers/dist/{transformers.js,transformers.min.js,transformers.node.min.cjs,transformers.node.min.mjs,ort-wasm*}"
   - "!node_modules/@huggingface/transformers/dist/*.map"
+  - "!node_modules/tesseract.js/dist/**/*"
+  - "!node_modules/tesseract.js-core/*.wasm.js"
+  - "!node_modules/tesseract.js-core/tesseract-core.{js,wasm}"
+  - "!node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm}"
+  - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.{js,wasm}"
+  - "!node_modules/@types/**/*"
   - "!node_modules/onnxruntime-node/bin/napi-v6/linux/**/*"
   - "!node_modules/onnxruntime-node/script/**/*"
 asar: true
@@ -68,7 +75,14 @@ win:
     - "!node_modules/onnxruntime-web/**/*"
     - "!node_modules/@huggingface/transformers/{src,types}/**/*"
     - "!node_modules/@huggingface/transformers/dist/transformers.web.*"
+    - "!node_modules/@huggingface/transformers/dist/{transformers.js,transformers.min.js,transformers.node.min.cjs,transformers.node.min.mjs,ort-wasm*}"
     - "!node_modules/@huggingface/transformers/dist/*.map"
+    - "!node_modules/tesseract.js/dist/**/*"
+    - "!node_modules/tesseract.js-core/*.wasm.js"
+    - "!node_modules/tesseract.js-core/tesseract-core.{js,wasm}"
+    - "!node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm}"
+    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.{js,wasm}"
+    - "!node_modules/@types/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/linux/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/win32/!(${arch})/**/*"
@@ -89,7 +103,7 @@ nsis:
   shortcutName: BillFlow
   include: build/installer.nsh
 mac:
-  bundleVersion: "7"
+  bundleVersion: "8"
   entitlements: build/entitlements.mac.plist
   extendInfo:
     NSAppleEventsUsageDescription: "BillFlow uses Apple Calendar automation when you choose to connect Calendar."
@@ -105,7 +119,14 @@ mac:
     - "!node_modules/onnxruntime-web/**/*"
     - "!node_modules/@huggingface/transformers/{src,types}/**/*"
     - "!node_modules/@huggingface/transformers/dist/transformers.web.*"
+    - "!node_modules/@huggingface/transformers/dist/{transformers.js,transformers.min.js,transformers.node.min.cjs,transformers.node.min.mjs,ort-wasm*}"
     - "!node_modules/@huggingface/transformers/dist/*.map"
+    - "!node_modules/tesseract.js/dist/**/*"
+    - "!node_modules/tesseract.js-core/*.wasm.js"
+    - "!node_modules/tesseract.js-core/tesseract-core.{js,wasm}"
+    - "!node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm}"
+    - "!node_modules/tesseract.js-core/tesseract-core-relaxedsimd.{js,wasm}"
+    - "!node_modules/@types/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/linux/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/win32/**/*"
     - "!node_modules/onnxruntime-node/bin/napi-v6/darwin/!(${arch})/**/*"

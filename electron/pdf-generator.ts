@@ -108,7 +108,7 @@ export function buildInvoiceHtml(data: InvoicePdfPayload): string {
   return html.replace("</head>", () => `${printStyle}</head>`);
 }
 
-const PDF_IDLE_DESTROY_MS = 30_000;
+const PDF_IDLE_DESTROY_MS = 10_000;
 const PDF_RENDER_TIMEOUT_MS = 20_000;
 const PDF_CSP_HEADER =
   "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src 'none'";
@@ -207,6 +207,10 @@ function getOrCreatePdfWindow(): electron.BrowserWindow {
       contextIsolation: true,
       sandbox: true,
       javascript: true,
+      spellcheck: false,
+      webgl: false,
+      enableWebSQL: false,
+      v8CacheOptions: "none",
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

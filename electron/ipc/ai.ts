@@ -1,3 +1,4 @@
+import { isNull } from "drizzle-orm";
 import { z } from "zod";
 import { BrowserWindow } from "electron";
 import { ipcMain } from "../security";
@@ -100,10 +101,22 @@ const expenseReceiptScanSchema = z
   });
 
 function loadActiveClientsForMatching(): ClientMatchCandidate[] {
-  const rows = getDb().select().from(clientsTable).all();
-  return rows
-    .filter((row) => !row.trashedAt)
-    .map((row) => ({
+  const rows = getDb()
+    .select({
+      id: clientsTable.id,
+      name: clientsTable.name,
+      email: clientsTable.email,
+      contactPerson: clientsTable.contactPerson,
+      phone: clientsTable.phone,
+      whatsappPhone: clientsTable.whatsappPhone,
+      currency: clientsTable.currency,
+      driveUrl: clientsTable.driveUrl,
+      archivedAt: clientsTable.archivedAt,
+    })
+    .from(clientsTable)
+    .where(isNull(clientsTable.trashedAt))
+    .all();
+  return rows.map((row) => ({
     id: row.id,
     name: row.name,
     email: row.email,
@@ -117,10 +130,20 @@ function loadActiveClientsForMatching(): ClientMatchCandidate[] {
 }
 
 function loadActiveCatalogForMatching(): CatalogMatchCandidate[] {
-  const rows = getDb().select().from(catalogTable).all();
-  return rows
-    .filter((row) => !row.trashedAt)
-    .map((row) => ({
+  const rows = getDb()
+    .select({
+      id: catalogTable.id,
+      title: catalogTable.title,
+      category: catalogTable.category,
+      description: catalogTable.description,
+      priceCents: catalogTable.priceCents,
+      currency: catalogTable.currency,
+      unit: catalogTable.unit,
+    })
+    .from(catalogTable)
+    .where(isNull(catalogTable.trashedAt))
+    .all();
+  return rows.map((row) => ({
     id: row.id,
     title: row.title,
     category: row.category,
@@ -501,6 +524,7 @@ export function registerAiHandlers(
     const parsed = tierSchema.parse(tier);
     const updated = setAiTier(parsed);
     if (parsed !== "enhanced") await disposeEnhancedEngine();
+    if (parsed !== "standard") await disposeStandardModel();
     return updated;
   });
 

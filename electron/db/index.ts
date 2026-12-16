@@ -541,10 +541,12 @@ function openConfiguredWorkspaceDb(
     sqlite.pragma("synchronous = NORMAL");
     sqlite.pragma("temp_store = MEMORY");
     sqlite.pragma("foreign_keys = ON");
+    sqlite.pragma("cache_size = -2000");
     assertDatabaseQuickCheck(sqlite);
     hardenSqliteFiles(dbPath);
     backupBeforeUpgrade(sqlite, dbPath, customMigrations);
     migrateDatabase(sqlite, customMigrations);
+    sqlite.pragma("shrink_memory");
     hardenSqliteFiles(dbPath);
     return { sqlite, db: drizzle(sqlite, { schema }) };
   } catch (error) {
@@ -643,6 +645,11 @@ export function switchWorkspaceDatabase(profileId: string) {
     );
     if (sqliteInstance && sqliteInstance !== rootSqliteInstance) {
       sqliteInstance.close();
+    }
+    try {
+      rootSqliteInstance?.pragma("shrink_memory");
+    } catch {
+      // Ignore shrink_memory errors on closed/read-only handles
     }
     sqliteInstance = sqlite;
     dbInstance = nextDb;

@@ -219,7 +219,7 @@ export function saveTaskTimeSlot(
         JSON.stringify(existing),
       );
       if (window.billflow?.events?.syncNative) {
-        void window.billflow.events.syncNative(existing).catch(() => {});
+        void window.billflow.events.syncNative(existing, false).catch(() => {});
       }
     } catch {}
   }
