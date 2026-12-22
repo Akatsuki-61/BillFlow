@@ -275,6 +275,19 @@ describe("Widget & Chart Data Pipeline Integrity", () => {
     expect(zeroBurn.value).toBe("$6,000.00");
     expect(zeroBurn.badgeText).toBe("Zero monthly burn");
 
+    const unpaidCommitmentsOnly = computeCashflowRunwayCard(
+      {
+        ...financials,
+        monthlyTrends: financials.monthlyTrends.map((m) => ({
+          ...m,
+          expensesCents: 50000,
+          cashExpensesCents: 0,
+        })),
+      },
+      "USD",
+    );
+    expect(unpaidCommitmentsOnly.badgeText).toBe("Zero monthly burn");
+
     const audience = buildAudienceGrowthData([], [], [], "USD", fixedNow);
     expect(audience.chartData).toHaveLength(7);
   });

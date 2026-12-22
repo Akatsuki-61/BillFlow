@@ -251,7 +251,7 @@ export function PaymentsFunnelCard({
 
             {/* Sloped Hatched Bars + Translucent Connectors SVG */}
             <div
-              className={`relative w-full pointer-events-none select-none ${isCompact ? "h-[140px] -mt-[84px]" : "h-[186px] -mt-[106px]"}`}
+              className={`relative w-full pointer-events-none select-none ${isCompact ? "h-[140px] -mt-21" : "h-[186px] -mt-26"}`}
             >
               <svg
                 viewBox={`0 0 ${svgW} ${svgH}`}
@@ -402,7 +402,7 @@ export function PaymentsFunnelCard({
                     transform: "translate(-50%, -85%)",
                   }}
                 >
-                  <div className="zentra-pill-badge !py-1.5 !px-3.5 !text-[11.5px] backdrop-blur-md">
+                  <div className="zentra-pill-badge !py-1 !px-3 !text-[11.5px] backdrop-blur-md">
                     <strong className="font-semibold text-content-neutral-950 tabular-nums">
                       {formatCompactMoney(hoveredStage.value, currency)}
                     </strong>
@@ -419,7 +419,7 @@ export function PaymentsFunnelCard({
       </div>
 
       {!isDashboard && (
-        <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
+        <div className="dashboard-widget-footer relative z-10 mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
           <span className="dashboard-widget-footer-copy truncate text-[12px]">
             5-stage pipeline · {currency}
           </span>
@@ -531,7 +531,7 @@ export function GrossVolumeCard({
         </div>
 
         {/* Hero Figure + Elevated 3D Floating Delta Pill */}
-        <div className="mt-4 flex items-center gap-3.5 flex-wrap">
+        <div className="mt-4 flex items-center gap-4 flex-wrap">
           <span
             className={`dashboard-widget-value ${
               isCompact ? "!text-[30px]" : "!text-[42px] xl:!text-[50px]"
@@ -557,7 +557,7 @@ export function GrossVolumeCard({
         <div className="my-4 border-t border-[var(--ui-border-hairline)]" />
 
         {/* 3 Signature Hatched Progress Bars on Pure-White / Satin Pill Tracks */}
-        <div className={isCompact ? "space-y-3" : "space-y-3.5"}>
+        <div className={isCompact ? "space-y-3" : "space-y-4"}>
           {rows.map((row) => (
             <div key={row.label}>
               <div className="flex items-baseline justify-between gap-2 mb-2">
@@ -582,7 +582,7 @@ export function GrossVolumeCard({
       </div>
 
       {!isDashboard && (
-        <div className="dashboard-widget-footer relative z-10 mt-3.5 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
+        <div className="dashboard-widget-footer relative z-10 mt-4 pt-3 border-t border-line-neutral-100 flex items-center justify-between text-[12.5px] text-content-neutral-500">
           <span className="dashboard-widget-footer-copy truncate text-[12px]">
             {paidRatioPct}% collected
           </span>
@@ -736,7 +736,7 @@ export function SteppedPinstripeChart({
       </svg>
 
       {/* Month Labels */}
-      <div className="flex items-center justify-between px-1 -mt-4 pb-0.5 text-[11px] font-normal text-content-neutral-500">
+      <div className="flex items-center justify-between px-1 -mt-4 pb-1 text-[11px] font-normal text-content-neutral-500">
         {monthLabels.map((m) => (
           <span key={m.key}>{m.monthLabel}</span>
         ))}
@@ -857,7 +857,7 @@ export function DotMatrixCard({
         </div>
 
         {/* Center: Floating Peak Pill + 12-Column Round Dot Matrix */}
-        <div className="flex flex-col items-center gap-2.5 min-w-0 flex-1 max-w-[300px]">
+        <div className="flex flex-col items-center gap-3 min-w-0 flex-1 max-w-[300px]">
           {!peakLabel ? (
             <span className="text-xs text-content-neutral-600">
               No activity yet
@@ -874,7 +874,7 @@ export function DotMatrixCard({
               </span>
 
               <div
-                className="flex items-end justify-center gap-[7px] h-[48px]"
+                className="flex items-end justify-center gap-2 h-[48px]"
                 role="img"
                 aria-label={`${title} activity, ${peakPrefix} ${peakLabel}`}
               >
@@ -882,7 +882,7 @@ export function DotMatrixCard({
                   <div
                     key={bucket.key}
                     title={`${bucket.label}: ${bucket.count}`}
-                    className="flex flex-col-reverse items-center gap-[4px]"
+                    className="flex flex-col-reverse items-center gap-1"
                   >
                     {Array.from({ length: bucket.dots }, (_, idx) => (
                       <span
@@ -911,7 +911,7 @@ export function DotMatrixCard({
           <div className="text-[11px] font-normal text-content-neutral-500 whitespace-nowrap">
             vs last period
           </div>
-          <div className="mt-0.5 text-[18px] xl:text-[20px] font-medium tracking-[-0.02em] text-content-neutral-950 tabular-nums leading-tight">
+          <div className="mt-1 text-[18px] xl:text-[20px] font-medium tracking-[-0.02em] text-content-neutral-950 tabular-nums leading-tight">
             {deltaText}
           </div>
         </div>

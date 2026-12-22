@@ -20,6 +20,11 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+const PORTFOLIO_CHART_OPTIONS = {
+  grid: { left: 8, right: 8, top: 14, bottom: 8 },
+  yAxis: { type: "value", show: false, min: 0 },
+};
+
 export function PortfolioComparisonChart() {
   const { invoices, catalogItems, currency: activeCurrency } = useReportingData();
 
@@ -35,7 +40,7 @@ export function PortfolioComparisonChart() {
       </p>
       <div className="grid grid-cols-2 gap-x-6 mb-2">
         {series.map(({ key, label, color, pct, formattedTotal }) => (
-          <div key={key} className="flex flex-col gap-0.5">
+          <div key={key} className="flex flex-col gap-1">
             <div className="text-content-neutral-500 flex items-center gap-2 text-xs">
               <span
                 className="size-2.5 shrink-0 rounded-full border-2"
@@ -67,10 +72,7 @@ export function PortfolioComparisonChart() {
         className="mt-2 min-h-[175px] w-full flex-1"
         curveType="step"
         enableHoverReveal
-        chartOptions={{
-          grid: { left: 8, right: 8, top: 14, bottom: 8 },
-          yAxis: { type: "value", show: false, min: 0 },
-        }}
+        chartOptions={PORTFOLIO_CHART_OPTIONS}
       >
         <EChartsAreaChart.Tooltip variant="frosted-glass" />
         <EChartsAreaChart.Area

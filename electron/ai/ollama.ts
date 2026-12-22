@@ -8,10 +8,32 @@ import type {
 import type { CatalogMatchCandidate } from "./entity-parser";
 import { validateLocalOllamaUrl } from "./config";
 
+function parseLooseNumeric(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const cleaned = value.trim().replace(/[A-Za-z$€£¥,\s]+/g, "");
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+const ollamaQuantitySchema = z.preprocess((value) => {
+  const num = parseLooseNumeric(value);
+  if (num === null || num <= 0) return 1;
+  return Math.max(1, Math.min(9999, Math.round(num)));
+}, z.number().int().min(1).max(9999));
+
+const ollamaUnitPriceSchema = z.preprocess((value) => {
+  if (value === null || value === undefined || value === "") return null;
+  const num = parseLooseNumeric(value);
+  if (num === null || num <= 0 || num > 100_000_000) return null;
+  return num;
+}, z.number().positive().max(100_000_000).nullable());
+
 const ollamaDeliverableSchema = z.object({
   description: z.string().trim().min(2).max(220),
-  quantity: z.coerce.number().int().min(1).max(999).optional().default(1),
-  unitPrice: z.coerce.number().positive().max(100_000_000).nullable().optional(),
+  quantity: ollamaQuantitySchema,
+  unitPrice: ollamaUnitPriceSchema,
 });
 
 const ollamaRawResponseSchema = z.object({

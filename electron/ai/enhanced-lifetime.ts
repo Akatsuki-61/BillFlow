@@ -1,7 +1,10 @@
 const IDLE_MS = 2 * 60 * 1000;
 
 /** Model sessions stay alive across a draft, but never expire during a job. */
-export function createEnhancedLifetime(dispose: () => Promise<void>) {
+export function createEnhancedLifetime(
+  dispose: () => Promise<void> | void,
+  idleMs = IDLE_MS,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = 0;
   let releaseOnFinish = false;
@@ -15,17 +18,19 @@ export function createEnhancedLifetime(dispose: () => Promise<void>) {
   const release = () => {
     stopTimer();
     if (!disposal) {
-      disposal = dispose().finally(() => {
-        disposal = undefined;
-        for (const resolve of waitingForDisposal.splice(0)) resolve();
-      });
+      disposal = Promise.resolve()
+        .then(() => dispose())
+        .finally(() => {
+          disposal = undefined;
+          for (const resolve of waitingForDisposal.splice(0)) resolve();
+        });
     }
     return disposal;
   };
   const schedule = () => {
     stopTimer();
     if (active) return;
-    timer = setTimeout(() => void release(), IDLE_MS);
+    timer = setTimeout(() => void release().catch(() => {}), idleMs);
     timer.unref?.();
   };
   const touch = () => {
@@ -42,7 +47,7 @@ export function createEnhancedLifetime(dispose: () => Promise<void>) {
         releaseOnFinish = true;
         stopTimer();
       } else {
-        void release();
+        void release().catch(() => {});
       }
     },
     async run<T>(work: () => Promise<T>): Promise<T> {
@@ -61,7 +66,7 @@ export function createEnhancedLifetime(dispose: () => Promise<void>) {
         if (!active) {
           if (releaseOnFinish) {
             releaseOnFinish = false;
-            void release();
+            void release().catch(() => {});
           } else {
             schedule();
           }

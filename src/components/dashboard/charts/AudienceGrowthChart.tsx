@@ -27,6 +27,38 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+const NON_NEGATIVE_CHART_OPTIONS = {
+  grid: {
+    left: 8,
+    right: 8,
+    top: 14,
+    bottom: 26,
+    outerBoundsMode: "none",
+  },
+  yAxis: {
+    type: "value",
+    show: false,
+    scale: false,
+    min: 0,
+  },
+};
+
+const NEGATIVE_CHART_OPTIONS = {
+  grid: {
+    left: 8,
+    right: 8,
+    top: 14,
+    bottom: 26,
+    outerBoundsMode: "none",
+  },
+  yAxis: {
+    type: "value",
+    show: false,
+    scale: false,
+    min: undefined,
+  },
+};
+
 export function AudienceGrowthChart() {
   const { invoices, expenses, workOrders, currency: activeCurrency } =
     useReportingData();
@@ -54,7 +86,7 @@ export function AudienceGrowthChart() {
               : "No collections or expenses recorded in the last 7 months"}
           </span>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
+        <div className="flex shrink-0 flex-col items-end gap-1">
           <span className="text-content-neutral-900 text-xl font-semibold tracking-tight sm:text-2xl tabular-nums">
             {formatCents(totalCollectedCents, activeCurrency)}
           </span>
@@ -79,21 +111,9 @@ export function AudienceGrowthChart() {
           xDataKey="month"
           className="h-full w-full"
           curveType="monotone"
-          chartOptions={{
-            grid: {
-              left: 8,
-              right: 8,
-              top: 14,
-              bottom: 26,
-              outerBoundsMode: "none",
-            },
-            yAxis: {
-              type: "value",
-              show: false,
-              scale: false,
-              min: hasNegative ? undefined : 0,
-            },
-          }}
+          chartOptions={
+            hasNegative ? NEGATIVE_CHART_OPTIONS : NON_NEGATIVE_CHART_OPTIONS
+          }
         >
           <EChartsAreaChart.Tooltip variant="frosted-glass" />
           <EChartsAreaChart.Area

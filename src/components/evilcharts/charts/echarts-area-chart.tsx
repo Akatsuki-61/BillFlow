@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, isValidElement, useCallback, useMemo, useRef, type FC, type ReactNode } from "react";
+import { Children, isValidElement, useCallback, useLayoutEffect, useMemo, useRef, type FC, type ReactNode } from "react";
 import { LineChart, type LineSeriesOption } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
@@ -22,12 +22,14 @@ import {
   buildCartesianLayout,
   buildCartesianTooltip,
   CartesianChartShell,
+  cartesianSlotSignature,
   collectCartesianSlots,
   GRAY,
   Grid,
   Tooltip,
   useCartesianEChart,
   useSelectionState,
+  useStableCartesianSlots,
   XAxis,
   YAxis,
   type EChartsInstance,
@@ -235,7 +237,10 @@ export function EChartsAreaChart<TData extends Record<string, unknown>>({
   chartOptions,
   children,
 }: EChartsAreaChartProps<TData>) {
-  const { areas, showGrid, xAxis, yAxis, tooltip, legend, brush } = useMemo(() => {
+  const {
+    slots: { showGrid, xAxis, yAxis, tooltip, legend, brush },
+    extra: areas,
+  } = useStableCartesianSlots(() => {
     const parsedAreas: AreaConfig[] = [];
     const slots = collectCartesianSlots(children, (child) => {
       if (child.type !== Area) return;
@@ -254,8 +259,12 @@ export function EChartsAreaChart<TData extends Record<string, unknown>>({
         activeDotVariant,
       });
     });
-    return { areas: parsedAreas, ...slots };
-  }, [children]);
+    return {
+      slots,
+      extra: parsedAreas,
+      signature: cartesianSlotSignature(slots, parsedAreas),
+    };
+  });
 
   const seriesKeys = useMemo(() => areas.map((a) => a.dataKey), [areas]);
   const clickableKeys = useMemo(
@@ -265,7 +274,7 @@ export function EChartsAreaChart<TData extends Record<string, unknown>>({
   const { selectedKey, selectedRef, toggle } = useSelectionState(controlledKey, onSelectionChange);
   const xCategoryKey = xDataKey ?? xAxis.dataKey ?? Object.keys(data[0] ?? {})[0] ?? "name";
 
-  const interaction = useRef({
+  const interactionRef = useRef({
     plottedTops: {} as Record<string, number[]>,
     seriesKeyByIndex: [] as (string | undefined)[],
     revealIndex: null as number | null,
@@ -275,12 +284,22 @@ export function EChartsAreaChart<TData extends Record<string, unknown>>({
     clickableKeys,
     enableHoverHighlight,
     enableHoverReveal,
-  }).current;
-  interaction.dataLength = data.length;
-  interaction.seriesKeys = seriesKeys;
-  interaction.clickableKeys = clickableKeys;
-  interaction.enableHoverHighlight = enableHoverHighlight;
-  interaction.enableHoverReveal = enableHoverReveal;
+  });
+  const interaction = interactionRef.current;
+  useLayoutEffect(() => {
+    interaction.dataLength = data.length;
+    interaction.seriesKeys = seriesKeys;
+    interaction.clickableKeys = clickableKeys;
+    interaction.enableHoverHighlight = enableHoverHighlight;
+    interaction.enableHoverReveal = enableHoverReveal;
+  }, [
+    interaction,
+    data.length,
+    seriesKeys,
+    clickableKeys,
+    enableHoverHighlight,
+    enableHoverReveal,
+  ]);
 
   const hoverKeyRef = useRef<string | null>(null);
   const toggleWithClear = useCallback(

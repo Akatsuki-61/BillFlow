@@ -28,6 +28,7 @@ import { withLocalTransformers, SAFE_ONNX_SESSION_OPTIONS } from "./transformers
 import { createEnhancedLifetime } from "./enhanced-lifetime";
 import {
   buildExpenseSummary,
+  clearCatalogVectorCache,
   disposePipelinePromise,
   dotProduct,
   embedCatalogCandidates,
@@ -91,6 +92,7 @@ async function disposePipelines(): Promise<void> {
   bgePipelinePromise = null;
   nliPipelinePromise = null;
   bgeExpensePrototypesPromise = null;
+  clearCatalogVectorCache("enhanced");
 
   await Promise.all([
     disposePipelinePromise(pendingBge),
@@ -187,8 +189,10 @@ export async function enrichDeliverablesWithEnhancedModel(
     return { items, usedEnhancedModel: false };
   }
 
-  const catalogVectors = await embedCatalogCandidates(catalogItems, (text) =>
-    embedWithBge(text, false),
+  const catalogVectors = await embedCatalogCandidates(
+    catalogItems,
+    (text) => embedWithBge(text, false),
+    "enhanced",
   );
 
   const DELIVERABLE_LABEL =
@@ -397,7 +401,10 @@ async function getBgeExpensePrototypes() {
         category,
         vector: await embedWithBge(text, false),
       })),
-    );
+    ).catch((err) => {
+      bgeExpensePrototypesPromise = null;
+      throw err;
+    });
   }
   return bgeExpensePrototypesPromise;
 }

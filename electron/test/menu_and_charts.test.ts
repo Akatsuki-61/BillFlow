@@ -22,10 +22,10 @@ describe("macOS Menu & About Panel Configuration", () => {
     expect(pkg.productName).toBe("BillFlow");
   });
 
-  it("electron-builder.yml includes logo-white.png in extraResources and copyright", () => {
-    const yaml = fs.readFileSync("electron-builder.yml", "utf-8");
-    expect(yaml).toContain("logo-white.png");
-    expect(yaml).toContain("Copyright © 2026 Akatsuki-61");
+  it("electron-builder.cjs includes logo-white.png in extraResources and copyright", () => {
+    const config = fs.readFileSync("electron-builder.cjs", "utf-8");
+    expect(config).toContain("logo-white.png");
+    expect(config).toContain("Copyright © 2026 Akatsuki-61");
   });
 
   it("builds the macOS Application Menu with BillFlow, File, Edit, View, Tabs, Window", () => {

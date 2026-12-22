@@ -26,6 +26,8 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+const formatShortMonth = (value: string) => value.substring(0, 3);
+
 export function ServiceTrendsLineChart() {
   const { tasks } = useTasks();
 
@@ -48,7 +50,7 @@ export function ServiceTrendsLineChart() {
         <EChartsLineChart.Grid />
         <EChartsLineChart.XAxis
           dataKey="month"
-          tickFormatter={(value) => value.substring(0, 3)}
+          tickFormatter={formatShortMonth}
         />
         <EChartsLineChart.YAxis />
         <EChartsLineChart.Brush />

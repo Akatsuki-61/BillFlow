@@ -23,8 +23,8 @@ export const roundnessClass: Record<TooltipRoundness, string> = {
 };
 
 export const tooltipVariantClass: Record<TooltipVariant, string> = {
-  default: "bg-background",
-  "frosted-glass": "bg-background/50 backdrop-blur-md",
+  default: "bg-surface",
+  "frosted-glass": "bg-surface/85 backdrop-blur-md",
 };
 
 function escapeTooltipHtml(value: string): string {
@@ -61,8 +61,8 @@ export function tooltipRow({
   return `<div class="flex w-full flex-wrap items-center gap-2${dimmed}">
           ${indicatorHtml}
           <div class="flex flex-1 items-center justify-between gap-4 leading-none">
-            <span class="text-muted-foreground">${escapeTooltipHtml(labelText)}</span>
-            <span class="text-foreground font-mono font-medium tabular-nums">${escapeTooltipHtml(valueText)}</span>
+            <span class="text-content-neutral-500">${escapeTooltipHtml(labelText)}</span>
+            <span class="text-content-neutral-900 font-mono font-medium tabular-nums">${escapeTooltipHtml(valueText)}</span>
           </div>
         </div>`;
 }
@@ -80,9 +80,9 @@ export function tooltipShell({
   roundness: TooltipRoundness;
   variant: TooltipVariant;
 }): string {
-  return `<div class="grid min-w-32 items-start gap-1.5 border border-border/50 px-2.5 py-1.5 text-xs shadow-xl ${roundnessClass[roundness]} ${tooltipVariantClass[variant]}">
-      <div class="font-medium text-primary">${escapeTooltipHtml(label)}</div>
-      <div class="grid gap-1.5">${body}</div>
+  return `<div class="grid min-w-32 items-start gap-2 border border-line-neutral-200 px-3 py-1 text-xs shadow-xl ${roundnessClass[roundness]} ${tooltipVariantClass[variant]}">
+      <div class="font-medium text-content-neutral-950">${escapeTooltipHtml(label)}</div>
+      <div class="grid gap-2">${body}</div>
     </div>`;
 }
 

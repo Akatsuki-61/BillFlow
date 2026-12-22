@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Worker } from "tesseract.js";
 import { getBundledTessdataDir, isOcrReady } from "./config";
-import { createIdleDisposer } from "./shared";
+import { createEnhancedLifetime } from "./enhanced-lifetime";
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB
 const SCAN_TIMEOUT_MS = 30_000;
@@ -10,7 +10,21 @@ const SCAN_ERROR = "BillFlow could not read this image. Enter the details manual
 const IDLE_DISPOSE_MS = 90_000;
 
 let workerPromise: Promise<Worker> | null = null;
-const idleDisposer = createIdleDisposer(IDLE_DISPOSE_MS, disposeOcrWorker);
+let ocrQueue: Promise<unknown> = Promise.resolve();
+
+async function disposeOcrWorkerInternal(): Promise<void> {
+  const pending = workerPromise;
+  workerPromise = null;
+  if (!pending) return;
+  try {
+    const worker = await pending;
+    await worker.terminate();
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
+const ocrLifetime = createEnhancedLifetime(disposeOcrWorkerInternal, IDLE_DISPOSE_MS);
 
 function toUnpackedPath(resolvedPath: string): string {
   const asarToken = `${path.sep}app.asar${path.sep}`;
@@ -21,16 +35,7 @@ function toUnpackedPath(resolvedPath: string): string {
 }
 
 export async function disposeOcrWorker(): Promise<void> {
-  idleDisposer.clear();
-  const pending = workerPromise;
-  workerPromise = null;
-  if (!pending) return;
-  try {
-    const worker = await pending;
-    await worker.terminate();
-  } catch {
-    // ignore cleanup failure
-  }
+  await ocrLifetime.disposeWhenFree();
 }
 
 function getOcrWorker(): Promise<Worker> {
@@ -53,26 +58,22 @@ function getOcrWorker(): Promise<Worker> {
         ...(fs.existsSync(workerPath) ? { workerPath } : {}),
         errorHandler: () => rejectSetup(new Error(SCAN_ERROR)),
       });
-      return Promise.race([started, setupError]);
+      try {
+        return await Promise.race([started, setupError]);
+      } catch (err) {
+        // Ensure a late-resolving worker does not leak memory/threads after setup failure.
+        void started.then((worker) => worker.terminate().catch(() => {})).catch(() => {});
+        throw err;
+      }
     })();
   }
   return workerPromise;
 }
 
-export function decodeBase64Image(imageBase64: string): Buffer {
-  const trimmed = imageBase64.trim();
-  const commaIdx = trimmed.indexOf(",");
-  const rawBase64 =
-    trimmed.startsWith("data:") && commaIdx !== -1
-      ? trimmed.slice(commaIdx + 1)
-      : trimmed;
-
-  const estimatedBytes = Math.ceil((rawBase64.length * 3) / 4);
-  if (estimatedBytes > MAX_IMAGE_BYTES) {
+export function validateImageBuffer(buffer: Buffer): Buffer {
+  if (buffer.length > MAX_IMAGE_BYTES) {
     throw new Error("Screenshot is too large (maximum 15 MB).");
   }
-
-  const buffer = Buffer.from(rawBase64, "base64");
   if (buffer.length < 16) {
     throw new Error("Invalid or empty image data.");
   }
@@ -98,29 +99,62 @@ export function decodeBase64Image(imageBase64: string): Buffer {
   return buffer;
 }
 
-export async function runLocalOcr(imageBase64: string): Promise<{
+export function decodeBase64Image(imageBase64: string): Buffer {
+  const trimmed = imageBase64.trim();
+  const commaIdx = trimmed.indexOf(",");
+  const rawBase64 =
+    trimmed.startsWith("data:") && commaIdx !== -1
+      ? trimmed.slice(commaIdx + 1)
+      : trimmed;
+
+  const estimatedBytes = Math.ceil((rawBase64.length * 3) / 4);
+  if (estimatedBytes > MAX_IMAGE_BYTES) {
+    throw new Error("Screenshot is too large (maximum 15 MB).");
+  }
+
+  return validateImageBuffer(Buffer.from(rawBase64, "base64"));
+}
+
+export async function runLocalOcr(input: string | Buffer): Promise<{
   text: string;
   confidence: number;
 }> {
-  const buffer = decodeBase64Image(imageBase64);
-  const pending = getOcrWorker();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const result = await Promise.race([
-      pending.then((worker) => worker.recognize(buffer)),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error(SCAN_ERROR)), SCAN_TIMEOUT_MS);
-      }),
-    ]);
-    idleDisposer.touch();
-    return {
-      text: (result.data.text || "").trim(),
-      confidence: Math.max(0, Math.min(1, (result.data.confidence || 0) / 100)),
-    };
-  } catch {
-    if (workerPromise === pending) void disposeOcrWorker();
-    throw new Error(SCAN_ERROR);
-  } finally {
-    if (timeout) clearTimeout(timeout);
-  }
+  const buffer = Buffer.isBuffer(input)
+    ? validateImageBuffer(input)
+    : decodeBase64Image(input);
+  const run = () =>
+    ocrLifetime.run(async () => {
+      const pending = getOcrWorker();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      let timedOut = false;
+      try {
+        const result = await Promise.race([
+          pending.then((worker) => worker.recognize(buffer)),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => {
+              timedOut = true;
+              reject(new Error(SCAN_ERROR));
+            }, SCAN_TIMEOUT_MS);
+          }),
+        ]);
+        return {
+          text: (result.data.text || "").trim(),
+          confidence: Math.max(0, Math.min(1, (result.data.confidence || 0) / 100)),
+        };
+      } catch {
+        if (timedOut) {
+          void pending.then((worker) => worker.terminate().catch(() => {})).catch(() => {});
+        }
+        if (workerPromise === pending) {
+          await disposeOcrWorkerInternal();
+        }
+        throw new Error(SCAN_ERROR);
+      } finally {
+        if (timeout) clearTimeout(timeout);
+      }
+    });
+
+  const queued = ocrQueue.then(run, run);
+  ocrQueue = queued.catch(() => {});
+  return queued;
 }

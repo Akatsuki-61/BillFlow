@@ -26,6 +26,8 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+const formatShortMonth = (value: string) => value.substring(0, 3);
+
 export function ItemizedVolumeBarChart() {
   const { invoices, catalogItems, currency: activeCurrency } = useReportingData();
 
@@ -48,11 +50,11 @@ export function ItemizedVolumeBarChart() {
         <EChartsBarChart.Grid />
         <EChartsBarChart.XAxis
           dataKey="month"
-          tickFormatter={(value) => value.substring(0, 3)}
+          tickFormatter={formatShortMonth}
         />
         <EChartsBarChart.YAxis />
         <EChartsBarChart.Brush
-          formatLabel={(value) => String(value).substring(0, 3)}
+          formatLabel={formatShortMonth}
         />
         <EChartsBarChart.Legend isClickable />
         <EChartsBarChart.Tooltip />

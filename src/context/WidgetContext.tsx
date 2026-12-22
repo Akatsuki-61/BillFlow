@@ -40,16 +40,9 @@ interface WidgetContextType {
   analyticsWidgets: string[];
   widgetSizes: Record<string, WidgetDisplaySize>;
   isDashboardEditing: boolean;
-  isDragging: boolean;
-  draggedWidgetId: string | null;
-  dragSource: "dashboard" | "analytics" | null;
-  isHomeDropOver: boolean;
   canUndo: boolean;
   undoDashboard: () => void;
   setIsDashboardEditing: (editing: boolean) => void;
-  setIsHomeDropOver: (over: boolean) => void;
-  startWidgetDrag: (payload: WidgetDragStartPayload) => void;
-  endWidgetDrag: () => void;
   pinToDashboard: (id: string) => void;
   removeFromDashboard: (id: string) => void;
   toggleDashboard: (id: string) => void;
@@ -64,7 +57,24 @@ interface WidgetContextType {
   showToast: (msg: string, action?: ToastAction) => void;
 }
 
+interface WidgetDragActionsType {
+  setIsHomeDropOver: (over: boolean) => void;
+  startWidgetDrag: (payload: WidgetDragStartPayload) => void;
+  endWidgetDrag: () => void;
+}
+
+interface WidgetDragStateType extends WidgetDragActionsType {
+  isDragging: boolean;
+  draggedWidgetId: string | null;
+  dragSource: "dashboard" | "analytics" | null;
+  isHomeDropOver: boolean;
+}
+
 const WidgetContext = createContext<WidgetContextType | null>(null);
+const WidgetDragActionsContext = createContext<WidgetDragActionsType | null>(
+  null,
+);
+const WidgetDragStateContext = createContext<WidgetDragStateType | null>(null);
 
 const subscribeToHydration = () => () => {};
 const clientHydrationSnapshot = () => true;
@@ -120,8 +130,20 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
   }, [isHomeDropOver]);
 
   const [dashboardHistory, setDashboardHistory] = useState<string[][]>([]);
-  const [isInitialized, setIsInitialized] = useState(false);
   const [activeProfileScope, setActiveProfileScope] = useState("default");
+  const [isInitialized, setIsInitialized] = useState(false);
+  const dashboardWidgetsRef = useRef(dashboardWidgets);
+  const analyticsWidgetsRef = useRef(analyticsWidgets);
+  const dashboardHistoryRef = useRef(dashboardHistory);
+  useEffect(() => {
+    dashboardWidgetsRef.current = dashboardWidgets;
+  }, [dashboardWidgets]);
+  useEffect(() => {
+    analyticsWidgetsRef.current = analyticsWidgets;
+  }, [analyticsWidgets]);
+  useEffect(() => {
+    dashboardHistoryRef.current = dashboardHistory;
+  }, [dashboardHistory]);
 
   const showToast = useCallback(
     (msg: string, action?: ToastAction) => {
@@ -131,12 +153,15 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
   );
 
   const undoDashboard = useCallback(() => {
-    setDashboardHistory((history) => {
-      if (history.length === 0) return history;
-      setDashboardWidgets(history[history.length - 1]);
-      showToast("Reverted dashboard change");
-      return history.slice(0, -1);
-    });
+    const history = dashboardHistoryRef.current;
+    if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    const nextHistory = history.slice(0, -1);
+    dashboardHistoryRef.current = nextHistory;
+    dashboardWidgetsRef.current = previous;
+    setDashboardHistory(nextHistory);
+    setDashboardWidgets(previous);
+    showToast("Reverted dashboard change");
   }, [showToast]);
 
   const canUndo = dashboardHistory.length > 0;
@@ -146,18 +171,29 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
     clientHydrationSnapshot,
     serverHydrationSnapshot,
   );
-  if (hydrated && !isInitialized) {
-    try {
-      const saved = loadWidgetPreferences(localStorage, activeProfileScope);
-      setDashboardWidgets(saved.dashboardWidgets);
-      setAnalyticsWidgets(saved.analyticsWidgets);
-      setWidgetSizes(saved.widgetSizes);
-    } catch {
-      // Fallback to defaults on error
-    } finally {
-      setIsInitialized(true);
-    }
-  }
+
+  useEffect(() => {
+    if (!hydrated || isInitialized) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const saved = loadWidgetPreferences(localStorage, activeProfileScope);
+        dashboardWidgetsRef.current = saved.dashboardWidgets;
+        analyticsWidgetsRef.current = saved.analyticsWidgets;
+        setDashboardWidgets(saved.dashboardWidgets);
+        setAnalyticsWidgets(saved.analyticsWidgets);
+        setWidgetSizes(saved.widgetSizes);
+      } catch {
+        // Fallback to defaults on error
+      } finally {
+        setIsInitialized(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, isInitialized, activeProfileScope]);
 
   useEffect(() => {
     const handleProfileSwitch = (event: Event) => {
@@ -167,6 +203,9 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
       setActiveProfileScope(nextScope);
       try {
         const saved = loadWidgetPreferences(localStorage, nextScope);
+        dashboardWidgetsRef.current = saved.dashboardWidgets;
+        analyticsWidgetsRef.current = saved.analyticsWidgets;
+        dashboardHistoryRef.current = [];
         setDashboardWidgets(saved.dashboardWidgets);
         setAnalyticsWidgets(saved.analyticsWidgets);
         setWidgetSizes(saved.widgetSizes);
@@ -199,17 +238,20 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
     (id: string) => {
       if (!canPinToDashboard(id)) return;
       const title = widgetTitle(id);
-      setDashboardWidgets((prev) => {
-        if (prev.includes(id)) {
-          showToast(`"${title}" is already on your Dashboard`);
-          return prev;
-        }
-        setDashboardHistory((hist) => [...hist.slice(-15), prev]);
-        showToast(`Added "${title}" to Dashboard`, {
-          label: "Undo",
-          onClick: undoDashboard,
-        });
-        return [...prev, id];
+      const prev = dashboardWidgetsRef.current;
+      if (prev.includes(id)) {
+        showToast(`"${title}" is already on your Dashboard`);
+        return;
+      }
+      const next = [...prev, id];
+      const nextHistory = [...dashboardHistoryRef.current.slice(-15), prev];
+      dashboardHistoryRef.current = nextHistory;
+      dashboardWidgetsRef.current = next;
+      setDashboardHistory(nextHistory);
+      setDashboardWidgets(next);
+      showToast(`Added "${title}" to Dashboard`, {
+        label: "Undo",
+        onClick: undoDashboard,
       });
     },
     [showToast, undoDashboard],
@@ -218,14 +260,17 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
   const removeFromDashboard = useCallback(
     (id: string) => {
       const title = widgetTitle(id);
-      setDashboardWidgets((prev) => {
-        if (!prev.includes(id)) return prev;
-        setDashboardHistory((hist) => [...hist.slice(-15), prev]);
-        showToast(`Removed "${title}" from Dashboard`, {
-          label: "Undo",
-          onClick: undoDashboard,
-        });
-        return prev.filter((item) => item !== id);
+      const prev = dashboardWidgetsRef.current;
+      if (!prev.includes(id)) return;
+      const next = prev.filter((item) => item !== id);
+      const nextHistory = [...dashboardHistoryRef.current.slice(-15), prev];
+      dashboardHistoryRef.current = nextHistory;
+      dashboardWidgetsRef.current = next;
+      setDashboardHistory(nextHistory);
+      setDashboardWidgets(next);
+      showToast(`Removed "${title}" from Dashboard`, {
+        label: "Undo",
+        onClick: undoDashboard,
       });
     },
     [showToast, undoDashboard],
@@ -247,29 +292,36 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
   const toggleAnalytics = useCallback(
     (id: string) => {
       const title = widgetTitle(id);
-      setAnalyticsWidgets((prev) => {
-        const isVisible = prev.includes(id);
-        showToast(
-          isVisible
-            ? `Hidden "${title}" from Analytics`
-            : `Showing "${title}" in Analytics`,
-        );
-        return isVisible ? prev.filter((item) => item !== id) : [...prev, id];
-      });
+      const prev = analyticsWidgetsRef.current;
+      const isVisible = prev.includes(id);
+      const next = isVisible
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      analyticsWidgetsRef.current = next;
+      setAnalyticsWidgets(next);
+      showToast(
+        isVisible
+          ? `Hidden "${title}" from Analytics`
+          : `Showing "${title}" in Analytics`,
+      );
     },
     [showToast],
   );
 
   const showAllAnalytics = useCallback(() => {
+    analyticsWidgetsRef.current = ALL_ANALYTICS_WIDGET_IDS;
     setAnalyticsWidgets(ALL_ANALYTICS_WIDGET_IDS);
     showToast(`All ${ALL_ANALYTICS_WIDGET_IDS.length} analytics widgets enabled`);
   }, [showToast]);
 
   const resetToDefaults = useCallback(() => {
-    setDashboardWidgets((prev) => {
-      setDashboardHistory((hist) => [...hist.slice(-15), prev]);
-      return DEFAULT_DASHBOARD_WIDGET_IDS;
-    });
+    const prev = dashboardWidgetsRef.current;
+    const nextHistory = [...dashboardHistoryRef.current.slice(-15), prev];
+    dashboardHistoryRef.current = nextHistory;
+    dashboardWidgetsRef.current = DEFAULT_DASHBOARD_WIDGET_IDS;
+    analyticsWidgetsRef.current = DEFAULT_ANALYTICS_WIDGET_IDS;
+    setDashboardHistory(nextHistory);
+    setDashboardWidgets(DEFAULT_DASHBOARD_WIDGET_IDS);
     setAnalyticsWidgets(DEFAULT_ANALYTICS_WIDGET_IDS);
     setWidgetSizes({});
     showToast("Widgets reset to default arrangement", {
@@ -295,25 +347,27 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
 
   const moveDashboardWidget = useCallback(
     (fromIndex: number, toIndex: number) => {
-      setDashboardWidgets((prev) => {
-        if (
-          fromIndex < 0 ||
-          fromIndex >= prev.length ||
-          toIndex < 0 ||
-          toIndex >= prev.length ||
-          fromIndex === toIndex
-        ) {
-          return prev;
-        }
-        setDashboardHistory((hist) => [...hist.slice(-15), prev]);
-        const updated = [...prev];
-        const [moved] = updated.splice(fromIndex, 1);
-        updated.splice(toIndex, 0, moved);
-        showToast(`Moved "${widgetTitle(moved)}"`, {
-          label: "Undo",
-          onClick: undoDashboard,
-        });
-        return updated;
+      const prev = dashboardWidgetsRef.current;
+      if (
+        fromIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex < 0 ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return;
+      }
+      const updated = [...prev];
+      const [moved] = updated.splice(fromIndex, 1);
+      updated.splice(toIndex, 0, moved);
+      const nextHistory = [...dashboardHistoryRef.current.slice(-15), prev];
+      dashboardHistoryRef.current = nextHistory;
+      dashboardWidgetsRef.current = updated;
+      setDashboardHistory(nextHistory);
+      setDashboardWidgets(updated);
+      showToast(`Moved "${widgetTitle(moved)}"`, {
+        label: "Undo",
+        onClick: undoDashboard,
       });
     },
     [showToast, undoDashboard],
@@ -468,16 +522,9 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
       analyticsWidgets,
       widgetSizes,
       isDashboardEditing,
-      isDragging,
-      draggedWidgetId,
-      dragSource,
-      isHomeDropOver,
       canUndo,
       undoDashboard,
       setIsDashboardEditing,
-      setIsHomeDropOver,
-      startWidgetDrag,
-      endWidgetDrag,
       pinToDashboard,
       removeFromDashboard,
       toggleDashboard,
@@ -496,14 +543,8 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
       analyticsWidgets,
       widgetSizes,
       isDashboardEditing,
-      isDragging,
-      draggedWidgetId,
-      dragSource,
-      isHomeDropOver,
       canUndo,
       undoDashboard,
-      startWidgetDrag,
-      endWidgetDrag,
       pinToDashboard,
       removeFromDashboard,
       toggleDashboard,
@@ -519,9 +560,42 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
+  const dragActionsValue = useMemo<WidgetDragActionsType>(
+    () => ({
+      setIsHomeDropOver,
+      startWidgetDrag,
+      endWidgetDrag,
+    }),
+    [startWidgetDrag, endWidgetDrag],
+  );
+
+  const dragStateValue = useMemo<WidgetDragStateType>(
+    () => ({
+      isDragging,
+      draggedWidgetId,
+      dragSource,
+      isHomeDropOver,
+      setIsHomeDropOver,
+      startWidgetDrag,
+      endWidgetDrag,
+    }),
+    [
+      isDragging,
+      draggedWidgetId,
+      dragSource,
+      isHomeDropOver,
+      startWidgetDrag,
+      endWidgetDrag,
+    ],
+  );
+
   return (
     <WidgetContext.Provider value={contextValue}>
-      {children}
+      <WidgetDragActionsContext.Provider value={dragActionsValue}>
+        <WidgetDragStateContext.Provider value={dragStateValue}>
+          {children}
+        </WidgetDragStateContext.Provider>
+      </WidgetDragActionsContext.Provider>
       {hydrated &&
         isDragging &&
         typeof document !== "undefined" &&
@@ -552,7 +626,7 @@ export function WidgetProvider({ children }: { children: React.ReactNode }) {
                 transition: "opacity 140ms ease",
                 zIndex: 30,
               }}
-              className={`${canPinToDashboard(draggedWidgetId) ? "inline-flex" : "hidden"} items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shadow-lg border ${
+              className={`${canPinToDashboard(draggedWidgetId) ? "inline-flex" : "hidden"} items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shadow-lg border ${
                 isHomeDropOver
                   ? "bg-accent-solid text-white border-white/40 ring-4 ring-accent/30"
                   : "bg-[#1c1c1f] text-white dark:bg-white dark:text-[#111115] border-white/15"
@@ -582,6 +656,24 @@ export function useWidgetContext() {
   const ctx = useContext(WidgetContext);
   if (!ctx) {
     throw new Error("useWidgetContext must be used within a WidgetProvider");
+  }
+  return ctx;
+}
+
+export function useWidgetDragActions() {
+  const ctx = useContext(WidgetDragActionsContext);
+  if (!ctx) {
+    throw new Error(
+      "useWidgetDragActions must be used within a WidgetProvider",
+    );
+  }
+  return ctx;
+}
+
+export function useWidgetDrag() {
+  const ctx = useContext(WidgetDragStateContext);
+  if (!ctx) {
+    throw new Error("useWidgetDrag must be used within a WidgetProvider");
   }
   return ctx;
 }

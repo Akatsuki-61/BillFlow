@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { useAppUpdates } from "@/context/UpdateContext";
@@ -23,24 +22,10 @@ const LazyUpdateDialog = dynamic(
 export function SmartCaptureDrawerHost() {
   const { isOpen } = useAiCapture();
   const { isLocked } = useProfiles();
-  const [mounted, setMounted] = useState(false);
-
-  if (isOpen && !mounted) {
-    setMounted(true);
-  } else if (isLocked && mounted && !isOpen) {
-    setMounted(false);
-  }
-
-  return mounted || isOpen ? <LazySmartCaptureDrawer /> : null;
+  return isOpen && !isLocked ? <LazySmartCaptureDrawer /> : null;
 }
 
 export function UpdateDialogHost() {
   const { isOpen } = useAppUpdates();
-  const [mounted, setMounted] = useState(false);
-
-  if (isOpen && !mounted) {
-    setMounted(true);
-  }
-
-  return mounted || isOpen ? <LazyUpdateDialog /> : null;
+  return isOpen ? <LazyUpdateDialog /> : null;
 }

@@ -1,7 +1,7 @@
 "use client";
 import { hasActiveModal } from "@/lib/overlay-focus";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
@@ -24,8 +24,9 @@ import { IconCrossfade, MotionPresence } from "@/components/ui/MotionSurface";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { WidgetRenderer } from "@/components/dashboard/WidgetRenderer";
 import { DashboardMetricsProvider } from "@/components/dashboard/DashboardMetricsContext";
-import { useWidgetContext } from "@/context/WidgetContext";
+import { useWidgetContext, useWidgetDrag } from "@/context/WidgetContext";
 import { DASHBOARD_WIDGET_CATALOG } from "@/lib/widgets/widgetDefinitions";
+import { useWidgetDragReorder } from "@/lib/widgets/useWidgetDragReorder";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import { DashboardPeriod } from "@/types/dashboard";
@@ -44,7 +45,6 @@ export default function DashboardPage() {
   const {
     dashboardWidgets,
     widgetSizes,
-    draggedWidgetId,
     isDashboardEditing,
     setIsDashboardEditing,
     toggleDashboard,
@@ -57,15 +57,13 @@ export default function DashboardPage() {
     canUndo,
     undoDashboard,
   } = useWidgetContext();
+  const { draggedWidgetId } = useWidgetDrag();
 
   const [period, setPeriod] = useState<DashboardPeriod>("quarter");
   const isMac = useIsMac();
   const reducedMotion = useReducedMotion();
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const lastSwapRef = useRef<{ pair: string; time: number }>({
-    pair: "",
-    time: 0,
-  });
+  const reorderWidget = useWidgetDragReorder(180);
 
   // Global keyboard shortcut: Cmd+Z / Ctrl+Z for Dashboard Undo
   useEffect(() => {
@@ -265,7 +263,7 @@ export default function DashboardPage() {
       {/* Uniform Zentra Top Header + Smooth Height-Animated Widget Customizer */}
       <div className="flex flex-col">
         <PageHeader title="Overview">
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-3 flex-wrap">
             <SelectDropdown<DashboardPeriod>
               value={period}
               onChange={setPeriod}
@@ -336,7 +334,7 @@ export default function DashboardPage() {
               }
               className="overflow-hidden -mx-1 px-1"
             >
-              <div className="pt-[18px] pb-1">
+              <div className="pt-5 pb-1">
                 <m.div
                   initial={reducedMotion ? false : { y: -8 }}
                   animate={
@@ -360,7 +358,7 @@ export default function DashboardPage() {
                         <h3 className="text-[15px] font-medium text-content-neutral-950 leading-tight">
                           Customize BillFlow Overview Bento Grid
                         </h3>
-                        <p className="text-[12.5px] text-content-neutral-500 mt-0.5">
+                        <p className="text-[12.5px] text-content-neutral-500 mt-1">
                           Toggle widgets below to pin or unpin them, drag tiles to
                           reorder, or right-click any card to resize.
                         </p>
@@ -374,7 +372,7 @@ export default function DashboardPage() {
                         onClick={undoDashboard}
                         disabled={!canUndo}
                         title={`Undo last change (${formatShortcut("Cmd+Z", isMac)})`}
-                        className="gap-1.5"
+                        className="gap-2"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Undo</span>
@@ -384,7 +382,7 @@ export default function DashboardPage() {
                         size="small"
                         onClick={resetToDefaults}
                         title="Reset to default arrangement"
-                        className="gap-1.5"
+                        className="gap-2"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Reset</span>
@@ -393,7 +391,7 @@ export default function DashboardPage() {
                         variant="secondary"
                         size="small"
                         onClick={() => router.push("/analytics")}
-                        className="gap-1.5"
+                        className="gap-2"
                       >
                         <ArrowUpRight className="w-3 h-3" />
                         <span>Full Analytics Catalog</span>
@@ -410,7 +408,7 @@ export default function DashboardPage() {
                           key={w.id}
                           type="button"
                           onClick={() => toggleDashboard(w.id)}
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-all cursor-pointer border ${
+                          className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[12.5px] font-medium transition-all cursor-pointer border ${
                             pinned
                               ? "bg-accent-solid text-white border-accent-solid shadow-xs"
                               : "bg-[var(--ui-surface-pure)] text-content-neutral-600 border-[var(--ui-border)] hover:border-border-accent hover:text-content-neutral-950"
@@ -450,7 +448,7 @@ export default function DashboardPage() {
             <Button
               variant="primary"
               onClick={resetToDefaults}
-              className="gap-1.5"
+              className="gap-2"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Restore Default Bento Grid</span>
@@ -459,7 +457,7 @@ export default function DashboardPage() {
               <Button
                 variant="secondary"
                 onClick={undoDashboard}
-                className="gap-1.5"
+                className="gap-2"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Undo Removal</span>
@@ -469,7 +467,7 @@ export default function DashboardPage() {
         </div>
       ) : (
         <DashboardMetricsProvider period={period}>
-          <div className="dashboard-grid grid grid-cols-2 grid-flow-dense gap-3.5 md:grid-cols-6 md:gap-4 lg:grid-cols-12">
+          <div className="dashboard-grid grid grid-cols-2 grid-flow-dense gap-4 md:grid-cols-6 md:gap-4 lg:grid-cols-12">
             {pinnedWidgets.map((w, index) => {
             const colSpan = getColSpanClass(w.id, w.size);
             const isCompact = (widgetSizes[w.id] || "normal") === "compact";
@@ -494,16 +492,7 @@ export default function DashboardPage() {
                   e.dataTransfer.dropEffect = "move";
                   setDragOverIndex(index);
                   if (!draggedWidgetId || draggedWidgetId === w.id) return;
-                  const now = performance.now();
-                  const pairKey = [draggedWidgetId, w.id].sort().join("::");
-                  if (
-                    lastSwapRef.current.pair === pairKey &&
-                    now - lastSwapRef.current.time < 180
-                  ) {
-                    return;
-                  }
-                  lastSwapRef.current = { pair: pairKey, time: now };
-                  moveDashboardWidgetById(draggedWidgetId, w.id);
+                  reorderWidget(draggedWidgetId, w.id, moveDashboardWidgetById);
                 }}
                 onDragLeave={() => {
                   setDragOverIndex((curr) => (curr === index ? null : curr));
@@ -525,6 +514,7 @@ export default function DashboardPage() {
                   displaySize={isCompact ? "compact" : "normal"}
                   isDraggable={true}
                   isEditing={isDashboardEditing}
+                  isBeingDragged={draggedWidgetId === w.id}
                   onToggleSize={() => toggleWidgetSize(w.id)}
                   onMoveLeft={
                     index > 0

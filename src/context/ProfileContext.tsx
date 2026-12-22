@@ -120,7 +120,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const lastDispatchedProfileIdRef = useRef<string | null>(null);
 
   const applyProfileVisuals = useCallback(
-    (profile: UserProfile, transition = false) => {
+    (profile: UserProfile, transition = false, dispatchSwitchEvent = true) => {
       setAccent(profile.accent, { transition, persistProfile: false });
       if (profile.themePreference) {
         setPreference(profile.themePreference, {
@@ -130,11 +130,13 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       }
       if (typeof window !== "undefined") {
         sessionStorage.setItem("billflow_active_profile_scope", profile.id);
-        window.dispatchEvent(
-          new CustomEvent("billflow:profile-switched", {
-            detail: { profileId: profile.id },
-          }),
-        );
+        if (dispatchSwitchEvent) {
+          window.dispatchEvent(
+            new CustomEvent("billflow:profile-switched", {
+              detail: { profileId: profile.id },
+            }),
+          );
+        }
       }
     },
     [setAccent, setPreference],
@@ -158,13 +160,18 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         res.profiles[0] ??
         FALLBACK_DEFAULT_PROFILE;
 
-      if (
-        isInitialBoot ||
-        forceVisuals ||
-        lastDispatchedProfileIdRef.current !== active.id
-      ) {
+      const prevDispatched = lastDispatchedProfileIdRef.current;
+      if (isInitialBoot || forceVisuals || prevDispatched !== active.id) {
+        const priorScope =
+          typeof window !== "undefined"
+            ? sessionStorage.getItem("billflow_active_profile_scope")
+            : null;
+        const dispatchSwitchEvent = isInitialBoot
+          ? Boolean(priorScope && priorScope !== active.id)
+          : forceVisuals ||
+            (prevDispatched !== null && prevDispatched !== active.id);
         lastDispatchedProfileIdRef.current = active.id;
-        applyProfileVisuals(active, !isInitialBoot);
+        applyProfileVisuals(active, !isInitialBoot, dispatchSwitchEvent);
       }
       if (res.isLocked) {
         setIsLocked(true);
@@ -284,11 +291,15 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       );
       if (updatedActive && id === res.activeProfileId) {
         if (patch.accent !== undefined) {
-          setAccent(updatedActive.accent, { transition: true });
+          setAccent(updatedActive.accent, {
+            transition: true,
+            persistProfile: false,
+          });
         }
         if (patch.themePreference !== undefined) {
           setPreference(updatedActive.themePreference, {
             transition: true,
+            persistProfile: false,
           });
         }
       }

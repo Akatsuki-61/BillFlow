@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig } from "tsup";
 
 export default defineConfig({
@@ -7,6 +8,7 @@ export default defineConfig({
     "recovery-preload": "electron/recovery-preload.ts",
     "backup-writer": "electron/backup-writer.ts",
     "ocr-worker": "electron/ai/ocr-worker.ts",
+    "transformers-runtime": "electron/ai/transformers-runtime.ts",
   },
   outDir: "dist-electron",
   format: ["cjs"],
@@ -14,12 +16,21 @@ export default defineConfig({
   external: [
     "electron",
     "better-sqlite3",
-    "pdf-lib",
     "tesseract.js",
-    "@huggingface/transformers",
     "onnxruntime-node",
+    "onnxruntime-common",
   ],
-  noExternal: [/^drizzle-orm(?:\/|$)/, /^zod(?:\/|$)/],
+  noExternal: [
+    /^drizzle-orm(?:\/|$)/,
+    /^zod(?:\/|$)/,
+    /^@huggingface\/(?:transformers|jinja|tokenizers)(?:\/|$)/,
+  ],
+  esbuildOptions(options) {
+    options.alias = {
+      ...options.alias,
+      sharp: path.resolve("electron/ai/sharp-stub.ts"),
+    };
+  },
   clean: true,
   sourcemap: false,
   minify: true,

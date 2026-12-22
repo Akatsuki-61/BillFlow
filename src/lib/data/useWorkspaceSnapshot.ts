@@ -52,8 +52,6 @@ function routeWorkspaceDatasets(pathname: string): WorkspaceDataset[] {
   if (route === "invoices") return ["recurringRules", "quotes"];
   if (route === "tasks" || route === "calendar") return ["events"];
   if (route === "settings") return ["backupStatus"];
-  if (!route || route === "index" || route === "analytics")
-    return ["dashboard"];
   return [];
 }
 
@@ -89,61 +87,9 @@ export function useWorkspaceSnapshot() {
     async (
       datasets?: WorkspaceDataset[],
     ): Promise<Partial<WorkspaceSnapshot> & { isElectron: boolean }> => {
-      if (checkIsElectron() && window.billflow) {
-        if (window.billflow.workspace) {
-          return {
-            ...(await window.billflow.workspace.snapshot(datasets, true)),
-            isElectron: true,
-          };
-        }
-        const [
-          clients,
-          invoices,
-          dashboard,
-          settings,
-          vendors,
-          catalogItems,
-          tasks,
-          trackingOffers,
-          expensesList,
-          workOrdersList,
-          eventsList,
-        ] = await Promise.all([
-          window.billflow.clients.list(),
-          window.billflow.invoices.list(),
-          window.billflow.dashboard.summary(),
-          window.billflow.settings.get(),
-          window.billflow.vendors.list(),
-          window.billflow.catalog.list(),
-          window.billflow.tasks.list(),
-          window.billflow.tracking.pending(),
-          window.billflow.expenses.list(),
-          window.billflow.workOrders.list().catch(() => [] as WorkOrderItem[]),
-          window.billflow.events.list().catch(() => [] as CalendarEventItem[]),
-        ]);
-        hydrateTaskTimeSlots(
-          Object.fromEntries(
-            tasks.map((task) => [
-              task.id,
-              {
-                startTime: task.startTime ?? null,
-                endTime: task.endTime ?? null,
-              },
-            ]),
-          ),
-        );
+      if (checkIsElectron() && window.billflow?.workspace) {
         return {
-          clients,
-          invoices,
-          dashboard,
-          settings,
-          vendors,
-          catalogItems,
-          tasks,
-          trackingOffers,
-          expenses: expensesList || [],
-          workOrders: workOrdersList || [],
-          events: eventsList || [],
+          ...(await window.billflow.workspace.snapshot(datasets, true)),
           isElectron: true,
         };
       }

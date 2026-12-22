@@ -1,8 +1,8 @@
 "use client";
 
-import { Children, isValidElement, useCallback, useMemo, useRef, type FC, type ReactNode } from "react";
+import { Children, isValidElement, useCallback, useLayoutEffect, useMemo, useRef, type FC, type ReactNode } from "react";
 import { LineChart, type LineSeriesOption } from "echarts/charts";
-import { GridComponent, TooltipComponent } from "echarts/components";
+import { DataZoomComponent, GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import {
   seriesPaint,
@@ -19,6 +19,7 @@ import {
   buildCartesianLayout,
   buildCartesianTooltip,
   CartesianChartShell,
+  cartesianSlotSignature,
   collectCartesianSlots,
   Dot,
   GRAY,
@@ -28,6 +29,7 @@ import {
   Tooltip,
   useCartesianEChart,
   useSelectionState,
+  useStableCartesianSlots,
   XAxis,
   YAxis,
   type EChartsInstance,
@@ -35,7 +37,7 @@ import {
 
 export type { ChartConfig };
 
-echarts.use([LineChart, GridComponent, TooltipComponent]);
+echarts.use([LineChart, DataZoomComponent, GridComponent, TooltipComponent]);
 
 interface LineProps {
   dataKey: string;
@@ -68,7 +70,10 @@ export function EChartsLineChart<TData extends Record<string, unknown>>({
   className,
   children,
 }: EChartsLineChartProps<TData>) {
-  const { lines, showGrid, xAxis, yAxis, tooltip, legend, brush } = useMemo(() => {
+  const {
+    slots: { showGrid, xAxis, yAxis, tooltip, legend, brush },
+    extra: lines,
+  } = useStableCartesianSlots(() => {
     const parsed: LineConfig[] = [];
     const slots = collectCartesianSlots(children, (child) => {
       if (child.type !== Line) return;
@@ -89,8 +94,12 @@ export function EChartsLineChart<TData extends Record<string, unknown>>({
         activeDotVariant,
       });
     });
-    return { lines: parsed, ...slots };
-  }, [children]);
+    return {
+      slots,
+      extra: parsed,
+      signature: cartesianSlotSignature(slots, parsed),
+    };
+  });
 
   const seriesKeys = useMemo(() => lines.map((l) => l.dataKey), [lines]);
   const clickableKeys = useMemo(
@@ -98,7 +107,9 @@ export function EChartsLineChart<TData extends Record<string, unknown>>({
     [lines],
   );
   const clickableRef = useRef(clickableKeys);
-  clickableRef.current = clickableKeys;
+  useLayoutEffect(() => {
+    clickableRef.current = clickableKeys;
+  }, [clickableKeys]);
 
   const { selectedKey, toggle } = useSelectionState(undefined);
   const xCategoryKey = xDataKey ?? xAxis.dataKey ?? Object.keys(data[0] ?? {})[0] ?? "name";
@@ -225,7 +236,9 @@ export function EChartsLineChart<TData extends Record<string, unknown>>({
     buildOption,
     onChartInit,
   });
-  hostLiveRef.current = host.live;
+  useLayoutEffect(() => {
+    hostLiveRef.current = host.live;
+  }, [host.live]);
 
   return (
     <CartesianChartShell

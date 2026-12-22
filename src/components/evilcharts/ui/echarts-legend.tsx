@@ -46,7 +46,7 @@ export function LegendOverlay({
         return (
           <div
             key={key}
-            className={`flex items-center gap-1.5 transition-opacity ${
+            className={`flex items-center gap-2 transition-opacity ${
               !isSelected ? "opacity-30" : ""
             } ${isClickable ? "cursor-pointer" : ""}`}
             onClick={() => {

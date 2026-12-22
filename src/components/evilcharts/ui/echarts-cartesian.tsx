@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,7 @@ import {
   flattenColor,
   getColorsCount,
   resolveColors,
+  subscribeThemeChange,
   type ChartConfig,
   type ResolvedColors,
 } from "@/components/evilcharts/ui/echarts-chart";
@@ -98,6 +100,7 @@ export type BrushSlot = {
   present: boolean;
   height: number;
   formatLabel?: (value: string, index: number) => string;
+  onChange?: (range: { startIndex: number; endIndex: number }) => void;
 };
 
 export function collectCartesianSlots(
@@ -146,6 +149,7 @@ export function collectCartesianSlots(
         present: true,
         height: p.height ?? DEFAULT_BRUSH_HEIGHT,
         formatLabel: p.formatLabel,
+        onChange: p.onChange,
       };
     } else {
       onCustomChild(child);
@@ -153,6 +157,103 @@ export function collectCartesianSlots(
   });
 
   return { showGrid, xAxis, yAxis, tooltip, legend, brush };
+}
+
+export function cartesianSlotSignature(
+  slots: ReturnType<typeof collectCartesianSlots>,
+  extra: unknown,
+): string {
+  return JSON.stringify({
+    showGrid: slots.showGrid,
+    xAxis: {
+      present: slots.xAxis.present,
+      dataKey: slots.xAxis.dataKey,
+      label: slots.xAxis.label,
+      hasFmt: Boolean(slots.xAxis.tickFormatter),
+    },
+    yAxis: {
+      present: slots.yAxis.present,
+      dataKey: slots.yAxis.dataKey,
+      label: slots.yAxis.label,
+      hasFmt: Boolean(slots.yAxis.tickFormatter),
+    },
+    tooltip: slots.tooltip,
+    legend: slots.legend,
+    brush: {
+      present: slots.brush.present,
+      height: slots.brush.height,
+      hasFmt: Boolean(slots.brush.formatLabel),
+      hasChange: Boolean(slots.brush.onChange),
+    },
+    extra,
+  });
+}
+
+export function useStableCartesianSlots<TExtra>(
+  parse: () => {
+    slots: ReturnType<typeof collectCartesianSlots>;
+    extra: TExtra;
+    signature: string;
+  },
+): {
+  slots: ReturnType<typeof collectCartesianSlots>;
+  extra: TExtra;
+} {
+  const parsed = parse();
+  const xFmtRef = useRef(parsed.slots.xAxis.tickFormatter);
+  const yFmtRef = useRef(parsed.slots.yAxis.tickFormatter);
+  const brushFmtRef = useRef(parsed.slots.brush.formatLabel);
+  const brushChangeRef = useRef(parsed.slots.brush.onChange);
+
+  useLayoutEffect(() => {
+    xFmtRef.current = parsed.slots.xAxis.tickFormatter;
+    yFmtRef.current = parsed.slots.yAxis.tickFormatter;
+    brushFmtRef.current = parsed.slots.brush.formatLabel;
+    brushChangeRef.current = parsed.slots.brush.onChange;
+  });
+
+  const stableRef = useRef<{
+    signature: string;
+    value: { slots: ReturnType<typeof collectCartesianSlots>; extra: TExtra };
+  } | null>(null);
+
+  return useMemo(() => {
+    if (stableRef.current?.signature === parsed.signature) {
+      return stableRef.current.value;
+    }
+    const nextSlots = {
+      ...parsed.slots,
+      xAxis: {
+        ...parsed.slots.xAxis,
+        tickFormatter: parsed.slots.xAxis.tickFormatter
+          ? (value: string, index: number) =>
+              xFmtRef.current ? xFmtRef.current(value, index) : value
+          : undefined,
+      },
+      yAxis: {
+        ...parsed.slots.yAxis,
+        tickFormatter: parsed.slots.yAxis.tickFormatter
+          ? (value: string, index: number) =>
+              yFmtRef.current ? yFmtRef.current(value, index) : value
+          : undefined,
+      },
+      brush: {
+        ...parsed.slots.brush,
+        formatLabel: parsed.slots.brush.formatLabel
+          ? (value: string, index: number) =>
+              brushFmtRef.current ? brushFmtRef.current(value, index) : value
+          : undefined,
+        onChange: parsed.slots.brush.onChange
+          ? (range: { startIndex: number; endIndex: number }) =>
+              brushChangeRef.current?.(range)
+          : undefined,
+      },
+    };
+    const nextValue = { slots: nextSlots, extra: parsed.extra };
+    stableRef.current = { signature: parsed.signature, value: nextValue };
+    return nextValue;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsed.signature]);
 }
 
 export function buildCartesianLayout(
@@ -309,6 +410,7 @@ export interface CartesianLiveState {
   brushOverlay: BrushOverlayElements | null;
   brushHover: { inside: boolean; left: boolean; right: boolean };
   brushFormatLabel?: (value: string, index: number) => string;
+  onBrushChange?: (range: { startIndex: number; endIndex: number }) => void;
   repush: () => void;
 }
 
@@ -332,7 +434,7 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const echartsRef = useRef<EChartsInstance | null>(null);
-  const live = useRef<CartesianLiveState>({
+  const liveRef = useRef<CartesianLiveState>({
     resolved: null,
     hoveredKey: null,
     hasRevealed: false,
@@ -342,11 +444,15 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
     brushOverlay: null,
     brushHover: { inside: false, left: false, right: false },
     repush: () => {},
-  }).current;
+  });
+  const live = liveRef.current;
 
-  live.brushFormatLabel = brush?.formatLabel;
   const onChartInitRef = useRef(onChartInit);
-  onChartInitRef.current = onChartInit;
+  useLayoutEffect(() => {
+    live.brushFormatLabel = brush?.formatLabel;
+    live.onBrushChange = brush?.onChange;
+    onChartInitRef.current = onChartInit;
+  }, [live, brush?.formatLabel, brush?.onChange, onChartInit]);
 
   const syncBrushOverlayNow = useCallback(() => {
     const chart = echartsRef.current;
@@ -390,20 +496,25 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
     const chart = echarts.init(mount, null, { renderer: "canvas" });
     echartsRef.current = chart;
 
+    let resizeRafId: number | null = null;
     const resizeObserver = new ResizeObserver(() => {
-      if (mount.clientWidth === chart.getWidth() && mount.clientHeight === chart.getHeight()) {
-        return;
-      }
-      chart.resize();
-      live.repush();
+      if (resizeRafId !== null) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = null;
+        if (
+          !echartsRef.current ||
+          (mount.clientWidth === chart.getWidth() &&
+            mount.clientHeight === chart.getHeight())
+        ) {
+          return;
+        }
+        chart.resize();
+        live.repush();
+      });
     });
     resizeObserver.observe(mount);
 
-    const themeObserver = new MutationObserver(() => live.repush());
-    themeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "data-theme"],
-    });
+    const unsubscribeTheme = subscribeThemeChange(() => live.repush());
 
     const zr = chart.getZr();
     const applyBrushHover = (next: { inside: boolean; left: boolean; right: boolean }) => {
@@ -434,20 +545,61 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
     zr.on("mousemove", onZrMove);
     zr.on("globalout", onZrOut);
 
+    const onDataZoom = (rawParams: unknown) => {
+      const p = rawParams as
+        | { start?: number; end?: number; batch?: Array<{ start?: number; end?: number }> }
+        | undefined;
+      const entry = p?.batch?.[0] ?? p;
+      let start = entry?.start;
+      let end = entry?.end;
+      if (typeof start !== "number" || typeof end !== "number") {
+        const option = chart.getOption() as {
+          dataZoom?: Array<{ start?: number; end?: number }>;
+        };
+        const zoom = option?.dataZoom?.[0];
+        if (typeof zoom?.start === "number" && typeof zoom?.end === "number") {
+          start = zoom.start;
+          end = zoom.end;
+        }
+      }
+      if (typeof start !== "number" || typeof end !== "number") return;
+      const clampedStart = Math.max(0, Math.min(100, start));
+      const clampedEnd = Math.max(clampedStart, Math.min(100, end));
+      live.brushRange = { start: clampedStart, end: clampedEnd };
+      syncBrushOverlayNow();
+      const lastIndex = Math.max(live.categories.length - 1, 0);
+      live.onBrushChange?.({
+        startIndex: Math.round((clampedStart / 100) * lastIndex),
+        endIndex: Math.round((clampedEnd / 100) * lastIndex),
+      });
+    };
+    chart.on("datazoom", onDataZoom);
+
     const extraCleanup = onChartInitRef.current?.(chart);
 
     return () => {
       extraCleanup?.();
+      chart.off("datazoom", onDataZoom);
       zr.off("mousemove", onZrMove);
       zr.off("globalout", onZrOut);
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       resizeObserver.disconnect();
-      themeObserver.disconnect();
+      unsubscribeTheme();
       chart.dispose();
       echartsRef.current = null;
       live.brushOverlay = null;
       live.hasRevealed = false;
     };
   }, [live, syncBrushOverlayNow]);
+
+  const chartOptionsKey = useMemo(
+    () => (chartOptions ? JSON.stringify(chartOptions) : ""),
+    [chartOptions],
+  );
+  const stableChartOptions = useMemo(
+    () => (chartOptionsKey ? (JSON.parse(chartOptionsKey) as Record<string, unknown>) : undefined),
+    [chartOptionsKey],
+  );
 
   useEffect(() => {
     const chart = echartsRef.current;
@@ -461,7 +613,9 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
         width: chart.getWidth() || mountRef.current?.clientWidth || 0,
         height: chart.getHeight() || mountRef.current?.clientHeight || 0,
       });
-      const merged = chartOptions ? { ...option, ...chartOptions } : { ...option };
+      const merged = stableChartOptions
+        ? { ...option, ...stableChartOptions }
+        : { ...option };
       Object.assign(merged, {
         animation: withEntrance,
         animationDuration: revealDuration,
@@ -475,7 +629,7 @@ export function useCartesianEChart<TOption extends Record<string, unknown>>(para
     live.hasRevealed = true;
     push(shouldReveal);
     live.repush = () => push(false);
-  }, [live, config, seriesKeys, buildOption, chartOptions, revealDuration, shouldReduceMotion, syncBrushOverlayNow]);
+  }, [live, config, seriesKeys, buildOption, stableChartOptions, revealDuration, shouldReduceMotion, syncBrushOverlayNow]);
 
   const css = useMemo(() => buildChartCss(chartId, config), [chartId, config]);
   return { chartId, css, containerRef, mountRef, echartsRef, live };
@@ -488,9 +642,11 @@ export function useSelectionState(
   const [internalKey, setInternalKey] = useState<string | null>(null);
   const selectedKey = controlledKey !== undefined ? controlledKey : internalKey;
   const selectedRef = useRef(selectedKey);
-  selectedRef.current = selectedKey;
   const onChangeRef = useRef(onSelectionChange);
-  onChangeRef.current = onSelectionChange;
+  useLayoutEffect(() => {
+    selectedRef.current = selectedKey;
+    onChangeRef.current = onSelectionChange;
+  }, [selectedKey, onSelectionChange]);
 
   const toggle = useCallback((key: string) => {
     const next = selectedRef.current === key ? null : key;

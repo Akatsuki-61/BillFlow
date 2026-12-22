@@ -32,19 +32,59 @@ export function dotProduct(a: Float32Array, b: Float32Array): number {
   return sum;
 }
 
+interface CachedCatalogVector {
+  titleVector: Float32Array;
+  fullVector: Float32Array;
+}
+
+const MAX_CATALOG_VECTOR_CACHE = 512;
+const catalogVectorCache = new Map<string, CachedCatalogVector>();
+
+export function clearCatalogVectorCache(namespace?: string): void {
+  if (!namespace) {
+    catalogVectorCache.clear();
+    return;
+  }
+  const prefix = `${namespace}:`;
+  for (const key of catalogVectorCache.keys()) {
+    if (key.startsWith(prefix)) catalogVectorCache.delete(key);
+  }
+}
+
 export async function embedCatalogCandidates(
   catalogItems: readonly CatalogMatchCandidate[],
   embed: (text: string) => Promise<Float32Array>,
+  cacheNamespace?: string,
 ) {
-  return Promise.all(
-    catalogItems.map(async (item) => {
-      const [titleVector, fullVector] = await Promise.all([
-        embed(item.title),
-        embed(`${item.title}. ${item.category}. ${item.description || ""}`.trim()),
-      ]);
-      return { item, titleVector, fullVector };
-    }),
-  );
+  const results: Array<{
+    item: CatalogMatchCandidate;
+    titleVector: Float32Array;
+    fullVector: Float32Array;
+  }> = [];
+  for (const item of catalogItems) {
+    const fullText = `${item.title}. ${item.category}. ${item.description || ""}`.trim();
+    const cacheKey = cacheNamespace ? `${cacheNamespace}:${item.title}\0${fullText}` : null;
+    if (cacheKey) {
+      const cached = catalogVectorCache.get(cacheKey);
+      if (cached) {
+        catalogVectorCache.delete(cacheKey);
+        catalogVectorCache.set(cacheKey, cached);
+        results.push({ item, ...cached });
+        continue;
+      }
+    }
+    const titleVector = await embed(item.title);
+    const fullVector = await embed(fullText);
+    if (cacheKey) {
+      if (catalogVectorCache.size >= MAX_CATALOG_VECTOR_CACHE) {
+        const oldestKey = catalogVectorCache.keys().next().value;
+        if (oldestKey !== undefined) catalogVectorCache.delete(oldestKey);
+      }
+      catalogVectorCache.set(cacheKey, { titleVector, fullVector });
+    }
+    results.push({ item, titleVector, fullVector });
+  }
+  return results;
 }
 
 export function buildExpenseSummary(

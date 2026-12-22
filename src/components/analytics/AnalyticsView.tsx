@@ -2,7 +2,7 @@
 import { ReportingGuard } from "@/context/ReportingContext";
 import { formatCents } from "@/lib/format";
 import { Dialog } from "@/components/ui/Dialog";
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import {
   SlidersHorizontal,
   Plus,
@@ -25,11 +25,12 @@ import {
   DashboardMetricsProvider,
   useDashboardMetrics,
 } from "@/components/dashboard/DashboardMetricsContext";
-import { useWidgetContext } from "@/context/WidgetContext";
+import { useWidgetContext, useWidgetDrag } from "@/context/WidgetContext";
 import {
   canPinToDashboard,
   WIDGET_CATALOG,
 } from "@/lib/widgets/widgetDefinitions";
+import { useWidgetDragReorder } from "@/lib/widgets/useWidgetDragReorder";
 import { Timeframe } from "@/types/analytics";
 import type { DashboardPeriod } from "@/types/dashboard";
 import "./analytics.css";
@@ -58,7 +59,6 @@ export default function AnalyticsView() {
   const {
     analyticsWidgets,
     dashboardWidgets,
-    draggedWidgetId,
     pinToDashboard,
     removeFromDashboard,
     isPinnedToDashboard,
@@ -68,11 +68,9 @@ export default function AnalyticsView() {
     resetToDefaults,
     showToast,
   } = useWidgetContext();
+  const { draggedWidgetId } = useWidgetDrag();
 
-  const lastSwapRef = useRef<{ pair: string; time: number }>({
-    pair: "",
-    time: 0,
-  });
+  const reorderWidget = useWidgetDragReorder(160);
 
   const handleTileDragOver = (
     e: React.DragEvent<HTMLDivElement>,
@@ -80,17 +78,7 @@ export default function AnalyticsView() {
   ) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    if (!draggedWidgetId || draggedWidgetId === targetId) return;
-    const now = e.timeStamp;
-    const pairKey = [draggedWidgetId, targetId].sort().join("::");
-    if (
-      lastSwapRef.current.pair === pairKey &&
-      now - lastSwapRef.current.time < 160
-    ) {
-      return;
-    }
-    lastSwapRef.current = { pair: pairKey, time: now };
-    moveAnalyticsWidget(draggedWidgetId, targetId);
+    reorderWidget(draggedWidgetId, targetId, moveAnalyticsWidget, e.timeStamp);
   };
 
   const handleTileDrop = (
@@ -256,11 +244,11 @@ export default function AnalyticsView() {
                 section.widgets.length > 0 && (
                   <div key={section.title} className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-3">
                         <h2 className="text-[18px] font-medium tracking-[-0.02em] text-content-neutral-950">
                           {section.title}
                         </h2>
-                        <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
+                        <span className="zentra-pill-badge !px-3 !py-1 !text-[11px]">
                           {section.badge}
                         </span>
                       </div>
@@ -285,6 +273,7 @@ export default function AnalyticsView() {
                             source="analytics"
                             period={analyticsPeriod}
                             isDraggable={true}
+                            isBeingDragged={draggedWidgetId === w.id}
                             onContextMenu={handleContextMenu}
                           />
                         </m.div>
@@ -305,7 +294,7 @@ export default function AnalyticsView() {
                 <h2 className="analytics-customize-title text-lg font-medium tracking-[-0.02em]">
                   Customize Analytics Widgets
                 </h2>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
+                <p className="text-xs text-content-neutral-500 mt-1">
                   Toggle which metrics appear in your Analytics catalog and see
                   which are pinned to your Overview.
                 </p>
@@ -313,7 +302,7 @@ export default function AnalyticsView() {
             </div>
             <div className="app-dialog-body">
               <div className="mb-4 flex items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-accent-faint/80 dark:bg-accent-soft/40 border border-border-accent/70 dark:border-border-accent/50 text-xs text-content-neutral-900">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-3 min-w-0">
                   <SlidersHorizontal className="w-4 h-4 text-accent shrink-0" />
                   <span className="leading-snug">
                     <strong>Central Widget Catalog:</strong> Drag any card to{" "}
@@ -321,7 +310,7 @@ export default function AnalyticsView() {
                     right-click to pin instantly.
                   </span>
                 </div>
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-accent/15 text-accent text-[11px] font-semibold leading-none whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-accent/15 text-accent text-[11px] font-semibold leading-none whitespace-nowrap shrink-0">
                   {visibleWidgets.length} active
                 </span>
               </div>
@@ -334,23 +323,23 @@ export default function AnalyticsView() {
                   return (
                     <div
                       key={widget.id}
-                      className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-4 group"
+                      className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-4 group"
                     >
                       <div className="flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-content-neutral-900 group-hover:text-accent transition-colors">
                             {widget.title}
                           </span>
-                          <span className="text-[10px] font-medium uppercase px-2 py-0.5 bg-surface-neutral-100 text-content-neutral-600 rounded-full">
+                          <span className="text-[10px] font-medium uppercase px-2 py-1 bg-surface-neutral-100 text-content-neutral-600 rounded-full">
                             {widget.category}
                           </span>
                           {isPinned && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 bg-accent-faint text-accent dark:bg-accent-soft dark:text-accent rounded-full">
+                            <span className="text-[10px] font-semibold px-2 py-1 bg-accent-faint text-accent dark:bg-accent-soft dark:text-accent rounded-full">
                               On Overview
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-content-neutral-500 mt-0.5">
+                        <p className="text-xs text-content-neutral-500 mt-1">
                           {widget.description}
                         </p>
                       </div>

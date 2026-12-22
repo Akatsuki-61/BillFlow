@@ -29,6 +29,8 @@ const chartConfig = {
   },
 } satisfies ChartConfig;
 
+const formatSprintTick = (value: string) => value.replace("Sprint ", "S");
+
 export function LatencyPercentilesChart() {
   const { tasks } = useTasks();
   const [selected, setSelected] = useState<string | null>(null);
@@ -47,11 +49,11 @@ export function LatencyPercentilesChart() {
             type="button"
             onClick={() => setSelected((prev) => (prev === key ? null : key))}
             className={cn(
-              "border-line-neutral-200 flex cursor-pointer flex-row items-center gap-1.5 px-2.5 text-left transition-opacity sm:flex-col sm:items-start sm:gap-1 sm:px-3 sm:first:pl-0 sm:[&:not(:first-child)]:border-l [&:nth-child(even)]:border-l",
+              "border-line-neutral-200 flex cursor-pointer flex-row items-center gap-2 px-3 text-left transition-opacity sm:flex-col sm:items-start sm:gap-1 sm:px-3 sm:first:pl-0 sm:[&:not(:first-child)]:border-l [&:nth-child(even)]:border-l",
               selected !== null && selected !== key && "opacity-40",
             )}
           >
-            <div className="text-content-neutral-900 flex items-center gap-1.5 text-xs font-medium">
+            <div className="text-content-neutral-900 flex items-center gap-2 text-xs font-medium">
               <span
                 className="size-2 shrink-0 rounded-[2px]"
                 style={{ backgroundColor: color }}
@@ -65,7 +67,7 @@ export function LatencyPercentilesChart() {
               <span className="text-content-neutral-900 text-sm font-semibold tracking-tight sm:text-xl tabular-nums">
                 {latest}
               </span>
-              <span className="text-content-neutral-500 ml-0.5 text-xs font-light sm:ml-1 sm:text-sm">
+              <span className="text-content-neutral-500 ml-1 text-xs font-light sm:ml-1 sm:text-sm">
                 h
               </span>
             </div>
@@ -94,7 +96,7 @@ export function LatencyPercentilesChart() {
         <EChartsAreaChart.XAxis
           dataKey="milestone"
           label="Month"
-          tickFormatter={(value) => value.replace("Sprint ", "S")}
+          tickFormatter={formatSprintTick}
         />
         <EChartsAreaChart.YAxis />
         <EChartsAreaChart.Tooltip />

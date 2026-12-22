@@ -44,45 +44,60 @@ export function recentMonths(now = new Date()) {
   });
 }
 
+export function dateInPeriod(
+  value: string | null | undefined,
+  period: string = "all",
+  now = new Date(),
+): boolean {
+  if (!value || !Number.isFinite(Date.parse(value))) return false;
+  const day = calendarDateKey(value);
+  if (!day) return false;
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return false;
+  if (period === "all" || period === "all-time") return true;
+  if (/^\d{4}-\d{2}$/.test(period)) return day.slice(0, 7) === period;
+  if (period === "week") {
+    const dayOfWeek = (now.getDay() + 6) % 7;
+    const weekStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - dayOfWeek,
+      0,
+      0,
+      0,
+      0,
+    );
+    const weekEnd = new Date(
+      weekStart.getFullYear(),
+      weekStart.getMonth(),
+      weekStart.getDate() + 6,
+      23,
+      59,
+      59,
+      999,
+    );
+    return date >= weekStart && date <= weekEnd;
+  }
+  if (date.getFullYear() !== now.getFullYear()) return false;
+  if (period === "year") return true;
+  if (period === "month") return date.getMonth() === now.getMonth();
+  if (period === "quarter")
+    return Math.floor(date.getMonth() / 3) === Math.floor(now.getMonth() / 3);
+  return false;
+}
+
 export function issuedInPeriod<T extends Invoice>(
   invoices: T[],
   currency: Currency,
   period: DashboardPeriod,
   now = new Date(),
 ) {
-  return invoices.filter((invoice) => {
-    if (invoice.status === "DRAFT" || invoice.currency !== currency)
-      return false;
-    if (period === "all") return true;
-    const date = new Date(`${invoice.issueDate.slice(0, 10)}T12:00:00`);
-    if (Number.isNaN(date.getTime())) return false;
-    if (period === "week") {
-      const dayOfWeek = (now.getDay() + 6) % 7;
-      const weekStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - dayOfWeek,
-        0,
-        0,
-        0,
-        0,
-      );
-      const weekEnd = new Date(
-        weekStart.getFullYear(),
-        weekStart.getMonth(),
-        weekStart.getDate() + 6,
-        23,
-        59,
-        59,
-        999,
-      );
-      return date >= weekStart && date <= weekEnd;
-    }
-    if (date.getFullYear() !== now.getFullYear()) return false;
-    if (period === "year") return true;
-    if (period === "month") return date.getMonth() === now.getMonth();
-    return Math.floor(date.getMonth() / 3) === Math.floor(now.getMonth() / 3);
-  });
+  return invoices.filter(
+    (invoice) =>
+      invoice.status !== "DRAFT" &&
+      invoice.currency === currency &&
+      dateInPeriod(invoice.issueDate, period, now),
+  );
 }
 
 export function remainingBalance(

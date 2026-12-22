@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, type FC, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, type FC, type ReactNode } from "react";
 import { BarChart, type BarSeriesOption } from "echarts/charts";
-import { GridComponent, TooltipComponent } from "echarts/components";
+import { DataZoomComponent, GridComponent, TooltipComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import {
   withAlpha,
@@ -16,6 +16,7 @@ import {
   buildCartesianLayout,
   buildCartesianTooltip,
   CartesianChartShell,
+  cartesianSlotSignature,
   collectCartesianSlots,
   GRAY,
   Grid,
@@ -24,6 +25,7 @@ import {
   Tooltip,
   useCartesianEChart,
   useSelectionState,
+  useStableCartesianSlots,
   XAxis,
   YAxis,
   type EChartsInstance,
@@ -31,7 +33,7 @@ import {
 
 export type { ChartConfig };
 
-echarts.use([BarChart, GridComponent, TooltipComponent]);
+echarts.use([BarChart, DataZoomComponent, GridComponent, TooltipComponent]);
 
 interface BarProps {
   dataKey: string;
@@ -55,15 +57,22 @@ export function EChartsBarChart<TData extends Record<string, unknown>>({
   className,
   children,
 }: EChartsBarChartProps<TData>) {
-  const { bars, showGrid, xAxis, yAxis, tooltip, legend, brush } = useMemo(() => {
+  const {
+    slots: { showGrid, xAxis, yAxis, tooltip, legend, brush },
+    extra: bars,
+  } = useStableCartesianSlots(() => {
     const parsed: { dataKey: string; isClickable: boolean }[] = [];
     const slots = collectCartesianSlots(children, (child) => {
       if (child.type !== Bar) return;
       const p = child.props as BarProps;
       parsed.push({ dataKey: p.dataKey, isClickable: p.isClickable ?? false });
     });
-    return { bars: parsed, ...slots };
-  }, [children]);
+    return {
+      slots,
+      extra: parsed,
+      signature: cartesianSlotSignature(slots, parsed),
+    };
+  });
 
   const seriesKeys = useMemo(() => bars.map((b) => b.dataKey), [bars]);
   const clickableKeys = useMemo(
@@ -71,7 +80,9 @@ export function EChartsBarChart<TData extends Record<string, unknown>>({
     [bars],
   );
   const clickableRef = useRef(clickableKeys);
-  clickableRef.current = clickableKeys;
+  useLayoutEffect(() => {
+    clickableRef.current = clickableKeys;
+  }, [clickableKeys]);
 
   const { selectedKey, toggle } = useSelectionState(undefined);
   const xCategoryKey = xDataKey ?? xAxis.dataKey ?? Object.keys(data[0] ?? {})[0] ?? "name";
@@ -188,7 +199,9 @@ export function EChartsBarChart<TData extends Record<string, unknown>>({
     buildOption,
     onChartInit,
   });
-  hostLiveRef.current = host.live;
+  useLayoutEffect(() => {
+    hostLiveRef.current = host.live;
+  }, [host.live]);
 
   return (
     <CartesianChartShell

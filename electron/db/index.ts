@@ -662,6 +662,45 @@ export function switchWorkspaceDatabase(profileId: string) {
   }
 }
 
+export function withProfileWorkspaceDb<T>(
+  profileId: string,
+  work: (db: ReturnType<typeof drizzle<typeof schema>>) => T,
+): T {
+  if (startupError) throw startupError;
+  if (!/^[a-zA-Z0-9_-]+$/.test(profileId)) {
+    throw new Error("Invalid profile identifier.");
+  }
+  if (!rootDbInstance || !rootSqliteInstance || !rootDbPath) {
+    initDatabase();
+  }
+  if (profileId === activeProfileId) {
+    return work(getDb());
+  }
+  if (profileId === "default") {
+    return work(getRootDb());
+  }
+  const rootDir = path.dirname(rootDbPath!);
+  const profileDir = path.join(rootDir, "profiles", profileId);
+  fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(profileDir, 0o700);
+    } catch {
+      // Ignore permission errors on virtual/read-only filesystems
+    }
+  }
+  const targetDbPath = path.join(profileDir, "billflow.db");
+  const { sqlite, db } = openConfiguredWorkspaceDb(
+    targetDbPath,
+    activeCustomMigrations || undefined,
+  );
+  try {
+    return work(db);
+  } finally {
+    sqlite.close();
+  }
+}
+
 export function deleteWorkspaceDatabaseFiles(profileId: string) {
   if (profileId === "default") {
     throw new Error("Cannot delete the primary default workspace database.");

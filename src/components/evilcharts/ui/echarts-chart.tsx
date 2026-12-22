@@ -98,9 +98,15 @@ export function buildChartCss(id: string, config: ChartConfig): string {
 // A single reusable 1×1 canvas normalizes ANY CSS color (hex, named, oklch, …)
 // to a concrete rgba string by painting it and reading the pixel back.
 let normalizerCtx: CanvasRenderingContext2D | null = null;
+const normalizedColorCache = new Map<string, string>();
+const MAX_COLOR_CACHE_SIZE = 256;
+
 export function normalizeColor(value: string): string {
   const raw = value.trim();
   if (!raw || typeof document === "undefined") return raw;
+
+  const cached = normalizedColorCache.get(raw);
+  if (cached !== undefined) return cached;
 
   if (!normalizerCtx) {
     const canvas = document.createElement("canvas");
@@ -115,7 +121,36 @@ export function normalizeColor(value: string): string {
   normalizerCtx.fillStyle = raw; // invalid values leave the sentinel in place
   normalizerCtx.fillRect(0, 0, 1, 1);
   const [r, g, b, a] = normalizerCtx.getImageData(0, 0, 1, 1).data;
-  return `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
+  const result = `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
+  if (normalizedColorCache.size >= MAX_COLOR_CACHE_SIZE) {
+    normalizedColorCache.clear();
+  }
+  normalizedColorCache.set(raw, result);
+  return result;
+}
+
+const themeListeners = new Set<() => void>();
+let sharedThemeObserver: MutationObserver | null = null;
+
+export function subscribeThemeChange(listener: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  themeListeners.add(listener);
+  if (!sharedThemeObserver) {
+    sharedThemeObserver = new MutationObserver(() => {
+      for (const cb of themeListeners) cb();
+    });
+    sharedThemeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
+    });
+  }
+  return () => {
+    themeListeners.delete(listener);
+    if (themeListeners.size === 0 && sharedThemeObserver) {
+      sharedThemeObserver.disconnect();
+      sharedThemeObserver = null;
+    }
+  };
 }
 
 // Scales the alpha of a normalized `rgba(r, g, b, a)` string. Multiplying (not

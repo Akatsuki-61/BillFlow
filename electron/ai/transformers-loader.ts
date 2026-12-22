@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 type TransformersModule = typeof import("@huggingface/transformers");
@@ -28,7 +30,21 @@ async function loadTransformers(
   localModelRoot: string,
 ): Promise<TransformersModule> {
   if (!cachedModule) {
-    cachedModule = import("@huggingface/transformers");
+    const load = async (): Promise<TransformersModule> => {
+      if (!process.env.VITEST) {
+        const bundledPath = path.join(__dirname, "transformers-runtime.js");
+        if (fs.existsSync(bundledPath)) {
+          const runtimeRequire = createRequire(__filename);
+          return runtimeRequire(bundledPath) as TransformersModule;
+        }
+      }
+      const pkgName = "@huggingface/transformers";
+      return import(pkgName) as Promise<TransformersModule>;
+    };
+    cachedModule = load().catch((error) => {
+      cachedModule = null;
+      throw error;
+    });
   }
   const mod = await cachedModule;
   mod.env.allowRemoteModels = false;

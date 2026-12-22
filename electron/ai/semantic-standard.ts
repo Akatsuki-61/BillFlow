@@ -22,9 +22,10 @@ import {
   type CatalogMatchCandidate,
 } from "./entity-parser";
 import { detectCaptureIntentHeuristically } from "./document-parsers";
+import { createEnhancedLifetime } from "./enhanced-lifetime";
 import {
   buildExpenseSummary,
-  createIdleDisposer,
+  clearCatalogVectorCache,
   disposePipelinePromise,
   dotProduct,
   embedCatalogCandidates,
@@ -49,7 +50,16 @@ const INTENT_PROTOTYPES: Record<AiCaptureIntent, string> = {
 };
 
 let extractorPromise: Promise<FeatureExtractionPipeline> | null = null;
-const idleDisposer = createIdleDisposer(IDLE_DISPOSE_MS, disposeStandardModel);
+async function disposeStandardModelInternal(): Promise<void> {
+  prototypeEmbeddings = null;
+  expenseCategoryEmbeddings = null;
+  intentEmbeddings = null;
+  clearCatalogVectorCache("standard");
+  const pending = extractorPromise;
+  extractorPromise = null;
+  await disposePipelinePromise(pending);
+}
+const standardLifetime = createEnhancedLifetime(disposeStandardModelInternal, IDLE_DISPOSE_MS);
 let prototypeEmbeddings: Promise<{
   deliverable: Float32Array;
   chitchat: Float32Array;
@@ -62,13 +72,7 @@ let intentEmbeddings: Promise<
 > | null = null;
 
 export async function disposeStandardModel(): Promise<void> {
-  idleDisposer.clear();
-  prototypeEmbeddings = null;
-  expenseCategoryEmbeddings = null;
-  intentEmbeddings = null;
-  const pending = extractorPromise;
-  extractorPromise = null;
-  await disposePipelinePromise(pending);
+  await standardLifetime.disposeWhenFree();
 }
 
 async function getEmbeddingPipeline(): Promise<FeatureExtractionPipeline> {
@@ -84,7 +88,7 @@ async function getEmbeddingPipeline(): Promise<FeatureExtractionPipeline> {
       throw err;
     });
   }
-  idleDisposer.touch();
+  standardLifetime.touch();
   return extractorPromise;
 }
 
@@ -99,7 +103,12 @@ async function getPrototypes() {
     prototypeEmbeddings = Promise.all([
       embedText(DELIVERABLE_PROTOTYPE),
       embedText(CHITCHAT_PROTOTYPE),
-    ]).then(([deliverable, chitchat]) => ({ deliverable, chitchat }));
+    ])
+      .then(([deliverable, chitchat]) => ({ deliverable, chitchat }))
+      .catch((err) => {
+        prototypeEmbeddings = null;
+        throw err;
+      });
   }
   return prototypeEmbeddings;
 }
@@ -159,85 +168,86 @@ export async function enrichDeliverablesWithStandardModel(
   }
 
   try {
-    const prototypes = await getPrototypes();
+    return await standardLifetime.run(async () => {
+      const prototypes = await getPrototypes();
 
-    // Embed both the crisp catalog title and the full catalog description once for this pass
-    const catalogVectors = await embedCatalogCandidates(catalogItems, embedText);
+      // Embed both the crisp catalog title and the full catalog description once for this pass
+      const catalogVectors = await embedCatalogCandidates(catalogItems, embedText, "standard");
 
-    const results: AiExtractedDeliverable[] = [];
-    for (const item of items) {
-      const vec = await embedText(item.description);
-      const deliverableSim = dotProduct(vec, prototypes.deliverable);
-      const chitchatSim = dotProduct(vec, prototypes.chitchat);
+      const results: AiExtractedDeliverable[] = [];
+      for (const item of items) {
+        const vec = await embedText(item.description);
+        const deliverableSim = dotProduct(vec, prototypes.deliverable);
+        const chitchatSim = dotProduct(vec, prototypes.chitchat);
 
-      // Compute best hybrid catalog score before chitchat pruning so a short catalog phrase is never dropped
-      let bestCatalog: { item: CatalogMatchCandidate; score: number } | null =
-        null;
-      for (const entry of catalogVectors) {
-        const neuralSim = Math.max(
-          dotProduct(vec, entry.titleVector),
-          dotProduct(vec, entry.fullVector),
+        // Compute best hybrid catalog score before chitchat pruning so a short catalog phrase is never dropped
+        let bestCatalog: { item: CatalogMatchCandidate; score: number } | null =
+          null;
+        for (const entry of catalogVectors) {
+          const neuralSim = Math.max(
+            dotProduct(vec, entry.titleVector),
+            dotProduct(vec, entry.fullVector),
+          );
+          const lexicalScore = scoreCatalogCandidateLexically(
+            item.description,
+            entry.item,
+          );
+          const fused = fuseCatalogScores(
+            neuralSim,
+            lexicalScore,
+            CATALOG_MATCH_THRESHOLD,
+          );
+          if (fused !== null && (!bestCatalog || fused > bestCatalog.score)) {
+            bestCatalog = {
+              item: entry.item,
+              score: fused,
+            };
+          }
+        }
+
+        // Filter out obvious conversational filler if there are multiple items, no price, and no catalog match
+        if (
+          items.length > 1 &&
+          !item.unitPrice &&
+          !bestCatalog &&
+          chitchatSim > deliverableSim + 0.08 &&
+          deliverableSim < 0.22
+        ) {
+          continue;
+        }
+
+        const semanticConfidence = Math.max(
+          0.4,
+          Math.min(0.98, Number((0.55 + (deliverableSim - chitchatSim) * 0.8).toFixed(2))),
         );
-        const lexicalScore = scoreCatalogCandidateLexically(
-          item.description,
-          entry.item,
-        );
-        const fused = fuseCatalogScores(
-          neuralSim,
-          lexicalScore,
-          CATALOG_MATCH_THRESHOLD,
-        );
-        if (fused !== null && (!bestCatalog || fused > bestCatalog.score)) {
-          bestCatalog = {
-            item: entry.item,
-            score: fused,
-          };
+
+        if (bestCatalog) {
+          const suggestedPrice =
+            !item.unitPrice
+              ? resolveCatalogPrice(bestCatalog.item, targetCurrency)
+              : null;
+          results.push(
+            applyMatchedCatalogToDeliverable(
+              item,
+              bestCatalog,
+              suggestedPrice,
+              semanticConfidence,
+            ),
+          );
+        } else {
+          results.push({
+            ...item,
+            confidence: Math.max(item.confidence, semanticConfidence),
+          });
         }
       }
 
-      // Filter out obvious conversational filler if there are multiple items, no price, and no catalog match
-      if (
-        items.length > 1 &&
-        !item.unitPrice &&
-        !bestCatalog &&
-        chitchatSim > deliverableSim + 0.08 &&
-        deliverableSim < 0.22
-      ) {
-        continue;
-      }
-
-      const semanticConfidence = Math.max(
-        0.4,
-        Math.min(0.98, Number((0.55 + (deliverableSim - chitchatSim) * 0.8).toFixed(2))),
-      );
-
-      if (bestCatalog) {
-        const suggestedPrice =
-          !item.unitPrice
-            ? resolveCatalogPrice(bestCatalog.item, targetCurrency)
-            : null;
-        results.push(
-          applyMatchedCatalogToDeliverable(
-            item,
-            bestCatalog,
-            suggestedPrice,
-            semanticConfidence,
-          ),
-        );
-      } else {
-        results.push({
-          ...item,
-          confidence: Math.max(item.confidence, semanticConfidence),
-        });
-      }
-    }
-
-    idleDisposer.touch();
-    const deduped = deduplicateDeliverables(results.length > 0 ? results : items);
-    return {
-      items: deduped,
-      usedNeuralModel: true,
-    };
+      const deduped = deduplicateDeliverables(results.length > 0 ? results : items);
+      return {
+        items: deduped,
+        usedNeuralModel: true,
+      };
+    });
   } catch (err) {
     console.warn("[ai:standard] Falling back to lexical matcher:", err);
     return {
@@ -257,7 +267,10 @@ async function getExpenseCategoryPrototypes() {
         category,
         vector: await embedText(text),
       })),
-    );
+    ).catch((err) => {
+      expenseCategoryEmbeddings = null;
+      throw err;
+    });
   }
   return expenseCategoryEmbeddings;
 }
@@ -272,7 +285,10 @@ async function getIntentPrototypes() {
         intent,
         vector: await embedText(text),
       })),
-    );
+    ).catch((err) => {
+      intentEmbeddings = null;
+      throw err;
+    });
   }
   return intentEmbeddings;
 }
@@ -308,36 +324,37 @@ export async function classifyExpenseCategoryWithStandardModel(input: {
   }
 
   try {
-    const summary = buildExpenseSummary(input, 320);
+    return await standardLifetime.run(async () => {
+      const summary = buildExpenseSummary(input, 320);
 
-    const [vec, prototypes] = await Promise.all([
-      embedText(summary),
-      getExpenseCategoryPrototypes(),
-    ]);
+      const [vec, prototypes] = await Promise.all([
+        embedText(summary),
+        getExpenseCategoryPrototypes(),
+      ]);
 
-    let bestCategory: AiExpenseCategory = input.heuristicCategory;
-    let bestScore = -1;
-    for (const proto of prototypes) {
-      const score = dotProduct(vec, proto.vector);
-      if (score > bestScore) {
-        bestScore = score;
-        bestCategory = proto.category;
+      let bestCategory: AiExpenseCategory = input.heuristicCategory;
+      let bestScore = -1;
+      for (const proto of prototypes) {
+        const score = dotProduct(vec, proto.vector);
+        if (score > bestScore) {
+          bestScore = score;
+          bestCategory = proto.category;
+        }
       }
-    }
 
-    idleDisposer.touch();
-    if (bestScore >= 0.24) {
+      if (bestScore >= 0.24) {
+        return {
+          category: bestCategory,
+          confidence: Math.min(0.95, Math.max(0.55, Number((bestScore + 0.35).toFixed(2)))),
+          source: "neural" as const,
+        };
+      }
       return {
-        category: bestCategory,
-        confidence: Math.min(0.95, Math.max(0.55, Number((bestScore + 0.35).toFixed(2)))),
-        source: "neural",
+        category: input.heuristicCategory,
+        confidence: 0.65,
+        source: "heuristic" as const,
       };
-    }
-    return {
-      category: input.heuristicCategory,
-      confidence: 0.65,
-      source: "heuristic",
-    };
+    });
   } catch (err) {
     console.warn("[ai:standard] Expense classification fallback:", err);
     return {
@@ -368,31 +385,32 @@ export async function classifyCaptureIntentWithStandardModel(
   }
 
   try {
-    const [vec, prototypes] = await Promise.all([
-      embedText(cleanedText.slice(0, 600)),
-      getIntentPrototypes(),
-    ]);
+    return await standardLifetime.run(async () => {
+      const [vec, prototypes] = await Promise.all([
+        embedText(cleanedText.slice(0, 600)),
+        getIntentPrototypes(),
+      ]);
 
-    const scores = prototypes
-      .map((p) => ({ intent: p.intent, score: dotProduct(vec, p.vector) }))
-      .sort((a, b) => b.score - a.score);
+      const scores = prototypes
+        .map((p) => ({ intent: p.intent, score: dotProduct(vec, p.vector) }))
+        .sort((a, b) => b.score - a.score);
 
-    idleDisposer.touch();
-    const top = scores[0];
-    const second = scores[1];
-    if (top && second && top.score - second.score >= 0.05 && top.score >= 0.24) {
-      const reasonMap: Record<AiCaptureIntent, string> = {
-        quote: "Message reads like a pricing inquiry. Recommended as a Proposal / Quote.",
-        tasks: "Message reads like sprint tasks or fixes. Ready to add to Kanban Tasks.",
-        invoice: "Message describes billable deliverables. Recommended as a New Invoice.",
-      };
-      return {
-        intent: top.intent,
-        confidence: Math.min(0.92, Math.max(0.62, Number((top.score + 0.4).toFixed(2)))),
-        reason: reasonMap[top.intent],
-      };
-    }
-    return heuristic;
+      const top = scores[0];
+      const second = scores[1];
+      if (top && second && top.score - second.score >= 0.05 && top.score >= 0.24) {
+        const reasonMap: Record<AiCaptureIntent, string> = {
+          quote: "Message reads like a pricing inquiry. Recommended as a Proposal / Quote.",
+          tasks: "Message reads like sprint tasks or fixes. Ready to add to Kanban Tasks.",
+          invoice: "Message describes billable deliverables. Recommended as a New Invoice.",
+        };
+        return {
+          intent: top.intent,
+          confidence: Math.min(0.92, Math.max(0.62, Number((top.score + 0.4).toFixed(2)))),
+          reason: reasonMap[top.intent],
+        };
+      }
+      return heuristic;
+    });
   } catch {
     return heuristic;
   }

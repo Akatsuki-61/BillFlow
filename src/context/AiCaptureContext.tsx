@@ -6,6 +6,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -25,7 +26,6 @@ interface AiCaptureContextValue {
   closeDrawer: () => void;
   toggleDrawer: () => void;
   aiStatus: AiStatus | null;
-  downloadEvent: AiDownloadProgressEvent | null;
   refreshStatus: () => Promise<void>;
   setTier: (tier: AiModelTier) => Promise<AiStatus | null>;
   checkOllama: (baseUrl?: string) => Promise<AiOllamaCheckResult | null>;
@@ -42,6 +42,8 @@ interface AiCaptureContextValue {
 }
 
 const AiCaptureContext = createContext<AiCaptureContextValue | null>(null);
+const AiDownloadProgressContext =
+  createContext<AiDownloadProgressEvent | null>(null);
 
 export function AiCaptureProvider({
   children,
@@ -50,9 +52,14 @@ export function AiCaptureProvider({
 }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
+  const isOpenRef = useRef(false);
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [downloadEvent, setDownloadEvent] =
     useState<AiDownloadProgressEvent | null>(null);
+  const lastDownloadStateRef = useRef<string | null>(null);
   const [pendingInvoiceDraft, setPendingInvoiceDraft] =
     useState<AiExtractedInvoiceDraft | null>(null);
   const pendingRef = useRef<AiExtractedInvoiceDraft | null>(null);
@@ -84,18 +91,24 @@ export function AiCaptureProvider({
       (event) => {
         if (!active) return;
         setDownloadEvent(event);
-        setAiStatus((prev) =>
-          prev
-            ? {
-                ...prev,
-                downloadState: event.state,
-                downloadProgress: event.progress,
-                downloadMessage: event.message,
-                lastError: event.error ?? null,
-              }
-            : prev,
-        );
-        if (event.progress === 100 || event.state !== "downloading") {
+        const stateChanged = lastDownloadStateRef.current !== event.state;
+        lastDownloadStateRef.current = event.state;
+        const isTerminal =
+          event.progress === 100 || event.state !== "downloading";
+        if (stateChanged || isTerminal) {
+          setAiStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  downloadState: event.state,
+                  downloadProgress: event.progress,
+                  downloadMessage: event.message,
+                  lastError: event.error ?? null,
+                }
+              : prev,
+          );
+        }
+        if (isTerminal) {
           void window.billflow?.ai
             ?.status?.()
             .then((next) => {
@@ -148,11 +161,10 @@ export function AiCaptureProvider({
   }, []);
 
   const toggleDrawer = useCallback(() => {
-    setIsOpen((prev) => {
-      const next = !prev;
-      if (next) void refreshStatus();
-      return next;
-    });
+    const next = !isOpenRef.current;
+    isOpenRef.current = next;
+    setIsOpen(next);
+    if (next) void refreshStatus();
   }, [refreshStatus]);
 
   const setTier = useCallback(async (tier: AiModelTier) => {
@@ -236,31 +248,54 @@ export function AiCaptureProvider({
     return current;
   }, []);
 
+  const value = useMemo<AiCaptureContextValue>(
+    () => ({
+      isOpen,
+      openDrawer,
+      closeDrawer,
+      toggleDrawer,
+      aiStatus,
+      refreshStatus,
+      setTier,
+      checkOllama,
+      configureOllama,
+      downloadEnhancedModel,
+      cancelDownload,
+      removeEnhancedModel,
+      pendingInvoiceDraft,
+      handoffToInvoice,
+      consumePendingInvoiceDraft,
+      pendingQuoteDraft,
+      handoffToQuote,
+      consumePendingQuoteDraft,
+    }),
+    [
+      isOpen,
+      openDrawer,
+      closeDrawer,
+      toggleDrawer,
+      aiStatus,
+      refreshStatus,
+      setTier,
+      checkOllama,
+      configureOllama,
+      downloadEnhancedModel,
+      cancelDownload,
+      removeEnhancedModel,
+      pendingInvoiceDraft,
+      handoffToInvoice,
+      consumePendingInvoiceDraft,
+      pendingQuoteDraft,
+      handoffToQuote,
+      consumePendingQuoteDraft,
+    ],
+  );
+
   return (
-    <AiCaptureContext.Provider
-      value={{
-        isOpen,
-        openDrawer,
-        closeDrawer,
-        toggleDrawer,
-        aiStatus,
-        downloadEvent,
-        refreshStatus,
-        setTier,
-        checkOllama,
-        configureOllama,
-        downloadEnhancedModel,
-        cancelDownload,
-        removeEnhancedModel,
-        pendingInvoiceDraft,
-        handoffToInvoice,
-        consumePendingInvoiceDraft,
-        pendingQuoteDraft,
-        handoffToQuote,
-        consumePendingQuoteDraft,
-      }}
-    >
-      {children}
+    <AiCaptureContext.Provider value={value}>
+      <AiDownloadProgressContext.Provider value={downloadEvent}>
+        {children}
+      </AiDownloadProgressContext.Provider>
     </AiCaptureContext.Provider>
   );
 }
@@ -271,4 +306,8 @@ export function useAiCapture() {
     throw new Error("useAiCapture must be used within AiCaptureProvider");
   }
   return ctx;
+}
+
+export function useAiDownloadProgress(): AiDownloadProgressEvent | null {
+  return useContext(AiDownloadProgressContext);
 }
