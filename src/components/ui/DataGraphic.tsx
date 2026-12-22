@@ -133,6 +133,7 @@ export function DataDots({
             <div
               key={point.key}
               className="data-dots-column"
+              data-peak={isPeak ? "true" : "false"}
               title={`${point.label}: ${point.value} ${noun}`}
             >
               <div>

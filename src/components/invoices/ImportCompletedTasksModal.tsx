@@ -66,7 +66,7 @@ export function ImportCompletedTasksModal({
   return (
     <Dialog onClose={onClose} width={680}>
       <div className="app-dialog-header">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
             <ListChecks className="w-4 h-4" />
           </div>
@@ -93,7 +93,7 @@ export function ImportCompletedTasksModal({
                   onClick={() =>
                     setImportTasksShowAllClients((prev) => !prev)
                   }
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
                     !importTasksShowAllClients
                       ? "bg-accent/10 border-accent/30 text-accent"
                       : "bg-surface-neutral-100 border-line-neutral-200 text-content-neutral-600 hover:text-content-neutral-900"
@@ -107,13 +107,13 @@ export function ImportCompletedTasksModal({
             </div>
 
             {displayedImportTasks.length > 0 && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
                   size="small"
                   type="button"
                   onClick={onSelectAll}
-                  className="text-xs h-7 px-2.5"
+                  className="text-xs h-7 px-3"
                 >
                   Select All ({displayedImportTasks.length})
                 </Button>
@@ -123,7 +123,7 @@ export function ImportCompletedTasksModal({
                   type="button"
                   onClick={onDeselectAll}
                   disabled={selectedImportTaskIds.length === 0}
-                  className="text-xs h-7 px-2.5"
+                  className="text-xs h-7 px-3"
                 >
                   Deselect All
                 </Button>
@@ -181,7 +181,7 @@ export function ImportCompletedTasksModal({
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => {}}
-                        className="mt-0.5 w-4 h-4 rounded text-accent focus:ring-accent cursor-pointer shrink-0"
+                        className="mt-1 w-4 h-4 rounded text-accent focus:ring-accent cursor-pointer shrink-0"
                         aria-label={`Select task ${task.title}`}
                       />
                       <div className="min-w-0 flex-1 space-y-1">
@@ -189,20 +189,20 @@ export function ImportCompletedTasksModal({
                           <span className="text-xs font-semibold text-content-neutral-900 truncate">
                             {task.title}
                           </span>
-                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface border border-line-neutral-200 text-content-neutral-600">
+                          <span className="text-[10px] font-semibold uppercase px-2 py-1 rounded bg-surface border border-line-neutral-200 text-content-neutral-600">
                             {task.category}
                           </span>
                           <span
-                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${TASK_STATUS_STYLE[task.status]}`}
+                            className={`text-[10px] font-semibold px-2 py-1 rounded border ${TASK_STATUS_STYLE[task.status]}`}
                           >
                             {TASK_STATUS_LABEL[task.status]}
                           </span>
                           {task.clientName ? (
-                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/10 text-accent">
+                            <span className="text-[10px] font-medium px-2 py-1 rounded bg-accent/10 text-accent">
                               {task.clientName}
                             </span>
                           ) : (
-                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-500 border border-line-neutral-200">
+                            <span className="text-[10px] font-medium px-2 py-1 rounded bg-surface-neutral-100 text-content-neutral-500 border border-line-neutral-200">
                               Unassigned
                             </span>
                           )}
@@ -253,7 +253,7 @@ export function ImportCompletedTasksModal({
                             onToggleTask(task);
                           }
                         }}
-                        className="ui-field w-28 px-2.5 py-1 text-xs text-right font-mono"
+                        className="ui-field w-28 px-3 py-1 text-xs text-right font-mono"
                       />
                     </div>
                   </div>

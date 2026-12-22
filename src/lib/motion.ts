@@ -153,6 +153,8 @@ const NON_TRIGGER_CONTAINER_SELECTOR =
   '[data-motion-surface], [role="dialog"], [role="menu"], [role="listbox"], .app-dialog, .app-dialog-backdrop';
 
 let lastTriggerRect: CapturedRect | null = null;
+let lastTriggerRef: WeakRef<Element> | null = null;
+let lastTriggerAt = 0;
 let listenersBound = false;
 
 function writeViewTransitionOrigin(x: string, y: string) {
@@ -184,16 +186,33 @@ function resolveTriggerElement(target: EventTarget | null): Element | null {
 function recordElementTrigger(target: EventTarget | null): boolean {
   const trigger = resolveTriggerElement(target);
   if (!trigger) return false;
-  const rect = trigger.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) return false;
-  lastTriggerRect = {
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-    capturedAt: Date.now(),
-  };
+  lastTriggerRef =
+    typeof WeakRef !== "undefined" ? new WeakRef(trigger) : null;
+  lastTriggerAt = Date.now();
   return true;
+}
+
+function measureLastTriggerRect(): CapturedRect | null {
+  const now = Date.now();
+  if (lastTriggerRef && now - lastTriggerAt < 1800) {
+    const el = lastTriggerRef.deref();
+    if (el && el.isConnected) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        lastTriggerRect = {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          capturedAt: lastTriggerAt,
+        };
+        return lastTriggerRect;
+      }
+    }
+  }
+  return lastTriggerRect && now - lastTriggerRect.capturedAt < 1800
+    ? lastTriggerRect
+    : null;
 }
 
 export function ensureViewTransitionOrigin(
@@ -203,11 +222,12 @@ export function ensureViewTransitionOrigin(
   const vw = Math.max(1, window.innerWidth);
   const vh = Math.max(1, window.innerHeight);
   const writeFromLast = () => {
-    if (!lastTriggerRect) return false;
+    const rect = measureLastTriggerRect();
+    if (!rect) return false;
     // Use viewport percentages (%) rather than px so Chromium/Electron Retina
     // (devicePixelRatio >= 2) view-transition snapshots keep the exact button origin.
-    const cx = lastTriggerRect.left + lastTriggerRect.width / 2;
-    const cy = lastTriggerRect.top + lastTriggerRect.height / 2;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
     const xPct = Math.max(0, Math.min(100, (cx / vw) * 100));
     const yPct = Math.max(0, Math.min(100, (cy / vh) * 100));
     writeViewTransitionOrigin(`${xPct.toFixed(2)}%`, `${yPct.toFixed(2)}%`);
@@ -216,8 +236,7 @@ export function ensureViewTransitionOrigin(
   if (explicitTrigger && recordElementTrigger(explicitTrigger) && writeFromLast()) {
     return;
   }
-  if (lastTriggerRect && Date.now() - lastTriggerRect.capturedAt < 1800) {
-    writeFromLast();
+  if (writeFromLast()) {
     return;
   }
   if (
@@ -268,10 +287,7 @@ export function captureTriggerOriginVector(
   if (typeof window === "undefined") {
     return { x: 0, y: 10, originX: "center", originY: "center" };
   }
-  const rect =
-    lastTriggerRect && Date.now() - lastTriggerRect.capturedAt < 1800
-      ? lastTriggerRect
-      : null;
+  const rect = measureLastTriggerRect();
   if (!rect) {
     return { x: 0, y: 10, originX: "center", originY: "center" };
   }

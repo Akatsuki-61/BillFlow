@@ -109,7 +109,7 @@ export function UpdateDialog() {
       {isOpen && (
         <Dialog onClose={closeUpdateDialog} width={500}>
           <div className="app-dialog-header">
-            <div className="flex items-start gap-3.5 min-w-0">
+            <div className="flex items-start gap-4 min-w-0">
               <div
                 className={`w-10 h-10 flex items-center justify-center shrink-0 ${iconToneClass}`}
                 aria-hidden="true"
@@ -134,7 +134,7 @@ export function UpdateDialog() {
           </div>
 
           <div className="app-dialog-body space-y-4">
-            <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3.5 py-3 flex flex-col gap-2.5">
+            <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3 py-3 flex flex-col gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-content-neutral-900">
                   Update channel
@@ -190,7 +190,7 @@ export function UpdateDialog() {
                   {status.message ||
                     "Your application is up to date. You're running the latest release of BillFlow."}
                 </p>
-                <div className="pt-2.5 border-t border-line-neutral-200/70 flex items-center justify-between gap-3 text-xs text-content-neutral-500">
+                <div className="pt-3 border-t border-line-neutral-200/70 flex items-center justify-between gap-3 text-xs text-content-neutral-500">
                   <span>Current version ({channelLabel})</span>
                   <span className="font-mono font-medium text-content-neutral-800 tabular-nums">
                     v{displayCurrent}
@@ -201,14 +201,14 @@ export function UpdateDialog() {
 
             {/* Update available state */}
             {isAvailable && (
-              <div className="space-y-3.5">
+              <div className="space-y-4">
                 <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-content-neutral-900 tabular-nums">
                       v{displayCurrent} → v{displayLatest}
                     </span>
                     {status.isChannelSwitch && (
-                      <span className="rounded-full bg-accent/12 text-accent px-2 py-0.5 text-[11px] font-medium">
+                      <span className="rounded-full bg-accent/12 text-accent px-2 py-1 text-[11px] font-medium">
                         {channelLabel}
                       </span>
                     )}
@@ -225,7 +225,7 @@ export function UpdateDialog() {
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-400">
                       What&apos;s New
                     </p>
-                    <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 p-3.5 text-xs text-content-neutral-700 whitespace-pre-wrap max-h-52 overflow-y-auto leading-relaxed">
+                    <div className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50 p-4 text-xs text-content-neutral-700 whitespace-pre-wrap max-h-52 overflow-y-auto leading-relaxed">
                       {status.releaseNotes}
                     </div>
                   </div>
@@ -268,7 +268,7 @@ export function UpdateDialog() {
 
             {/* Downloaded & ready to install state */}
             {isDownloaded && (
-              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-4 space-y-1.5 text-[13px] text-content-neutral-800 leading-relaxed">
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-4 space-y-1 text-[13px] text-content-neutral-800 leading-relaxed">
                 <p className="font-medium text-content-neutral-950">
                   {status.message ||
                     `BillFlow v${displayLatest ?? displayCurrent} is ready to install.`}
@@ -293,7 +293,7 @@ export function UpdateDialog() {
 
             {/* Error state */}
             {isError && (
-              <div className="rounded-2xl border border-rose-500/25 bg-rose-500/8 px-4 py-3.5 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
+              <div className="rounded-2xl border border-rose-500/25 bg-rose-500/8 px-4 py-3 text-xs text-rose-700 dark:text-rose-200 leading-relaxed">
                 {formatUserErrorMessage(
                   status.error,
                   "Could not complete the update check.",
@@ -306,13 +306,13 @@ export function UpdateDialog() {
             <button
               type="button"
               onClick={() => void openReleasePage()}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer"
+              className="inline-flex items-center gap-2 text-xs font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>GitHub Releases</span>
             </button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               {isDownloading ? (
                 <Button
                   type="button"

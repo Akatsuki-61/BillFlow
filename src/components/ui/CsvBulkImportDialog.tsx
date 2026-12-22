@@ -68,7 +68,7 @@ export function CsvBulkImportDialog({
   return (
     <Dialog returnFocusTo={returnFocusTo} onClose={onClose} width={760}>
       <div className="app-dialog-header">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
             <FileSpreadsheet className="w-4 h-4" />
           </div>
@@ -82,12 +82,12 @@ export function CsvBulkImportDialog({
       </div>
 
       <div className="app-dialog-body space-y-4 max-h-[72vh] overflow-y-auto p-6">
-        <div className="space-y-2 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50 px-3.5 py-2.5">
+        <div className="space-y-2 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50 px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-content-neutral-600">
               Need a starter spreadsheet with valid headers?
             </p>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {onCopySample && (
                 <Button
                   variant="secondary"
@@ -162,15 +162,15 @@ export function CsvBulkImportDialog({
         {beforePreview}
 
         {errors.length > 0 && (
-          <div className="rounded-xl border border-line-rose-200 bg-surface-rose-50/60 p-3.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-content-rose-700">
+          <div className="rounded-xl border border-line-rose-200 bg-surface-rose-50/60 p-4 space-y-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-content-rose-700">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
                 {errors.length} row{errors.length === 1 ? "" : "s"} skipped due
                 to validation errors
               </span>
             </div>
-            <ul className="text-xs text-content-rose-700 space-y-0.5 max-h-28 overflow-y-auto pl-5 list-disc">
+            <ul className="text-xs text-content-rose-700 space-y-1 max-h-28 overflow-y-auto pl-5 list-disc">
               {errors.map((err, idx) => (
                 <li key={`${err.rowNumber}-${idx}`}>
                   Row {err.rowNumber}: {err.message}

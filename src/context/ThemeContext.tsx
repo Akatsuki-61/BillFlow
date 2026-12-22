@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { LazyMotion, LayoutGroup, MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { ensureTriggerTracker, ensureViewTransitionOrigin } from "@/lib/motion";
 import { loadMotionFeatures } from "@/lib/motion-features";
 import {
@@ -265,9 +265,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeContext.Provider value={contextValue}>
       <LazyMotion features={loadMotionFeatures}>
-        <MotionConfig reducedMotion="user">
-          <LayoutGroup>{children}</LayoutGroup>
-        </MotionConfig>
+        <MotionConfig reducedMotion="user">{children}</MotionConfig>
       </LazyMotion>
     </ThemeContext.Provider>
   );

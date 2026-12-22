@@ -8,7 +8,9 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import {
@@ -63,14 +65,69 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastState[]>([]);
-  const [deliveryMode, setDeliveryMode] = useState<NotificationDeliveryMode>(
-    () => getNotificationDeliveryMode(),
-  );
+  const deliveryModeRef = useRef<NotificationDeliveryMode>("in-app");
+  const toastMetaRef = useRef<Array<{ id: number; dedupeKey?: string }>>([]);
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const seqRef = useRef(0);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const toastsCountRef = useRef(0);
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const portalTarget = isClient ? document.body : null;
+  const latestToastId = toasts.length > 0 ? toasts[toasts.length - 1]?.id : null;
+
+  const promotePopoverTopLayer = useCallback(() => {
+    const stack = stackRef.current as (HTMLDivElement & {
+      showPopover?: () => void;
+      hidePopover?: () => void;
+    }) | null;
+    if (!stack || typeof stack.showPopover !== "function") return;
+    try {
+      if (stack.matches(":popover-open")) {
+        stack.hidePopover?.();
+      }
+      stack.showPopover();
+    } catch {
+      // Ignore environments where popover transitions throw
+    }
+  }, []);
 
   useEffect(() => {
-    const sync = () => setDeliveryMode(getNotificationDeliveryMode());
+    toastsCountRef.current = toasts.length;
+  }, [toasts.length]);
+
+  useEffect(() => {
+    if (!portalTarget || toasts.length === 0) return;
+    promotePopoverTopLayer();
+  }, [toasts.length, latestToastId, portalTarget, promotePopoverTopLayer]);
+
+  useEffect(() => {
+    if (!portalTarget) return;
+    let rafId: number | null = null;
+    const onDialogOpened = () => {
+      if (toastsCountRef.current === 0) return;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (toastsCountRef.current > 0) {
+          promotePopoverTopLayer();
+        }
+      });
+    };
+    window.addEventListener("billflow:dialog-opened", onDialogOpened);
+    return () => {
+      window.removeEventListener("billflow:dialog-opened", onDialogOpened);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [portalTarget, promotePopoverTopLayer]);
+
+  useEffect(() => {
+    const sync = () => {
+      deliveryModeRef.current = getNotificationDeliveryMode();
+    };
     sync();
     window.addEventListener(NOTIFICATION_MODE_UPDATED_EVENT, sync);
     return () => {
@@ -90,6 +147,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     (id?: number) => {
       if (typeof id === "number") {
         clearTimer(id);
+        toastMetaRef.current = toastMetaRef.current.filter(
+          (item) => item.id !== id,
+        );
         setToasts((prev) => prev.filter((item) => item.id !== id));
         return;
       }
@@ -97,6 +157,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         clearTimeout(timer);
       }
       timersRef.current.clear();
+      toastMetaRef.current = [];
       setToasts([]);
     },
     [clearTimer],
@@ -121,30 +182,41 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         className: opts.className,
       };
 
+      const removedIds = new Set<number>();
+      const filteredMeta = opts.dedupeKey
+        ? toastMetaRef.current.filter((item) => {
+            if (item.dedupeKey === opts.dedupeKey) {
+              removedIds.add(item.id);
+              return false;
+            }
+            return true;
+          })
+        : toastMetaRef.current;
+      const nextMeta = [{ id, dedupeKey: opts.dedupeKey }, ...filteredMeta];
+      if (nextMeta.length > MAX_VISIBLE_TOASTS) {
+        for (const dropped of nextMeta.slice(MAX_VISIBLE_TOASTS)) {
+          removedIds.add(dropped.id);
+        }
+      }
+      toastMetaRef.current = nextMeta.slice(0, MAX_VISIBLE_TOASTS);
+      for (const removedId of removedIds) {
+        clearTimer(removedId);
+      }
+
       // Stack newest toast at the top (index 0) and oldest toast at the bottom
       setToasts((prev) => {
-        const filtered = opts.dedupeKey
-          ? prev.filter((item) => {
-              if (item.dedupeKey === opts.dedupeKey) {
-                clearTimer(item.id);
-                return false;
-              }
-              return true;
-            })
+        const filtered = removedIds.size
+          ? prev.filter((item) => !removedIds.has(item.id))
           : prev;
-        const next = [nextToast, ...filtered];
-        if (next.length > MAX_VISIBLE_TOASTS) {
-          for (const dropped of next.slice(MAX_VISIBLE_TOASTS)) {
-            clearTimer(dropped.id);
-          }
-          return next.slice(0, MAX_VISIBLE_TOASTS);
-        }
-        return next;
+        return [nextToast, ...filtered].slice(0, MAX_VISIBLE_TOASTS);
       });
 
       if (durationMs > 0) {
         const timer = setTimeout(() => {
           timersRef.current.delete(id);
+          toastMetaRef.current = toastMetaRef.current.filter(
+            (item) => item.id !== id,
+          );
           setToasts((prev) => prev.filter((item) => item.id !== id));
         }, durationMs);
         timersRef.current.set(id, timer);
@@ -188,7 +260,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (
-        deliveryMode === "native" &&
+        deliveryModeRef.current === "native" &&
         typeof resolvedMessage === "string" &&
         !opts.action &&
         typeof window !== "undefined" &&
@@ -218,7 +290,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       enqueueInAppToast(resolvedMessage, type, durationMs, opts, id);
       return id;
     },
-    [deliveryMode, enqueueInAppToast],
+    [enqueueInAppToast],
   );
 
   useEffect(() => {
@@ -236,40 +308,65 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [showToast, dismissToast],
   );
 
+  const toastStack = (
+    <div
+      ref={stackRef}
+      data-toast-stack="true"
+      {...({ popover: "manual" } as Record<string, string>)}
+      className="bf-toast-stack"
+      aria-live="polite"
+      aria-relevant="additions removals"
+    >
+      <MotionPresence
+        onExitComplete={() => {
+          const stack = stackRef.current as (HTMLDivElement & {
+            hidePopover?: () => void;
+          }) | null;
+          if (
+            toastsCountRef.current === 0 &&
+            stack &&
+            typeof stack.hidePopover === "function" &&
+            stack.matches(":popover-open")
+          ) {
+            try {
+              stack.hidePopover();
+            } catch {
+              // Ignore environments where popover transitions throw
+            }
+          }
+        }}
+      >
+        {toasts.map((toast) => (
+          <ToastBanner
+            key={toast.id}
+            stacked
+            message={toast.message}
+            variant={toast.type}
+            durationMs={toast.durationMs}
+            icon={toast.icon}
+            className={toast.className}
+            action={
+              toast.action
+                ? {
+                    label: toast.action.label,
+                    onClick: () => {
+                      toast.action?.onClick();
+                      dismissToast(toast.id);
+                    },
+                  }
+                : undefined
+            }
+            onDismiss={() => dismissToast(toast.id)}
+          />
+        ))}
+      </MotionPresence>
+    </div>
+  );
+
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div
-        className="bf-toast-stack"
-        aria-live="polite"
-        aria-relevant="additions removals"
-      >
-        <MotionPresence>
-          {toasts.map((toast) => (
-            <ToastBanner
-              key={toast.id}
-              stacked
-              message={toast.message}
-              variant={toast.type}
-              durationMs={toast.durationMs}
-              icon={toast.icon}
-              className={toast.className}
-              action={
-                toast.action
-                  ? {
-                      label: toast.action.label,
-                      onClick: () => {
-                        toast.action?.onClick();
-                        dismissToast(toast.id);
-                      },
-                    }
-                  : undefined
-              }
-              onDismiss={() => dismissToast(toast.id)}
-            />
-          ))}
-        </MotionPresence>
-      </div>
+      {portalTarget ? createPortal(toastStack, portalTarget) : null}
     </ToastContext.Provider>
   );
 }

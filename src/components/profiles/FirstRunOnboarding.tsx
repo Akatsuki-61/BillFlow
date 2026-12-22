@@ -163,7 +163,7 @@ export function FirstRunOnboarding() {
       exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.17 } }}
     >
       <header className="app-drag-region sticky top-0 z-10 flex min-h-[96px] items-end justify-between gap-4 px-7 pb-4 pt-10 sm:px-12">
-        <div className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
+        <div className="flex items-center gap-3 text-lg font-semibold tracking-tight">
           <Image
             src="/brand/logo-white.png"
             width={24}
@@ -271,7 +271,7 @@ export function FirstRunOnboarding() {
                       />
                       <div className="min-w-[160px] flex-1 text-sm">
                         <h2 className="font-semibold">Notifications</h2>
-                        <p className="mt-0.5 text-xs leading-5 text-slate-300">
+                        <p className="mt-1 text-xs leading-5 text-slate-300">
                           {desktopSetup?.notificationsEnabled
                             ? isWindows
                               ? "Windows notifications are active. Check Windows settings if banners are muted."
@@ -296,7 +296,7 @@ export function FirstRunOnboarding() {
                                 await refreshProfiles();
                               })
                             }
-                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                               !desktopSetup?.notificationsEnabled
                                 ? "bg-white text-slate-950"
                                 : "text-slate-200 hover:bg-white/10"
@@ -317,7 +317,7 @@ export function FirstRunOnboarding() {
                                 await refreshProfiles();
                               })
                             }
-                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                               desktopSetup?.notificationsEnabled
                                 ? "bg-white text-slate-950"
                                 : "text-slate-200 hover:bg-white/10"
@@ -329,7 +329,7 @@ export function FirstRunOnboarding() {
                         {desktopSetup?.notificationsEnabled && (
                           <button
                             type="button"
-                            className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-sky-200 underline underline-offset-4 hover:text-white cursor-pointer"
+                            className="rounded-lg px-3 py-1 text-xs font-medium text-sky-200 underline underline-offset-4 hover:text-white cursor-pointer"
                             disabled={Boolean(busy)}
                             onClick={() =>
                               void run("notifications", async () => {
@@ -351,7 +351,7 @@ export function FirstRunOnboarding() {
                         />
                         <div className="min-w-[160px] flex-1 text-sm">
                           <h2 className="font-semibold">Apple Calendar</h2>
-                          <p className="mt-0.5 text-xs leading-5 text-slate-300">
+                          <p className="mt-1 text-xs leading-5 text-slate-300">
                             Sync tasks and events using macOS Automation.
                           </p>
                         </div>

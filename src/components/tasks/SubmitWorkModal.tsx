@@ -220,7 +220,7 @@ export default function SubmitWorkModal({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-newspaper font-semibold text-content-neutral-900 dark:text-content-neutral-100 leading-tight">
+              <h2 className="text-lg font-newspaper font-semibold text-content-neutral-900 leading-tight">
                 Submit Work
               </h2>
               <span className="ui-status-pill ui-status-pill--accent uppercase tracking-wider !text-[10px]">
@@ -237,9 +237,9 @@ export default function SubmitWorkModal({
       <form onSubmit={handleSubmit} className="app-dialog-form">
         <div className="app-dialog-body space-y-4 max-h-[75vh] overflow-y-auto pr-1">
           {/* Compact Task Context Row */}
-          <div className="p-3.5 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 flex items-start justify-between gap-3">
+          <div className="p-4 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
-              <h3 className="text-sm font-semibold text-content-neutral-900 dark:text-content-neutral-100 leading-snug truncate">
+              <h3 className="text-sm font-semibold text-content-neutral-900 leading-snug truncate">
                 {task.title}
               </h3>
               <p className="text-xs text-content-neutral-500 truncate">
@@ -259,11 +259,11 @@ export default function SubmitWorkModal({
           </div>
 
           {/* Delivery Link */}
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="submit-work-delivery-url"
-                className="text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300"
+                className="text-xs font-semibold text-content-neutral-700"
               >
                 Delivery Link
               </label>
@@ -290,7 +290,7 @@ export default function SubmitWorkModal({
                   if (urlError) setUrlError(null);
                 }}
                 placeholder="https://github.com/..., staging URL, or Drive folder"
-                className={`ui-field flex-1 px-3.5 text-xs border ${
+                className={`ui-field flex-1 px-3 text-xs border ${
                   urlError
                     ? "border-rose-400 focus:border-rose-500"
                     : "border-line-neutral-200 focus:border-accent"
@@ -344,7 +344,7 @@ export default function SubmitWorkModal({
           {totalSubtasks > 0 && (
             <div className="p-3 rounded-xl border border-line-neutral-200/80 bg-surface-neutral-50/70 dark:bg-surface-secondary flex items-center justify-between gap-3">
               {incompleteSubtasks > 0 ? (
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-content-neutral-700 dark:text-content-neutral-300">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-content-neutral-700">
                   <input
                     type="checkbox"
                     checked={completeAllSubtasks}
@@ -357,7 +357,7 @@ export default function SubmitWorkModal({
                   </span>
                 </label>
               ) : (
-                <span className="text-xs text-accent flex items-center gap-1.5 font-medium">
+                <span className="text-xs text-accent flex items-center gap-2 font-medium">
                   <Check className="w-3.5 h-3.5 text-accent" />
                   All {totalSubtasks} subtasks done
                 </span>
@@ -369,10 +369,10 @@ export default function SubmitWorkModal({
           )}
 
           {/* Handover Note */}
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <label
               htmlFor="submit-work-notes"
-              className="block text-xs font-semibold text-content-neutral-700 dark:text-content-neutral-300"
+              className="block text-xs font-semibold text-content-neutral-700"
             >
               Handover Note (optional)
             </label>
@@ -382,14 +382,14 @@ export default function SubmitWorkModal({
               value={deliveryNotes}
               onChange={(e) => setDeliveryNotes(e.target.value)}
               placeholder="Staging link deployed, final assets uploaded..."
-              className="ui-field ui-textarea w-full px-3.5 py-2 text-xs border border-line-neutral-200 focus:outline-none focus:border-accent transition-all resize-none"
+              className="ui-field ui-textarea w-full px-3 py-2 text-xs border border-line-neutral-200 focus:outline-none focus:border-accent transition-all resize-none"
             />
           </div>
         </div>
 
         {/* Footer */}
         <div className="app-dialog-footer !justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="secondary"

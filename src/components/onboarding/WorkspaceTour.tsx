@@ -28,9 +28,9 @@ interface HighlightRect {
 const cardStyle =
   "app-no-drag fixed bottom-5 left-5 z-40 w-[360px] max-w-[calc(100vw-2.5rem)] max-h-[calc(100dvh-2.5rem)] overflow-y-auto rounded-[20px] border border-line-neutral-200 bg-surface p-4 shadow-xl";
 const secondaryButton =
-  "inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-content-neutral-700 hover:bg-surface-neutral-100";
+  "inline-flex min-h-8 items-center gap-1 rounded-lg px-3 text-xs font-medium text-content-neutral-700 hover:bg-surface-neutral-100";
 const primaryButton =
-  "inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#1c1c1f] px-3 text-xs font-semibold text-white hover:opacity-90 dark:bg-white dark:text-[#111115]";
+  "inline-flex min-h-8 items-center gap-2 rounded-lg bg-[#1c1c1f] px-3 text-xs font-semibold text-white hover:opacity-90 dark:bg-white dark:text-[#111115]";
 
 export function WorkspaceTour() {
   const router = useRouter();
@@ -188,7 +188,7 @@ export function WorkspaceTour() {
             className={cardStyle}
             exit={{ opacity: 0 }}
           >
-            <div className="flex gap-2.5">
+            <div className="flex gap-3">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
                 <Compass size={16} aria-hidden="true" />
               </span>
@@ -232,7 +232,7 @@ export function WorkspaceTour() {
             transition={SPRING_NAV_GLIDE}
             className={cardStyle}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-line-neutral-100 pb-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-line-neutral-100 pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-faint text-accent">
                   <Compass size={14} aria-hidden="true" />
@@ -241,7 +241,7 @@ export function WorkspaceTour() {
                   Quick Tour · {stepIndex + 1} of {TOUR_STEPS.length}
                 </span>
                 {step.shortcutHint && (
-                  <kbd className="rounded border border-line-neutral-200 bg-surface-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-content-neutral-700">
+                  <kbd className="rounded border border-line-neutral-200 bg-surface-neutral-100 px-2 py-1 font-mono text-[10px] text-content-neutral-700">
                     {formatShortcut(step.shortcutHint, isMac)}
                   </kbd>
                 )}
@@ -267,13 +267,13 @@ export function WorkspaceTour() {
               </h2>
               <p
                 id="workspace-tour-step-description"
-                className="mt-1.5 text-xs leading-relaxed text-content-neutral-600"
+                className="mt-1 text-xs leading-relaxed text-content-neutral-600"
               >
                 {formatShortcutText(step.body, isMac)}
               </p>
             </div>
 
-            <div className="flex justify-end gap-1.5 border-t border-line-neutral-100 pt-2.5">
+            <div className="flex justify-end gap-2 border-t border-line-neutral-100 pt-3">
               {stepIndex > 0 && (
                 <button
                   type="button"

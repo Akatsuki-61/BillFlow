@@ -157,6 +157,8 @@ export function ProjectMarginDrawer({
       }`}
     >
       <m.div
+        data-dialog-backdrop="true"
+        onClick={onClose}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: { duration: reducedMotion ? 0 : 0.18, ease: EASE_ENTER } }}
         exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.15, ease: EASE_EXIT } }}
@@ -177,7 +179,7 @@ export function ProjectMarginDrawer({
             <h2 className="text-lg font-bold text-content-neutral-900 truncate mt-1">
               {titleText}
             </h2>
-            <p className="text-xs text-content-neutral-500 mt-0.5 truncate">
+            <p className="text-xs text-content-neutral-500 mt-1 truncate">
               {subtitleText}
             </p>
           </div>
@@ -199,7 +201,7 @@ export function ProjectMarginDrawer({
               <button
                 type="button"
                 onClick={() => setBasis("accrual")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   basis === "accrual"
                     ? "bg-surface text-content-neutral-900 shadow-xs"
                     : "text-content-neutral-500 hover:text-content-neutral-800"
@@ -210,7 +212,7 @@ export function ProjectMarginDrawer({
               <button
                 type="button"
                 onClick={() => setBasis("cash")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   basis === "cash"
                     ? "bg-surface text-content-neutral-900 shadow-xs"
                     : "text-content-neutral-500 hover:text-content-neutral-800"
@@ -225,11 +227,11 @@ export function ProjectMarginDrawer({
           </div>
 
           {marginData.missingCurrencies.length > 0 && (
-            <div className="p-3.5 rounded-xl bg-surface-amber-50 border border-line-amber-200 text-xs text-content-amber-900 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-content-amber-600 mt-0.5" />
+            <div className="p-4 rounded-xl bg-surface-amber-50 border border-line-amber-200 text-xs text-content-amber-900 flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-content-amber-600 mt-1" />
               <div>
                 <p className="font-semibold">Exchange rates missing for {marginData.missingCurrencies.join(", ")}</p>
-                <p className="mt-0.5 text-content-amber-800">
+                <p className="mt-1 text-content-amber-800">
                   Foreign-currency records without cached conversion rates are omitted from totals until rates are updated in Settings.
                 </p>
               </div>
@@ -239,12 +241,12 @@ export function ProjectMarginDrawer({
           {/* Hero KPI Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
                 <DollarSign className="w-3.5 h-3.5 text-accent" />
                 <span>Net Margin</span>
               </div>
               <div
-                className={`text-xl font-bold mt-1.5 tabular-nums ${
+                className={`text-xl font-bold mt-1 tabular-nums ${
                   netMarginCents < 0
                     ? "text-content-rose-600"
                     : "text-content-emerald-700"
@@ -258,11 +260,11 @@ export function ProjectMarginDrawer({
             </div>
 
             <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
                 <TrendingUp className="w-3.5 h-3.5 text-accent" />
                 <span>Profit Margin %</span>
               </div>
-              <div className="text-xl font-bold text-content-neutral-900 mt-1.5 tabular-nums">
+              <div className="text-xl font-bold text-content-neutral-900 mt-1 tabular-nums">
                 {marginPercent === null ? "--" : `${marginPercent.toFixed(1)}%`}
               </div>
               <p className="text-[11px] text-content-neutral-500 mt-1">
@@ -271,11 +273,11 @@ export function ProjectMarginDrawer({
             </div>
 
             <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
                 <Clock className="w-3.5 h-3.5 text-accent" />
                 <span>Effective Rate</span>
               </div>
-              <div className="text-xl font-bold text-content-neutral-900 mt-1.5 tabular-nums">
+              <div className="text-xl font-bold text-content-neutral-900 mt-1 tabular-nums">
                 {effectiveHourlyRate === null
                   ? "--"
                   : `${money(effectiveHourlyRate)}/hr`}
@@ -318,19 +320,19 @@ export function ProjectMarginDrawer({
               )}
             </div>
             <div className="grid grid-cols-3 gap-2 text-[11px] text-content-neutral-600">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                 <span className="truncate">
                   Vendors: <strong>{money(vendorCostCents)}</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
                 <span className="truncate">
                   OPEX: <strong>{money(expenseCostCents)}</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                 <span className="truncate">
                   Net: <strong>{money(netMarginCents)}</strong>
@@ -341,7 +343,7 @@ export function ProjectMarginDrawer({
 
           {/* Client Mode: Per-Invoice Breakdown */}
           {clientMargin && clientMargin.invoiceBreakdown.length > 0 && (
-            <section className="space-y-2.5">
+            <section className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-content-neutral-600">
                 <FileText className="w-3.5 h-3.5 text-accent" />
                 <span>Per-Invoice Margin Breakdown</span>
@@ -364,11 +366,11 @@ export function ProjectMarginDrawer({
                           <span className="text-xs font-bold text-content-neutral-900">
                             {rowInv.code}
                           </span>
-                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                          <span className="text-[11px] px-2 py-1 rounded bg-surface-neutral-100 text-content-neutral-600 font-medium">
                             {rowInv.status.replace("_", " ")}
                           </span>
                         </div>
-                        <p className="text-[11px] text-content-neutral-500 mt-0.5 truncate">
+                        <p className="text-[11px] text-content-neutral-500 mt-1 truncate">
                           {rowInv.title || rowInv.issueDate}
                           {margin.totalHours > 0 ? ` · ${formatHours(margin.totalHours)}` : ""}
                         </p>
@@ -390,7 +392,7 @@ export function ProjectMarginDrawer({
                           <button
                             type="button"
                             onClick={() => onSelectInvoice(rowInv)}
-                            className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-accent-faint transition-colors cursor-pointer"
+                            className="p-1 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-accent-faint transition-colors cursor-pointer"
                             title={`Inspect ${rowInv.code} margin`}
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -405,7 +407,7 @@ export function ProjectMarginDrawer({
           )}
 
           {/* Outsourced Work Orders */}
-          <section className="space-y-2.5">
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-content-neutral-600">
                 <Users className="w-3.5 h-3.5 text-amber-500" />
@@ -416,7 +418,7 @@ export function ProjectMarginDrawer({
               </span>
             </div>
             {marginData.workOrders.length === 0 ? (
-              <p className="text-xs text-content-neutral-500 p-3.5 rounded-xl border border-dashed border-line-neutral-200">
+              <p className="text-xs text-content-neutral-500 p-4 rounded-xl border border-dashed border-line-neutral-200">
                 No outsourced contractor work orders linked.
               </p>
             ) : (
@@ -424,7 +426,7 @@ export function ProjectMarginDrawer({
                 {marginData.workOrders.map((wo) => (
                   <div
                     key={wo.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-content-neutral-900 truncate">
@@ -461,7 +463,7 @@ export function ProjectMarginDrawer({
           </section>
 
           {/* Direct Linked OPEX */}
-          <section className="space-y-2.5">
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-content-neutral-600">
                 <Receipt className="w-3.5 h-3.5 text-rose-500" />
@@ -472,7 +474,7 @@ export function ProjectMarginDrawer({
               </span>
             </div>
             {marginData.expenses.length === 0 ? (
-              <p className="text-xs text-content-neutral-500 p-3.5 rounded-xl border border-dashed border-line-neutral-200">
+              <p className="text-xs text-content-neutral-500 p-4 rounded-xl border border-dashed border-line-neutral-200">
                 No direct expenses assigned. Link an expense from the Expenses ledger to allocate project OPEX.
               </p>
             ) : (
@@ -480,7 +482,7 @@ export function ProjectMarginDrawer({
                 {marginData.expenses.map((exp) => (
                   <div
                     key={exp.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-content-neutral-900 truncate">
@@ -509,7 +511,7 @@ export function ProjectMarginDrawer({
           </section>
 
           {/* Linked Task Time */}
-          <section className="space-y-2.5">
+          <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-content-neutral-600">
                 <Layers className="w-3.5 h-3.5 text-accent" />
@@ -520,7 +522,7 @@ export function ProjectMarginDrawer({
               </span>
             </div>
             {marginData.tasks.length === 0 ? (
-              <p className="text-xs text-content-neutral-500 p-3.5 rounded-xl border border-dashed border-line-neutral-200">
+              <p className="text-xs text-content-neutral-500 p-4 rounded-xl border border-dashed border-line-neutral-200">
                 No Kanban deliverables linked yet.
               </p>
             ) : (
@@ -528,7 +530,7 @@ export function ProjectMarginDrawer({
                 {marginData.tasks.map((task) => (
                   <div
                     key={task.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="font-semibold text-content-neutral-900 truncate">

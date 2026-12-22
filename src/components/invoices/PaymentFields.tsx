@@ -23,7 +23,7 @@ export function PaymentFields({
   const exceeded = received > balance;
   return (
     <>
-      <dl className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1.5">
+      <dl className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
         {[
           ["Total billed", invoice.amountCents],
           ["Agreed advance", invoice.advanceCents ?? 0],

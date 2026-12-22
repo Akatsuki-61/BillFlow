@@ -69,7 +69,7 @@ export function VendorPaymentDetailsCard({
   return (
     <div
       className={`rounded-xl border border-line-neutral-200 bg-surface-neutral-50 ${
-        onCopy ? "p-3 space-y-1.5" : "px-3 py-2 text-xs"
+        onCopy ? "p-3 space-y-1" : "px-3 py-2 text-xs"
       } ${className}`.trim()}
     >
       <div className="flex items-center justify-between gap-2">
@@ -86,7 +86,7 @@ export function VendorPaymentDetailsCard({
           </Button>
         )}
       </div>
-      <p className="mt-0.5 whitespace-pre-line font-mono text-[11.5px] text-content-neutral-600">
+      <p className="mt-1 whitespace-pre-line font-mono text-[11.5px] text-content-neutral-600">
         {paymentDetails}
       </p>
     </div>
@@ -131,7 +131,7 @@ export function AdvancePaymentSection({
       : 0;
 
   return (
-    <div className="rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-2.5">
+    <div className="rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-text-secondary">
           {title}

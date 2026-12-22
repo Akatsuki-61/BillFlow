@@ -21,6 +21,14 @@ export function QuitConfirmDialog() {
     if (!appApi?.onQuitConfirmRequest) return;
 
     const stopRequests = appApi.onQuitConfirmRequest((payload) => {
+      // Ensure any native top-layer <dialog> (such as Smart Capture) yields to QuitConfirmDialog.
+      document.querySelectorAll("dialog[open]").forEach((el) => {
+        try {
+          (el as HTMLDialogElement).close();
+        } catch {
+          // ignore
+        }
+      });
       setRemember(false);
       setPrompt({
         requestId: payload.requestId,
@@ -72,7 +80,7 @@ export function QuitConfirmDialog() {
           backdropClassName="!z-[250]"
         >
           <div className="app-dialog-header">
-            <div className="flex items-start gap-3.5 min-w-0">
+            <div className="flex items-start gap-4 min-w-0">
               <div
                 className="w-10 h-10 rounded-xl bg-accent-faint border border-border-accent/40 flex items-center justify-center shrink-0"
                 aria-hidden="true"
@@ -103,11 +111,11 @@ export function QuitConfirmDialog() {
             </div>
           </div>
 
-          <div className="app-dialog-body space-y-3.5">
+          <div className="app-dialog-body space-y-4">
             <p className="text-[12.5px] leading-relaxed text-content-neutral-600">
               Your workspace data is saved locally on this device.
             </p>
-            <label className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3.5 py-3 flex items-center gap-3 cursor-pointer hover:bg-surface-neutral-100/80 transition-colors select-none">
+            <label className="rounded-2xl border border-line-neutral-200 bg-surface-neutral-50/75 px-3 py-3 flex items-center gap-3 cursor-pointer hover:bg-surface-neutral-100/80 transition-colors select-none">
               <input
                 type="checkbox"
                 checked={remember}

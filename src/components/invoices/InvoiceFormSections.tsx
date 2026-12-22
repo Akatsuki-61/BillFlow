@@ -75,7 +75,7 @@ export function InvoiceLineItemsEditor({
               onChange={(e) => {
                 if (e.target.value) onSelectCatalogItem(e.target.value);
               }}
-              className="ui-field px-2.5 text-xs max-w-[220px]"
+              className="ui-field px-3 text-xs max-w-[220px]"
             >
               <option value="">+ Add from Catalog...</option>
               {catalogItems.map((item) => (
@@ -121,7 +121,7 @@ export function InvoiceLineItemsEditor({
                 onChange={(e) =>
                   onUpdateItem(item.id, { unitPrice: e.target.value })
                 }
-                className="ui-field col-span-3 px-2.5 text-xs text-right"
+                className="ui-field col-span-3 px-3 text-xs text-right"
               />
               <button
                 type="button"
@@ -143,7 +143,7 @@ export function InvoiceLineItemsEditor({
   }
 
   return (
-    <div className="space-y-2.5 pt-2 border-t border-line-neutral-100">
+    <div className="space-y-3 pt-2 border-t border-line-neutral-100">
       <div className="flex items-center justify-between">
         <div>
           <h4 className="text-xs font-bold uppercase tracking-wider text-content-neutral-700">
@@ -160,7 +160,7 @@ export function InvoiceLineItemsEditor({
             <div className="w-52">
               <select
                 aria-label="Add service from catalog"
-                className="ui-field w-full px-3.5 text-xs"
+                className="ui-field w-full px-3 text-xs"
                 defaultValue=""
                 onChange={(e) => {
                   if (e.target.value) {
@@ -192,7 +192,7 @@ export function InvoiceLineItemsEditor({
           return (
             <div
               key={item.id}
-              className="flex items-center gap-2 p-2.5 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50"
+              className="flex items-center gap-2 p-3 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/50"
             >
               <span className="text-[11px] font-bold text-content-neutral-400 w-4">
                 {index + 1}.
@@ -207,7 +207,7 @@ export function InvoiceLineItemsEditor({
                 onChange={(e) =>
                   onUpdateItem(item.id, { description: e.target.value })
                 }
-                className="ui-field flex-1 px-3.5"
+                className="ui-field flex-1 px-3"
               />
 
               <div className="w-20">
@@ -239,7 +239,7 @@ export function InvoiceLineItemsEditor({
                   onChange={(e) =>
                     onUpdateItem(item.id, { unitPrice: e.target.value })
                   }
-                  className="ui-field w-full px-3.5"
+                  className="ui-field w-full px-3"
                 />
               </div>
 
@@ -313,7 +313,7 @@ export function InvoiceFinancialSummary({
 }: InvoiceFinancialSummaryProps) {
   const isCreate = mode === "create";
   return (
-    <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/80 space-y-3.5">
+    <div className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/80 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="space-y-1">
           <span className="text-[11px] uppercase font-bold text-content-neutral-500">
@@ -326,7 +326,7 @@ export function InvoiceFinancialSummary({
             placeholder={discountPlaceholder}
             value={discount}
             onChange={(e) => onDiscountChange(e.target.value)}
-            className="ui-field w-full px-3.5"
+            className="ui-field w-full px-3"
           />
         </label>
 
@@ -341,12 +341,12 @@ export function InvoiceFinancialSummary({
             placeholder="0"
             value={taxRate}
             onChange={(e) => onTaxRateChange(e.target.value)}
-            className="ui-field w-full px-3.5"
+            className="ui-field w-full px-3"
           />
         </label>
       </div>
 
-      <div className="pt-2 border-t border-line-neutral-200/60 space-y-1.5 text-xs">
+      <div className="pt-2 border-t border-line-neutral-200/60 space-y-1 text-xs">
         <div className="flex justify-between text-content-neutral-600">
           <span>Services Subtotal:</span>
           <span>{formatCents(totals.subtotal, currency)}</span>
@@ -389,7 +389,7 @@ export function InvoiceFinancialSummary({
           </label>
 
           {requireAdvance && (
-            <label className={`flex items-center gap-1.5 text-xs ${isCreate ? "font-medium gap-2" : "text-content-neutral-600"}`}>
+            <label className={`flex items-center gap-2 text-xs ${isCreate ? "font-medium gap-2" : "text-content-neutral-600"}`}>
               <span>{isCreate ? "Deposit (%)" : "Deposit"}</span>
               <input
                 type="number"
@@ -413,7 +413,7 @@ export function InvoiceFinancialSummary({
 
         {requireAdvance && (
           <div
-            className={`grid grid-cols-2 gap-2 p-2.5 rounded-lg text-xs border ${
+            className={`grid grid-cols-2 gap-2 p-3 rounded-lg text-xs border ${
               isCreate
                 ? "bg-surface-amber-50/60 border-border-amber-200"
                 : "bg-surface border-line-neutral-200"
@@ -521,7 +521,7 @@ export function InvoiceDeliveryAndNotesSection({
 
   return (
     <>
-      <div className="space-y-1.5 pt-2 border-t border-line-neutral-100">
+      <div className="space-y-1 pt-2 border-t border-line-neutral-100">
         <label
           htmlFor={deliveryInputId}
           className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
@@ -536,7 +536,7 @@ export function InvoiceDeliveryAndNotesSection({
           placeholder={
             defaultDeliveryUrl || "https://drive.google.com/drive/folders/..."
           }
-          className="ui-field w-full px-3.5 font-mono text-xs"
+          className="ui-field w-full px-3 font-mono text-xs"
         />
         {isCreate && (
           <p className="text-[11px] text-content-neutral-400">
@@ -579,12 +579,12 @@ export function InvoiceDeliveryAndNotesSection({
 
       <div
         className={
-          isCreate ? undefined : "space-y-1.5 pt-2 border-t border-line-neutral-100"
+          isCreate ? undefined : "space-y-1 pt-2 border-t border-line-neutral-100"
         }
       >
         <label
           htmlFor={notesInputId}
-          className={`block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500${isCreate ? " mb-1.5" : ""}`}
+          className={`block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500${isCreate ? " mb-1" : ""}`}
         >
           Internal Notes
         </label>
@@ -594,7 +594,7 @@ export function InvoiceDeliveryAndNotesSection({
           value={notes}
           onChange={(e) => onNotesChange(e.target.value)}
           placeholder="e.g. Estimate assumptions or project reminders"
-          className="ui-field w-full px-3.5 py-2.5 text-xs resize-none"
+          className="ui-field w-full px-3 py-2 text-xs resize-none"
         />
       </div>
     </>

@@ -66,7 +66,7 @@ export function AppearanceFields({
           <select
             id="workspace-typeface"
             name="typeface"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={value.typeface ?? "inter"}
             onChange={(event) =>
               onChange({
@@ -90,7 +90,7 @@ export function AppearanceFields({
           <select
             id="workspace-layout-density"
             name="layoutDensity"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={value.layoutDensity ?? "comfortable"}
             onChange={(event) =>
               onChange({
@@ -114,7 +114,7 @@ export function AppearanceFields({
           <select
             id="workspace-notification-placement"
             name="notificationPlacement"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={value.notificationPlacement ?? "bottom-right"}
             onChange={(event) =>
               onChange({
@@ -281,7 +281,7 @@ export function FinancialDigestSettings() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-neutral-200 pt-4">
         <div className="min-w-[200px] flex-1">
           <p className="font-medium">Notification delivery</p>
-          <p className="text-xs text-content-neutral-600 mt-0.5">
+          <p className="text-xs text-content-neutral-600 mt-1">
             {notificationMode === "native"
               ? "BillFlow sends alerts through your device’s native notification center."
               : "Toasts appear inside BillFlow without system notification popups."}
@@ -363,12 +363,12 @@ export function FinancialDigestSettings() {
             bell and your device&apos;s notification center.
           </p>
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {NOTIFICATION_CATEGORY_META.map((item) => (
             <label
               key={item.id}
               htmlFor={`notification-pref-${item.id}`}
-              className="flex items-start gap-2.5 rounded-xl border border-line-neutral-200 p-3 cursor-pointer hover:bg-surface-neutral-50 !mb-0"
+              className="flex items-start gap-3 rounded-xl border border-line-neutral-200 p-3 cursor-pointer hover:bg-surface-neutral-50 !mb-0"
             >
               <input
                 id={`notification-pref-${item.id}`}
@@ -378,9 +378,9 @@ export function FinancialDigestSettings() {
                 onChange={(event) =>
                   handleToggleNotificationType(item.id, event.target.checked)
                 }
-                className="mt-0.5 size-4 accent-accent shrink-0"
+                className="mt-1 size-4 accent-accent shrink-0"
               />
-              <span className="space-y-0.5">
+              <span className="space-y-1">
                 <span className="block text-xs font-medium text-content-neutral-950">
                   {item.label}
                 </span>

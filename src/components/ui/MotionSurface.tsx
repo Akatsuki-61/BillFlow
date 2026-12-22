@@ -26,8 +26,18 @@ const dialogStack: HTMLDivElement[] = [];
 
 const backdropEase = [0.22, 1, 0.36, 1] as const;
 
-export function MotionPresence({ children }: { children: ReactNode }) {
-  return <AnimatePresence initial={false}>{children}</AnimatePresence>;
+export function MotionPresence({
+  children,
+  onExitComplete,
+}: {
+  children: ReactNode;
+  onExitComplete?: () => void;
+}) {
+  return (
+    <AnimatePresence initial={false} onExitComplete={onExitComplete}>
+      {children}
+    </AnimatePresence>
+  );
 }
 
 /**
@@ -116,6 +126,7 @@ export function MotionSurface({
     const panel = surfaceRef.current;
     if (!isDialog || !isPresent || !panel) return;
     dialogStack.push(panel);
+    window.dispatchEvent(new CustomEvent("billflow:dialog-opened"));
     const previousFocus = returnFocusTo ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const isolated: HTMLElement[] = [];
@@ -125,7 +136,9 @@ export function MotionSurface({
         if (
           sibling !== branch &&
           sibling instanceof HTMLElement &&
-          !sibling.inert
+          !sibling.inert &&
+          !sibling.hasAttribute("data-toast-stack") &&
+          !sibling.hasAttribute("data-dialog-backdrop")
         ) {
           sibling.inert = true;
           isolated.push(sibling);
@@ -264,6 +277,23 @@ export function MotionSurface({
               },
             };
 
+  if (kind === "group") {
+    return (
+      <m.div
+        {...props}
+        ref={surfaceRef}
+        data-motion-surface={kind}
+        inert={!isPresent ? true : undefined}
+        style={{
+          ...props.style,
+          display: "contents",
+        }}
+      >
+        {children}
+      </m.div>
+    );
+  }
+
   return (
     <m.div
       {...props}
@@ -289,7 +319,6 @@ export function MotionSurface({
         ...props.style,
         ...(!isPresent ? { pointerEvents: "none" as const } : {}),
         ...(kind === "toast" ? { zIndex: 9999 } : {}),
-        ...(kind === "group" ? { display: "contents" } : {}),
       }}
     >
       {children}

@@ -71,7 +71,7 @@ export function ToastBanner({
         <button
           type="button"
           onClick={action.onClick}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11.5px] font-semibold bg-accent/12 hover:bg-accent/20 text-accent transition-colors cursor-pointer border border-border-accent shrink-0"
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-[9px] text-[11.5px] font-semibold bg-accent/12 hover:bg-accent/20 text-accent transition-colors cursor-pointer border border-border-accent shrink-0"
         >
           {action.icon ?? <RotateCcw className="w-3 h-3" />}
           <span>{action.label}</span>

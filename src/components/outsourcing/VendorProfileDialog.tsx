@@ -177,7 +177,7 @@ export function VendorProfileDialog({
                   placeholder="e.g. Colombo Craft Studio"
                   value={draft.name}
                   onChange={(e) => update({ name: e.target.value })}
-                  className="ui-field w-full text-[13px] px-3.5 py-2.5 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus"
+                  className="ui-field w-full text-[13px] px-3 py-2 rounded-xl border border-border-muted focus:outline-none focus:ring-2 focus:ring-focus"
                 />
                 {errors.name && (
                   <p className="text-content-rose-600 text-[11px] mt-1">
@@ -186,7 +186,7 @@ export function VendorProfileDialog({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label
                     htmlFor="vendor-profile-dialog-primary-service-specialty"
@@ -236,7 +236,7 @@ export function VendorProfileDialog({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label
                     htmlFor="vendor-profile-dialog-contractor-email"

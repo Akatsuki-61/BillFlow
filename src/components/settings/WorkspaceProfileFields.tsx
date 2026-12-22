@@ -88,7 +88,7 @@ export function WorkspaceProfileFields({
           <input
             id="workspace-profile-name"
             name="profileName"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={profile.name}
             maxLength={60}
             required
@@ -102,7 +102,7 @@ export function WorkspaceProfileFields({
           <select
             id="workspace-profile-role"
             name="profileRole"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={profile.role}
             onChange={(event) =>
               onProfileChange({
@@ -127,7 +127,7 @@ export function WorkspaceProfileFields({
           <select
             id="workspace-primary-currency"
             name="defaultCurrency"
-            className="ui-field w-full border border-line-neutral-300 px-3.5"
+            className="ui-field w-full border border-line-neutral-300 px-3"
             value={settings.defaultCurrency ?? "USD"}
             aria-describedby="workspace-currency-help"
             onChange={(event) =>
@@ -160,7 +160,7 @@ export function WorkspaceProfileFields({
           <input
             id="workspace-invoice-prefix"
             name="invoicePrefix"
-            className="ui-field w-full border border-line-neutral-300 px-3.5 font-mono"
+            className="ui-field w-full border border-line-neutral-300 px-3 font-mono"
             value={settings.invoicePrefix ?? "INV-"}
             maxLength={20}
             required

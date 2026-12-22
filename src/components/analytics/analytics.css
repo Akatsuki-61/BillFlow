@@ -5,14 +5,14 @@
 .analytics-page-container {
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
+  gap: var(--space-section);
   width: 100%;
 }
 
 .analytics-header-controls {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-nested);
   flex-wrap: wrap;
 }
 
@@ -71,7 +71,7 @@
 .cashflow-forecast-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-group);
   align-items: stretch;
 }
 
@@ -86,14 +86,14 @@
   flex-direction: column;
   min-width: 0;
   height: 100%;
-  padding: 0.875rem;
+  padding: var(--space-group);
   border-radius: 0.75rem;
   border: 1px solid var(--theme-line-neutral-200);
   background: var(--theme-surface-neutral-50);
 }
 
 .cashflow-forecast-card-header {
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--space-nested);
 }
 
 .cashflow-forecast-card .cashflow-forecast-card-title {
@@ -107,7 +107,7 @@
 }
 
 .cashflow-forecast-card-range {
-  margin: 0.125rem 0 0;
+  margin: var(--space-tight) 0 0;
   font-size: 0.75rem;
   line-height: 1.25;
   color: var(--ui-muted);
@@ -150,7 +150,7 @@
   line-height: 1rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  padding: 0.5rem;
+  padding: var(--space-related);
   white-space: nowrap;
   text-align: left;
 }
@@ -160,13 +160,13 @@
 }
 
 .cashflow-forecast-card .cashflow-forecast-table thead th:first-child {
-  padding-left: 0.625rem;
+  padding-left: var(--space-nested);
   border-top-left-radius: 0.5rem;
   border-bottom-left-radius: 0.5rem;
 }
 
 .cashflow-forecast-card .cashflow-forecast-table thead th:last-child {
-  padding-right: 0.625rem;
+  padding-right: var(--space-nested);
   border-top-right-radius: 0.5rem;
   border-bottom-right-radius: 0.5rem;
 }
@@ -182,7 +182,7 @@
   font-size: 0.75rem;
   line-height: 1.25rem;
   letter-spacing: normal;
-  padding: 0.5625rem 0.5rem;
+  padding: var(--space-related);
   vertical-align: middle;
 }
 
@@ -205,14 +205,14 @@
   .cashflow-forecast-table
   tbody
   :is(th, td):first-child:not(.cashflow-forecast-empty-cell) {
-  padding-left: 0.625rem;
+  padding-left: var(--space-nested);
 }
 
 .cashflow-forecast-card
   .cashflow-forecast-table
   tbody
   :is(th, td):last-child:not(.cashflow-forecast-empty-cell) {
-  padding-right: 0.625rem;
+  padding-right: var(--space-nested);
 }
 
 .cashflow-forecast-card .cashflow-forecast-table tbody tr + tr > :is(th, td) {
@@ -223,7 +223,7 @@
   .cashflow-forecast-table
   tbody
   td.cashflow-forecast-empty-cell {
-  padding: 1.25rem 0.75rem;
+  padding: var(--space-card) var(--space-nested);
   text-align: center;
   color: var(--ui-muted);
   font-weight: 400;

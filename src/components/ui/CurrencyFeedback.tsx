@@ -95,14 +95,36 @@ export function CurrencyFeedback() {
     }
   }, [pathname, dismissToast]);
 
+  useEffect(() => {
+    const handleDialogOpened = () => {
+      if (ready && !stale && activeToastIdRef.current !== null) {
+        dismissToast(activeToastIdRef.current);
+        activeToastIdRef.current = null;
+      }
+    };
+    window.addEventListener("billflow:dialog-opened", handleDialogOpened);
+    return () => window.removeEventListener("billflow:dialog-opened", handleDialogOpened);
+  }, [ready, stale, dismissToast]);
+
   return null;
 }
+
+const CONVERTED_CURRENCY_PATHS = new Set([
+  "/",
+  "/invoices",
+  "/clients",
+  "/catalog",
+  "/outsourcing",
+  "/expenses",
+  "/analytics",
+]);
 
 /** The public rate service requires a discreet credit on views that use its rates. */
 export function CurrencyAttribution() {
   const foreign = useForeignRecords();
   const pathname = usePathname();
-  if (!foreign || pathname.startsWith("/settings")) return null;
+  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (!foreign || !CONVERTED_CURRENCY_PATHS.has(normalizedPath)) return null;
   return (
     <div className="px-8 pb-5 pt-2 text-right text-[10px] text-content-neutral-500">
       <a

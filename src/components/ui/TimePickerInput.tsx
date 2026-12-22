@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Clock } from "@/components/icons";
 
 interface TimeChangeEvent {
@@ -109,6 +110,7 @@ export function TimePickerInput({
   const hourListRef = useRef<HTMLDivElement | null>(null);
   const minuteListRef = useRef<HTMLDivElement | null>(null);
 
+  const reducedMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<{
     top: number;
@@ -288,31 +290,35 @@ export function TimePickerInput({
         <Clock className="w-3.5 h-3.5 text-content-neutral-500 shrink-0 pointer-events-none" />
       </button>
 
-      {isOpen &&
-        typeof document !== "undefined" &&
+      {typeof document !== "undefined" &&
         createPortal(
-          <div
-            ref={popoverRef}
-            id={popoverId}
-            role="dialog"
-            aria-label={ariaLabel ? `${ariaLabel} selector` : "Time selector"}
-            style={{
-              position: "fixed",
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-            }}
-            className="app-no-drag z-[200] rounded-xl bg-surface border border-line-neutral-200 shadow-2xl overflow-hidden text-content-neutral-900 select-none"
-          >
+          <AnimatePresence>
+            {isOpen && (
+              <m.div
+                ref={popoverRef}
+                id={popoverId}
+                role="dialog"
+                aria-label={ariaLabel ? `${ariaLabel} selector` : "Time selector"}
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+                animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: reducedMotion ? 0 : 0.14 } }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4, transition: { duration: reducedMotion ? 0 : 0.1 } }}
+                style={{
+                  position: "fixed",
+                  top: coords.top,
+                  left: coords.left,
+                  width: coords.width,
+                }}
+                className="app-no-drag z-[200] rounded-xl bg-surface border border-line-neutral-200 shadow-2xl overflow-hidden text-content-neutral-900 select-none"
+              >
             <div className="grid grid-cols-[1fr_1fr_auto] divide-x divide-line-neutral-100 bg-surface">
               {/* Hours (01 - 12) */}
               <div className="flex flex-col">
-                <div className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
                   Hr
                 </div>
                 <div
                   ref={hourListRef}
-                  className="h-44 overflow-y-auto custom-scrollbar p-1 space-y-0.5 bg-surface"
+                  className="h-44 overflow-y-auto custom-scrollbar p-1 space-y-1 bg-surface"
                 >
                   {HOURS_12.map((h) => {
                     const isSelected = parsed?.hour12 === h;
@@ -344,12 +350,12 @@ export function TimePickerInput({
 
               {/* Minutes (00 - 59) */}
               <div className="flex flex-col">
-                <div className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
                   Min
                 </div>
                 <div
                   ref={minuteListRef}
-                  className="h-44 overflow-y-auto custom-scrollbar p-1 space-y-0.5 bg-surface"
+                  className="h-44 overflow-y-auto custom-scrollbar p-1 space-y-1 bg-surface"
                 >
                   {MINUTES_60.map((m) => {
                     const isSelected = parsed?.minute === m;
@@ -379,10 +385,10 @@ export function TimePickerInput({
 
               {/* AM / PM */}
               <div className="flex flex-col w-14">
-                <div className="px-1.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-content-neutral-500 bg-surface-neutral-50 text-center border-b border-line-neutral-100">
                   AM/PM
                 </div>
-                <div className="flex flex-col gap-1 p-1.5 bg-surface">
+                <div className="flex flex-col gap-1 p-1 bg-surface">
                   {(["AM", "PM"] as const).map((period) => {
                     const isSelected =
                       activePeriod === period && parsed !== null;
@@ -412,7 +418,7 @@ export function TimePickerInput({
               </div>
             </div>
 
-            <div className="flex items-center justify-between px-2.5 py-1.5 border-t border-line-neutral-100 bg-surface-neutral-50">
+            <div className="flex items-center justify-between px-3 py-1 border-t border-line-neutral-100 bg-surface-neutral-50">
               {!required && parsed ? (
                 <button
                   type="button"
@@ -447,12 +453,14 @@ export function TimePickerInput({
                   setIsOpen(false);
                   triggerRef.current?.focus();
                 }}
-                className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-accent-solid text-white hover:opacity-90 cursor-pointer"
+                className="px-3 py-1 rounded-md text-[11px] font-semibold bg-accent-solid text-white hover:opacity-90 cursor-pointer"
               >
                 Done
               </button>
             </div>
-          </div>,
+              </m.div>
+            )}
+          </AnimatePresence>,
           document.body,
         )}
     </>

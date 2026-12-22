@@ -28,7 +28,7 @@ const INVOICE_STATUS_META: Record<
 > = {
   DRAFT: {
     dot: "bg-neutral-400",
-    activeText: "text-content-neutral-800 dark:text-content-neutral-200",
+    activeText: "text-content-neutral-800",
   },
   UNPAID: {
     dot: "bg-blue-500",
@@ -64,7 +64,7 @@ export function InvoiceStatusMenu({
       anchor={statusMenu.trigger}
       onClose={onClose}
     >
-      <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
+      <div className="px-3 py-1 text-[10px] uppercase font-bold text-content-neutral-400 tracking-wider border-b border-line-neutral-100 mb-1">
         Change Status · {statusMenu.invoice.code}
       </div>
       {[
@@ -113,6 +113,7 @@ export function InvoiceStatusMenu({
               : null;
         return (
           <m.button
+            data-motion-control="true"
             key={opt.value}
             disabled={!!blockedReason}
             type="button"
@@ -135,7 +136,7 @@ export function InvoiceStatusMenu({
               />
               <div>
                 <div className="text-xs leading-none">{opt.label}</div>
-                <div className="text-[10px] text-content-neutral-400 mt-0.5 leading-tight">
+                <div className="text-[10px] text-content-neutral-400 mt-1 leading-tight">
                   {blockedReason ?? opt.desc}
                 </div>
               </div>

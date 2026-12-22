@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CsvBulkImportDialog } from "@/components/ui/CsvBulkImportDialog";
+import { MotionPresence } from "@/components/ui/MotionSurface";
 import { downloadCsvFile } from "@/lib/csv-export";
 import { formatCents, formatDateDisplay } from "@/lib/format";
 import {
@@ -160,11 +161,12 @@ export function InvoiceBulkImportControl({
     }
   };
 
-  if (!open) return null;
-
   return (
-    <CsvBulkImportDialog
-      title="Bulk Import Invoices from CSV"
+    <MotionPresence>
+      {open ? (
+        <CsvBulkImportDialog
+          key="invoice-bulk-import"
+          title="Bulk Import Invoices from CSV"
       subtitle="Validate, preview, and import multiple invoices from a CSV file."
       fileName={fileName}
       dropLabel="Drop your invoices .csv file here, or click to browse"
@@ -181,11 +183,11 @@ export function InvoiceBulkImportControl({
       copiedSample={copiedSample}
       returnFocusTo={returnFocusTo}
       sampleBadges={
-        <div className="flex flex-wrap gap-1.5 text-[10px]">
-          <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-semibold">
+        <div className="flex flex-wrap gap-2 text-[10px]">
+          <span className="px-2 py-1 rounded-md bg-accent/10 text-accent font-semibold">
             Required: client_name, client_email, item_description, unit_price
           </span>
-          <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
+          <span className="px-2 py-1 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
             Optional: quantity, currency, issue_date, due_date, status,
             advance_percent, notes, invoice_code
           </span>
@@ -223,10 +225,10 @@ export function InvoiceBulkImportControl({
               {parsedInvoices.map((inv) => (
                 <tr key={inv.key}>
                   <td className="py-2 px-3">
-                    <div className="font-medium text-content-neutral-900 flex items-center gap-1.5">
+                    <div className="font-medium text-content-neutral-900 flex items-center gap-2">
                       <span>{inv.clientName}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        className={`px-2 py-1 rounded text-[10px] font-semibold ${
                           inv.matchedClientId
                             ? "bg-surface-emerald-50 text-content-emerald-700"
                             : "bg-surface-purple-100 text-content-purple-700"
@@ -258,6 +260,8 @@ export function InvoiceBulkImportControl({
           </table>
         ) : undefined
       }
-    />
+        />
+      ) : null}
+    </MotionPresence>
   );
 }

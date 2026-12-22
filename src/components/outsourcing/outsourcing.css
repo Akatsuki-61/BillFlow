@@ -3,14 +3,14 @@
 .outsourcing-page-container {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: var(--space-section);
   width: 100%;
 }
 
 .outsourcing-header-actions {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-nested);
   flex-wrap: wrap;
 }
 
@@ -21,7 +21,7 @@
 
 /* Vendor Directory Card */
 .vendor-directory-card {
-  margin-top: 1.25rem;
+  margin-top: var(--space-card);
   overflow: hidden;
   border-radius: var(--ui-radius-card, 26px);
   border: 1px solid var(--ui-card-rim);
@@ -30,13 +30,13 @@
 }
 
 .vendor-directory-header {
-  padding: 24px 1.5rem;
+  padding: var(--space-section);
   border-bottom: 0;
   display: flex;
   flex-direction: column;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--space-card);
 }
 
 @media (min-width: 640px) {
@@ -49,7 +49,7 @@
 .vendor-directory-subtitle {
   font-size: 12.5px;
   color: var(--ui-muted);
-  margin-top: 10px;
+  margin-top: var(--space-related);
   line-height: 1.6;
   font-weight: 400;
 }
@@ -59,7 +59,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.625rem;
+  gap: var(--space-nested);
   margin-left: auto;
 }
 
@@ -80,8 +80,8 @@
 
 .vendor-search-input {
   height: 40px;
-  padding-left: 2.25rem;
-  padding-right: 0.875rem;
+  padding-left: var(--space-9);
+  padding-right: var(--space-group);
   font-size: 13px;
   background-color: var(--ui-surface-pure);
   border: 1px solid var(--ui-card-rim);
@@ -108,11 +108,11 @@
 
 /* Vendor Rows */
 .vendor-list-row {
-  padding: 1.1rem 1.5rem;
+  padding: var(--space-group) var(--space-section);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--space-nested);
   border-bottom: 1px solid var(--theme-surface-neutral-100);
   transition: background-color 150ms ease;
 }
@@ -135,7 +135,7 @@
 .vendor-info-group {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
+  gap: var(--space-nested);
 }
 
 .vendor-avatar-icon {
@@ -153,7 +153,7 @@
 .vendor-name-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-related);
   flex-wrap: wrap;
 }
 
@@ -168,21 +168,21 @@
 .vendor-service-desc {
   font-size: 12px;
   color: var(--ui-muted);
-  margin-top: 0.125rem;
+  margin-top: var(--space-tight);
   font-weight: 400;
 }
 
 .vendor-actions-group {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-group);
   align-self: flex-end;
 }
 
 @media (min-width: 640px) {
   .vendor-actions-group {
     align-self: center;
-    gap: 1.5rem;
+    gap: var(--space-section);
   }
 }
 
@@ -198,26 +198,26 @@
 }
 
 .outsourcing-modal-body {
-  padding: 1.5rem;
+  padding: var(--space-section);
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-group);
 }
 
 .outsourcing-form-group {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-tight);
 }
 
 .deliverable-review-box {
-  padding: 0.875rem;
+  padding: var(--space-group);
   background-color: var(--theme-surface-neutral-50);
   border: 1px solid var(--theme-line-neutral-200);
   border-radius: 0.75rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--space-related);
 }
 
 .work-order-table {
@@ -227,5 +227,5 @@
   width: 40%;
 }
 .work-order-table .record-actions {
-  padding-left: 8px;
+  padding-left: var(--space-related);
 }

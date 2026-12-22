@@ -14,7 +14,7 @@
   flex-direction: column;
   height: 100%;
   min-inline-size: 0;
-  padding: 24px 26px;
+  padding: var(--space-section);
   background: var(--ledger-surface);
   color: var(--ledger-text);
   border: 1px solid var(--ui-card-rim);
@@ -35,17 +35,17 @@
 
 .ledger-widget--metric {
   min-block-size: 119px;
-  padding: 16px 18px;
+  padding: var(--space-group) var(--space-card);
   border-radius: 17px;
 }
 
 .dashboard-widget[data-size="compact"] > .ledger-widget {
-  padding: 14px 16px;
+  padding: var(--space-group);
   border-radius: 17px;
 }
 
 .dashboard-widget:has(> .dashboard-widget-controls) > .ledger-widget {
-  padding-block-start: 3.25rem;
+  padding-block-start: var(--space-14);
 }
 
 .ledger-widget :is(h3, p) {
@@ -63,13 +63,13 @@
 .ledger-widget .ledger-note {
   color: var(--ledger-muted);
   font-size: 0.75rem;
-  margin-block-start: 5px;
+  margin-block-start: var(--space-tight);
 }
 
 .ledger-widget--metric h3 {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-related);
   font-size: 0.875rem;
   letter-spacing: -0.01em;
   font-weight: 500;
@@ -79,9 +79,9 @@
 .ledger-mark {
   flex: none;
   box-sizing: border-box;
-  inline-size: 23px;
-  block-size: 23px;
-  padding: 5px;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: var(--space-tight);
   color: var(--ledger-purple);
   background: color-mix(in srgb, currentColor 12%, transparent);
   border-radius: 7px;
@@ -93,7 +93,7 @@
 
 .ledger-value {
   display: block;
-  margin-block-start: 8px;
+  margin-block-start: var(--space-related);
   font-size: clamp(1.625rem, 11cqi, 2.35rem);
   font-weight: 400;
   line-height: 1.1;
@@ -107,7 +107,7 @@
   justify-content: space-between;
   align-items: start;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-nested);
 }
 
 .ledger-legend,
@@ -119,14 +119,14 @@
 }
 
 .ledger-legend {
-  gap: 12px;
+  gap: var(--space-nested);
   align-self: center;
   font-size: 0.6875rem;
   color: var(--ledger-muted);
 }
 
 .ledger-legend span {
-  gap: 6px;
+  gap: var(--space-tight);
 }
 
 .ledger-swatch {
@@ -145,15 +145,15 @@
 .ledger-chart {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px;
-  margin-block-start: 19px;
+  gap: var(--space-related);
+  margin-block-start: var(--space-card);
 }
 
 .ledger-axis {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding-block-end: 23px;
+  padding-block-end: var(--space-section);
   color: var(--ledger-muted);
   font-size: 0.625rem;
   line-height: 1;
@@ -174,7 +174,7 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  margin-block-end: 23px;
+  margin-block-end: var(--space-section);
   pointer-events: none;
 }
 
@@ -187,12 +187,12 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 5px;
+  gap: var(--space-tight);
 }
 
 .ledger-month {
   display: grid;
-  grid-template-rows: 142px 23px;
+  grid-template-rows: 142px 24px;
   min-inline-size: 0;
   padding: 0;
   border-radius: 9px;
@@ -216,7 +216,7 @@
   display: flex;
   align-items: end;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-tight);
 }
 
 .ledger-bar {
@@ -235,14 +235,14 @@
 }
 
 .ledger-month-label {
-  padding-block-start: 6px;
+  padding-block-start: var(--space-related);
 }
 
 .ledger-detail {
-  gap: 5px 15px;
+  gap: var(--space-tight) var(--space-group);
   min-block-size: 35px;
-  margin-block-start: 13px;
-  padding: 8px 11px;
+  margin-block-start: var(--space-nested);
+  padding: var(--space-related) var(--space-nested);
   border-radius: 9px;
   background: var(--ledger-inset);
   color: var(--ledger-muted);
@@ -260,12 +260,12 @@
 
 @container (max-width: 430px) {
   .ledger-widget {
-    padding-inline: 16px;
+    padding-inline: var(--space-group);
   }
   .ledger-months {
-    gap: 2px;
+    gap: var(--space-tight);
   }
   .ledger-month {
-    grid-template-rows: 115px 23px;
+    grid-template-rows: 115px 24px;
   }
 }

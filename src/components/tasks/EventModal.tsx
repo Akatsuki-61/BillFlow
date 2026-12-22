@@ -164,7 +164,7 @@ function EventForm({
       }}
     >
       <div className="app-dialog-header">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
             {eventToEdit ? (
               <i
@@ -194,7 +194,7 @@ function EventForm({
           {error && (
             <div
               role="alert"
-              className="p-3 text-xs rounded-xl bg-surface-red-50 text-content-red-700 border border-line-red-200"
+              className="p-3 text-xs rounded-xl bg-surface-rose-50 text-content-rose-700 border border-line-rose-200"
             >
               {error}
             </div>
@@ -204,7 +204,7 @@ function EventForm({
           <div>
             <label
               htmlFor="event-title"
-              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1"
             >
               Event Title *
             </label>
@@ -215,16 +215,16 @@ function EventForm({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Client Kickoff Call, Architecture Review, AI Demo..."
-              className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent"
+              className="ui-field w-full px-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent"
             />
           </div>
 
           {/* Category & Color */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 htmlFor="event-category"
-                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1"
               >
                 Category
               </label>
@@ -232,7 +232,7 @@ function EventForm({
                 id="event-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as EventCategory)}
-                className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
+                className="ui-field w-full px-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
               >
                 {EVENT_CATEGORY_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -243,10 +243,10 @@ function EventForm({
             </div>
 
             <div>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5">
+              <span className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1">
                 Badge Color
               </span>
-              <div className="flex items-center gap-2.5 pt-1">
+              <div className="flex items-center gap-3 pt-1">
                 {EVENT_COLOR_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
@@ -268,9 +268,9 @@ function EventForm({
           </div>
 
           {/* Date & Time Settings */}
-          <div className="p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface-neutral-50/40 space-y-3">
+          <div className="p-4 rounded-xl border border-line-neutral-200/80 bg-surface-neutral-50/40 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-content-neutral-800 flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-content-neutral-800 flex items-center gap-2">
                 <Clock className="w-3.5 h-3.5 text-accent" /> Date &amp;
                 Schedule
               </span>
@@ -299,7 +299,7 @@ function EventForm({
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="ui-field w-full px-3 py-1.5 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
+                  className="ui-field w-full px-3 py-1 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
                 />
               </div>
 
@@ -315,7 +315,7 @@ function EventForm({
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="ui-field w-full px-3 py-1.5 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
+                  className="ui-field w-full px-3 py-1 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer"
                 />
               </div>
             </div>
@@ -334,7 +334,7 @@ function EventForm({
                     aria-label="Start Time"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="ui-field w-full px-3 py-1.5 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent"
+                    className="ui-field w-full px-3 py-1 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent"
                   />
                 </div>
                 <div>
@@ -349,7 +349,7 @@ function EventForm({
                     aria-label="End Time"
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="ui-field w-full px-3 py-1.5 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent"
+                    className="ui-field w-full px-3 py-1 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent"
                   />
                 </div>
               </div>
@@ -357,11 +357,11 @@ function EventForm({
           </div>
 
           {/* Links: Connect with Client & Kanban Task */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
                 htmlFor="event-task"
-                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1 flex items-center gap-2"
               >
                 <CheckSquare className="w-3.5 h-3.5 text-accent" /> Link Kanban
                 Task
@@ -379,7 +379,7 @@ function EventForm({
                     }
                   }
                 }}
-                className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer truncate"
+                className="ui-field w-full px-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer truncate"
               >
                 <option value="">No linked task</option>
                 {tasks.map((t) => (
@@ -393,7 +393,7 @@ function EventForm({
             <div>
               <label
                 htmlFor="event-client"
-                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+                className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1 flex items-center gap-2"
               >
                 <Link2 className="w-3.5 h-3.5 text-accent" /> Link Client
               </label>
@@ -401,7 +401,7 @@ function EventForm({
                 id="event-client"
                 value={clientId}
                 onChange={(e) => setClientId(e.target.value)}
-                className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer truncate"
+                className="ui-field w-full px-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-800 bg-surface focus:outline-none focus:border-accent cursor-pointer truncate"
               >
                 <option value="">No client assigned</option>
                 {clients.map((c) => (
@@ -417,7 +417,7 @@ function EventForm({
           <div>
             <label
               htmlFor="event-location"
-              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5 flex items-center gap-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1 flex items-center gap-2"
             >
               <MapPin className="w-3.5 h-3.5 text-accent" /> Location or Video
               Link
@@ -429,7 +429,7 @@ function EventForm({
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="e.g. Google Meet URL, Zoom link, or client headquarters..."
-                className="ui-field w-full pl-9 pr-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent"
+                className="ui-field w-full pl-9 pr-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent"
               />
               <Video className="w-4 h-4 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
@@ -439,7 +439,7 @@ function EventForm({
           <div>
             <label
               htmlFor="event-desc"
-              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1.5"
+              className="block text-xs font-semibold uppercase tracking-wider text-content-neutral-600 mb-1"
             >
               Description &amp; Agenda Notes
             </label>
@@ -449,7 +449,7 @@ function EventForm({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Meeting agenda, topics to discuss, or prep items..."
-              className="ui-field w-full px-3.5 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent resize-none"
+              className="ui-field w-full px-3 py-2 text-sm border border-line-neutral-200/90 rounded-xl text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent resize-none"
             />
           </div>
         </div>
@@ -484,7 +484,7 @@ function EventForm({
                   <span>Syncing...</span>
                 </>
               ) : eventToEdit ? (
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-2">
                   <i
                     className="fa-solid fa-pen-to-square text-xs"
                     aria-hidden="true"
@@ -492,7 +492,7 @@ function EventForm({
                   <span>Update Event</span>
                 </span>
               ) : (
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-2">
                   <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
                   <span>Create Event</span>
                 </span>

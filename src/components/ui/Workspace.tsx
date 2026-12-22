@@ -86,7 +86,11 @@ export function SegmentedControl<T extends string>({
   const pillY = useMotionValue(0);
   const pillW = useMotionValue(0);
   const pillH = useMotionValue(0);
+  const pillScaleX = useMotionValue(1);
   const pillOpacity = useMotionValue(0);
+  const prevWidthRef = useRef(0);
+  const prevValueRef = useRef<T>(value);
+  const optionsKey = options.map((opt) => String(opt.value)).join("|");
 
   useLayoutEffect(() => {
     activeValueRef.current = value;
@@ -97,29 +101,40 @@ export function SegmentedControl<T extends string>({
     const top = btn.offsetTop;
     const width = btn.offsetWidth;
     const height = btn.offsetHeight;
+    const valueChanged = prevValueRef.current !== value;
 
-    if (!hasMeasuredRef.current || reducedMotion) {
+    if (!hasMeasuredRef.current || reducedMotion || !valueChanged) {
       pillX.set(left);
       pillY.set(top);
       pillW.set(width);
       pillH.set(height);
+      pillScaleX.set(1);
       pillOpacity.set(1);
+      prevWidthRef.current = width;
+      prevValueRef.current = value;
       hasMeasuredRef.current = true;
       return;
     }
 
+    const startScaleX =
+      width > 0 && prevWidthRef.current > 0 ? prevWidthRef.current / width : 1;
+    pillW.set(width);
+    pillH.set(height);
+    pillScaleX.set(startScaleX);
+    prevWidthRef.current = width;
+    prevValueRef.current = value;
+
     const controls = [
       animate(pillX, left, SPRING_NAV_GLIDE),
       animate(pillY, top, SPRING_NAV_GLIDE),
-      animate(pillW, width, SPRING_NAV_GLIDE),
-      animate(pillH, height, SPRING_NAV_GLIDE),
+      animate(pillScaleX, 1, SPRING_NAV_GLIDE),
     ];
     pillOpacity.set(1);
 
     return () => {
       for (const control of controls) control.stop();
     };
-  }, [value, options, reducedMotion, pillX, pillY, pillW, pillH, pillOpacity]);
+  }, [value, optionsKey, reducedMotion, pillX, pillY, pillW, pillH, pillScaleX, pillOpacity]);
 
   useLayoutEffect(() => {
     const track = trackRef.current;
@@ -131,13 +146,15 @@ export function SegmentedControl<T extends string>({
       pillY.set(btn.offsetTop);
       pillW.set(btn.offsetWidth);
       pillH.set(btn.offsetHeight);
+      pillScaleX.set(1);
       pillOpacity.set(1);
+      prevWidthRef.current = btn.offsetWidth;
       hasMeasuredRef.current = true;
     };
     const observer = new ResizeObserver(syncToActive);
     observer.observe(track);
     return () => observer.disconnect();
-  }, [pillX, pillY, pillW, pillH, pillOpacity]);
+  }, [pillX, pillY, pillW, pillH, pillScaleX, pillOpacity]);
 
   return (
     <div
@@ -160,6 +177,9 @@ export function SegmentedControl<T extends string>({
           y: pillY,
           width: pillW,
           height: pillH,
+          scaleX: pillScaleX,
+          transformOrigin: "left center",
+          willChange: "transform",
           opacity: pillOpacity,
         }}
       />
@@ -183,7 +203,7 @@ export function SegmentedControl<T extends string>({
             className={option.className}
             onClick={() => onChange(option.value)}
           >
-            <span className="relative z-10 inline-flex items-center gap-1.5">
+            <span className="relative z-10 inline-flex items-center gap-2">
               {option.label}
             </span>
           </button>
@@ -221,10 +241,10 @@ export function Switch({
         initial={false}
         animate={
           reducedMotion
-            ? { x: checked ? 16 : 0, scaleX: 1 }
+            ? { x: checked ? 18 : 0, scaleX: 1 }
             : hasToggled
-              ? { x: checked ? 16 : 0, scaleX: [1, 1.12, 1] }
-              : { x: checked ? 16 : 0, scaleX: 1 }
+              ? { x: checked ? 18 : 0, scaleX: [1, 1.12, 1] }
+              : { x: checked ? 18 : 0, scaleX: 1 }
         }
         whileTap={reducedMotion ? undefined : { scaleX: 1.12 }}
         transition={reducedMotion ? { duration: 0 } : SWITCH_KNOB_TRANSITION}
@@ -276,7 +296,7 @@ export function ExportOptionCard({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="w-full flex items-center gap-3.5 p-3.5 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer disabled:opacity-60"
+      className="w-full flex items-center gap-4 p-4 rounded-[16px] bg-[var(--ui-surface-pure)] border border-[var(--ui-border)] hover:border-border-accent transition-all text-left cursor-pointer disabled:opacity-60"
     >
       <span
         className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 ${

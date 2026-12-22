@@ -259,14 +259,14 @@ export function EncryptedBackupCard() {
                 Automatic encrypted backups
               </h2>
             </div>
-            <p className="text-xs text-content-neutral-500 mt-0.5">
+            <p className="text-xs text-content-neutral-500 mt-1">
               Save encrypted copies of this workspace on a schedule and remove older copies automatically.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {isElectron && rollingStatus && (
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border ${
                   rollingStatus.dbQuickCheckOk
                     ? "bg-surface-emerald-50 text-content-emerald-700 border-line-emerald-200"
                     : "bg-surface-amber-50 text-content-amber-700 border-line-amber-200"
@@ -281,7 +281,7 @@ export function EncryptedBackupCard() {
               </span>
             )}
             {rollingStatus?.enabled && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-emerald-50 text-content-emerald-700 border border-line-emerald-200">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-surface-emerald-50 text-content-emerald-700 border border-line-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{rollingStatus.backupCount} snapshots retained</span>
               </span>
@@ -290,9 +290,9 @@ export function EncryptedBackupCard() {
         </div>
 
         {/* Folder & Enable Row */}
-        <div className="p-3.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-3">
+        <div className="p-4 rounded-xl bg-surface-neutral-50 border border-line-neutral-200/80 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
               <FolderOpen className="w-4 h-4 text-content-neutral-400 shrink-0" />
               <span className="text-xs font-mono text-content-neutral-700 truncate">
                 {rollingStatus?.directory || "No rolling backup folder chosen"}
@@ -351,7 +351,7 @@ export function EncryptedBackupCard() {
                     intervalHours: Number.parseInt(e.target.value, 10),
                   })
                 }
-                className="ui-field px-2.5 text-xs"
+                className="ui-field px-3 text-xs"
               >
                 <option value="6">Every 6 hours</option>
                 <option value="12">Every 12 hours</option>
@@ -371,7 +371,7 @@ export function EncryptedBackupCard() {
                     retention: Number.parseInt(e.target.value, 10),
                   })
                 }
-                className="ui-field px-2.5 text-xs"
+                className="ui-field px-3 text-xs"
               >
                 <option value="5">5 files</option>
                 <option value="10">10 files</option>
@@ -383,7 +383,7 @@ export function EncryptedBackupCard() {
         </div>
 
         {/* OS Keychain Passphrase Row */}
-        <div className="p-3.5 rounded-xl border border-line-neutral-200 space-y-2.5">
+        <div className="p-4 rounded-xl border border-line-neutral-200 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-content-neutral-800">
               <KeyRound className="w-3.5 h-3.5 text-accent" />
@@ -543,7 +543,7 @@ export function EncryptedBackupCard() {
                 <h3 className="text-base font-semibold text-content-neutral-900">
                   Restore Encrypted Backup
                 </h3>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
+                <p className="text-xs text-content-neutral-500 mt-1">
                   File: <strong>{restoreSelection.fileName}</strong>
                 </p>
               </div>

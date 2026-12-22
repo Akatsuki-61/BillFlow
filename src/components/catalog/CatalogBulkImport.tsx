@@ -9,6 +9,7 @@ import {
   Info,
 } from "@/components/icons";
 import { CsvBulkImportDialog } from "@/components/ui/CsvBulkImportDialog";
+import { MotionPresence } from "@/components/ui/MotionSurface";
 import {
   CATALOG_CSV_SAMPLE,
   parseCatalogCsvPreview,
@@ -125,7 +126,7 @@ export function CatalogBulkImportControl({
               setInfoOpen(false);
               setModalOpen(true);
             }}
-            className="h-full inline-flex items-center gap-2 px-3.5 text-[13px] font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="h-full inline-flex items-center gap-2 px-3 text-[13px] font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
             title="Import multiple catalog items from a CSV spreadsheet"
           >
             <Download className="w-3.5 h-3.5 text-accent-deep-solid dark:text-accent" />
@@ -144,7 +145,7 @@ export function CatalogBulkImportControl({
             onClick={() => setInfoOpen((prev) => !prev)}
             aria-label="CSV format guide and sample template"
             aria-expanded={infoOpen}
-            className="h-full inline-flex items-center justify-center px-2.5 text-content-neutral-500 hover:text-accent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="h-full inline-flex items-center justify-center px-3 text-content-neutral-500 hover:text-accent hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <Info className="w-3.5 h-3.5" />
           </button>
@@ -153,15 +154,15 @@ export function CatalogBulkImportControl({
         {infoOpen && (
           <div className="absolute right-0 top-full pt-2 z-50 w-[470px] max-w-[92vw]">
             <div className="rounded-2xl border border-[var(--ui-border-strong)] bg-surface p-4 shadow-xl text-left space-y-3">
-              <div className="flex items-start gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-accent/12 text-accent flex items-center justify-center shrink-0 mt-0.5">
+              <div className="flex items-start gap-3">
+                <div className="w-7 h-7 rounded-lg bg-accent/12 text-accent flex items-center justify-center shrink-0 mt-1">
                   <FileSpreadsheet className="w-4 h-4" />
                 </div>
                 <div>
                   <h4 className="text-xs font-semibold text-content-neutral-950">
                     Bulk Catalog CSV Import Guide
                   </h4>
-                  <p className="text-[11px] text-content-neutral-500 mt-0.5 leading-relaxed">
+                  <p className="text-[11px] text-content-neutral-500 mt-1 leading-relaxed">
                     Upload a CSV spreadsheet to add multiple services or products
                     in one step. Rows with an existing{" "}
                     <code className="font-mono text-accent">sku</code> are
@@ -170,24 +171,24 @@ export function CatalogBulkImportControl({
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 text-[10px]">
-                <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-semibold">
+              <div className="flex flex-wrap gap-2 text-[10px]">
+                <span className="px-2 py-1 rounded-md bg-accent/10 text-accent font-semibold">
                   Required: title, category, sku, price
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                <span className="px-2 py-1 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
                   Optional: currency, unit, description
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                <span className="px-2 py-1 rounded-md bg-surface-neutral-100 text-content-neutral-600 font-medium">
                   Categories: Development, Design, Consulting, Licensing
                 </span>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-content-neutral-700">
                     CSV Sample Template
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void handleCopySample()}
@@ -215,7 +216,7 @@ export function CatalogBulkImportControl({
                     </button>
                   </div>
                 </div>
-                <pre className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-[10.5px] font-mono text-content-neutral-800 overflow-x-auto leading-relaxed whitespace-pre">
+                <pre className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 text-[10.5px] font-mono text-content-neutral-800 overflow-x-auto leading-relaxed whitespace-pre">
                   {CATALOG_CSV_SAMPLE}
                 </pre>
               </div>
@@ -224,9 +225,11 @@ export function CatalogBulkImportControl({
         )}
       </div>
 
-      {modalOpen && (
-        <CsvBulkImportDialog
-          title="Bulk Import Catalog from CSV"
+      <MotionPresence>
+        {modalOpen && (
+          <CsvBulkImportDialog
+            key="catalog-bulk-import"
+            title="Bulk Import Catalog from CSV"
           subtitle="Validate, preview, and import multiple catalog items from a CSV file."
           fileName={fileName}
           dropLabel="Drop your catalog .csv file here, or click to browse"
@@ -263,10 +266,10 @@ export function CatalogBulkImportControl({
                   {parsedItems.map((entry) => (
                     <tr key={entry.key}>
                       <td className="py-2 px-3">
-                        <div className="font-medium text-content-neutral-900 flex items-center gap-1.5">
+                        <div className="font-medium text-content-neutral-900 flex items-center gap-2">
                           <span>{entry.input.title}</span>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            className={`px-2 py-1 rounded text-[10px] font-semibold ${
                               entry.isDuplicateSku
                                 ? "bg-surface-neutral-100 text-content-neutral-600"
                                 : "bg-surface-emerald-50 text-content-emerald-700"
@@ -295,7 +298,8 @@ export function CatalogBulkImportControl({
             ) : undefined
           }
         />
-      )}
+        )}
+      </MotionPresence>
     </>
   );
 }

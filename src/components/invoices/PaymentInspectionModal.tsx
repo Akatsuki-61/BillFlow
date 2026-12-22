@@ -50,7 +50,7 @@ export function PaymentInspectionModal({
   return (
     <Dialog onClose={onClose} width={620}>
       <div className="app-dialog-header">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-surface-purple-100 text-content-purple-700 flex items-center justify-center">
             <Paperclip className="w-4 h-4" />
           </div>
@@ -86,7 +86,7 @@ export function PaymentInspectionModal({
               return (
                 <div
                   key={payment.id || idx}
-                  className="p-3.5 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/60 space-y-2 text-xs"
+                  className="p-4 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/60 space-y-2 text-xs"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-content-neutral-900 text-sm">
@@ -138,13 +138,13 @@ export function PaymentInspectionModal({
 
                   <div className="pt-2 border-t border-line-neutral-200/60">
                     {slips.length > 0 ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {slips.map((att) => (
                           <div
                             key={att.id}
                             className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface border border-line-neutral-200 text-xs"
                           >
-                            <div className="flex items-center gap-1.5 min-w-0 truncate">
+                            <div className="flex items-center gap-2 min-w-0 truncate">
                               <Paperclip className="w-3.5 h-3.5 text-accent shrink-0" />
                               <span className="truncate">
                                 {att.originalName}

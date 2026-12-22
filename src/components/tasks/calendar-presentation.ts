@@ -24,8 +24,8 @@ export const PRIORITY_COLORS: Record<
 > = {
   urgent: {
     dot: "bg-surface-red-500",
-    text: "text-content-red-700",
-    bg: "bg-surface-red-50",
+    text: "text-content-rose-700",
+    bg: "bg-surface-rose-50",
   },
   high: {
     dot: "bg-surface-amber-500",
@@ -38,7 +38,7 @@ export const PRIORITY_COLORS: Record<
     bg: "bg-surface-blue-50",
   },
   low: {
-    dot: "bg-surface-neutral-400",
+    dot: "bg-content-neutral-400",
     text: "text-content-neutral-600",
     bg: "bg-surface-neutral-100",
   },

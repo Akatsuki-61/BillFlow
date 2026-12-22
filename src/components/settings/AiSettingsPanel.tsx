@@ -16,7 +16,10 @@ import {
   X,
   Zap,
 } from "@/components/icons";
-import { useAiCapture } from "@/context/AiCaptureContext";
+import {
+  useAiCapture,
+  useAiDownloadProgress,
+} from "@/context/AiCaptureContext";
 import { useDesktop } from "@/lib/data/DataProvider";
 import { Button } from "@/components/ui/Workspace";
 import type { AiModelTier } from "@/types/ai";
@@ -34,7 +37,6 @@ export function AiSettingsPanel({
   const { isElectron } = useDesktop();
   const {
     aiStatus,
-    downloadEvent,
     setTier,
     checkOllama,
     configureOllama,
@@ -43,6 +45,7 @@ export function AiSettingsPanel({
     removeEnhancedModel,
     openDrawer,
   } = useAiCapture();
+  const downloadEvent = useAiDownloadProgress();
 
   const [busyAction, setBusyAction] = useState<
     "tier" | "download" | "remove" | "ollama-check" | "ollama-save" | null
@@ -216,7 +219,7 @@ export function AiSettingsPanel({
     <div className="settings-section space-y-5">
       {/* Privacy & Architecture Guarantee */}
       <section className="ui-card p-5 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3.5 max-w-2xl">
+        <div className="flex items-start gap-4 max-w-2xl">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
@@ -245,7 +248,7 @@ export function AiSettingsPanel({
       </section>
 
       {!isElectron && (
-        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>
             Local OCR and ONNX models run in the BillFlow desktop application.
@@ -260,7 +263,7 @@ export function AiSettingsPanel({
             <h3 className="text-sm font-semibold text-content-neutral-950">
               Extraction Intelligence Level
             </h3>
-            <p className="text-xs text-content-neutral-500 mt-0.5">
+            <p className="text-xs text-content-neutral-500 mt-1">
               Start with the built-in offline engine, upgrade to the fast
               Enhanced neural pack, or connect your own local Ollama model.
             </p>
@@ -278,7 +281,7 @@ export function AiSettingsPanel({
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-surface-neutral-100 text-content-neutral-900 flex items-center justify-center">
                     <Zap className="w-4.5 h-4.5 text-accent" />
                   </div>
@@ -292,14 +295,14 @@ export function AiSettingsPanel({
                   </div>
                 </div>
                 {activeTier === "standard" && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent text-white text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-accent-solid text-white text-[11px] font-semibold">
                     <CheckCircle2 className="w-3 h-3" />
                     Active
                   </span>
                 )}
               </div>
 
-              <ul className="space-y-1.5 text-xs text-content-neutral-700">
+              <ul className="space-y-1 text-xs text-content-neutral-700">
                 <li>• Bundled directly inside BillFlow (~26 MB total, 0 downloads)</li>
                 <li>• Instant (&lt;0.5s) on any macOS or Windows laptop</li>
                 <li>• Matches client messages to your Service Catalog titles &amp; rates</li>
@@ -308,7 +311,7 @@ export function AiSettingsPanel({
 
               <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
                 <span
-                  className={`px-2 py-0.5 rounded-full font-medium ${
+                  className={`px-2 py-1 rounded-full font-medium ${
                     aiStatus?.ocrReady
                       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                       : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
@@ -317,7 +320,7 @@ export function AiSettingsPanel({
                   OCR: {aiStatus?.ocrReady ? "Ready" : "Not prepared"}
                 </span>
                 <span
-                  className={`px-2 py-0.5 rounded-full font-medium ${
+                  className={`px-2 py-1 rounded-full font-medium ${
                     aiStatus?.standardModelReady
                       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                       : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
@@ -354,7 +357,7 @@ export function AiSettingsPanel({
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-accent-faint text-accent flex items-center justify-center">
                     <Cpu className="w-4.5 h-4.5" />
                   </div>
@@ -369,22 +372,22 @@ export function AiSettingsPanel({
                   </div>
                 </div>
                 {activeTier === "enhanced" ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent text-white text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-accent-solid text-white text-[11px] font-semibold">
                     <CheckCircle2 className="w-3 h-3" />
                     Active
                   </span>
                 ) : enhancedDownloaded ? (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+                  <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                     Downloaded
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full bg-surface-neutral-100 text-content-neutral-600 text-[11px] font-medium">
+                  <span className="px-2 py-1 rounded-full bg-surface-neutral-100 text-content-neutral-600 text-[11px] font-medium">
                     Optional ({expectedSizeLabel})
                   </span>
                 )}
               </div>
 
-              <ul className="space-y-1.5 text-xs text-content-neutral-700">
+              <ul className="space-y-1 text-xs text-content-neutral-700">
                 <li>
                   • Fast (&lt;1s) on Mac &amp; Windows — zero hallucinations or broken JSON
                 </li>
@@ -410,7 +413,7 @@ export function AiSettingsPanel({
               {isDownloading && (
                 <div className="rounded-xl border border-line-neutral-200 bg-surface-neutral-50 p-3 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-content-neutral-800 flex items-center gap-1.5">
+                    <span className="font-medium text-content-neutral-800 flex items-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
                       <span>{downloadMessage || "Downloading Enhanced pack…"}</span>
                     </span>
@@ -428,8 +431,8 @@ export function AiSettingsPanel({
               )}
 
               {aiStatus?.lastError && !isDownloading && (
-                <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-1" />
                   <span>{aiStatus.lastError}</span>
                 </div>
               )}
@@ -512,7 +515,7 @@ export function AiSettingsPanel({
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 max-w-2xl">
+            <div className="flex items-start gap-3 max-w-2xl">
               <div className="w-9 h-9 rounded-xl bg-surface-neutral-100 text-content-neutral-900 flex items-center justify-center shrink-0">
                 <Server className="w-4.5 h-4.5 text-accent" />
               </div>
@@ -520,7 +523,7 @@ export function AiSettingsPanel({
                 <h4 className="text-sm font-semibold text-content-neutral-950">
                   Optional Local Ollama (Full Generative LLM)
                 </h4>
-                <p className="text-xs text-content-neutral-500 mt-0.5 leading-relaxed">
+                <p className="text-xs text-content-neutral-500 mt-1 leading-relaxed">
                   Already run Ollama locally? Connect BillFlow to models like{" "}
                   <span className="font-mono text-[11px]">qwen2.5</span>,{" "}
                   <span className="font-mono text-[11px]">llama3.2</span>, or{" "}
@@ -532,16 +535,16 @@ export function AiSettingsPanel({
               </div>
             </div>
             {activeTier === "ollama" ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent text-white text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-accent-solid text-white text-[11px] font-semibold">
                 <CheckCircle2 className="w-3 h-3" />
                 Active
               </span>
             ) : aiStatus?.ollamaModel ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+              <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
                 Ready ({aiStatus.ollamaModel})
               </span>
             ) : (
-              <span className="px-2 py-0.5 rounded-full bg-surface-neutral-100 text-content-neutral-600 text-[11px] font-medium">
+              <span className="px-2 py-1 rounded-full bg-surface-neutral-100 text-content-neutral-600 text-[11px] font-medium">
                 Optional
               </span>
             )}

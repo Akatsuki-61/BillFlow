@@ -76,7 +76,7 @@ export function KeyboardShortcutsModal() {
       {isOpen && !blocked && (
         <Dialog onClose={() => setIsOpen(false)} width={600}>
           <div className="app-dialog-header">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-3">
               <span className="w-8 h-8 rounded-xl bg-accent-faint text-accent flex items-center justify-center">
                 <Keyboard className="w-4 h-4" />
               </span>
@@ -101,12 +101,12 @@ export function KeyboardShortcutsModal() {
                   {group.items.map((item) => (
                     <div
                       key={item.keys}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-4 bg-surface text-[13px]"
+                      className="px-3 py-2 flex items-center justify-between gap-4 bg-surface text-[13px]"
                     >
                       <span className="text-content-neutral-800">
                         {item.desc}
                       </span>
-                      <kbd className="px-2 py-0.5 rounded-md bg-surface-neutral-100 border border-line-neutral-200 text-[11px] font-mono text-content-neutral-700 shrink-0">
+                      <kbd className="px-2 py-1 rounded-md bg-surface-neutral-100 border border-line-neutral-200 text-[11px] font-mono text-content-neutral-700 shrink-0">
                         {formatShortcut(item.keys, isMac)}
                       </kbd>
                     </div>

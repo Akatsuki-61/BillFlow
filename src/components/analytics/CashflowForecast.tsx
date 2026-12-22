@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useSettings } from "@/lib/data/DataProvider";
 import { useReportingData, ReportingGuard } from "@/context/ReportingContext";
 import { cashflowForecast } from "@/lib/cashflow-forecast";
@@ -9,7 +10,10 @@ import "./analytics.css";
 export function CashflowForecast() {
   const { invoices, workOrders } = useReportingData();
   const { isLoading } = useSettings();
-  const periods = cashflowForecast(invoices, workOrders);
+  const periods = useMemo(
+    () => cashflowForecast(invoices, workOrders),
+    [invoices, workOrders],
+  );
 
   return (
     <ReportingGuard>

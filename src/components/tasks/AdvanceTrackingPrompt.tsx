@@ -85,7 +85,7 @@ function TrackingDecision({ offer, onLater }: { offer: TrackingOffer; onLater: (
           BillFlow can create a task for each deliverable. You can review this choice later from the invoice list.
         </p>
         {busy && <p role="status">{busyLabel}</p>}
-        {error && <p role="alert" className="text-content-red-700">{error}</p>}
+        {error && <p role="alert" className="text-content-rose-700">{error}</p>}
       </div>
       <div className="app-dialog-footer">
         <Button variant="ghost" disabled={busy} onClick={() => void declineTasks()}>Don&apos;t track</Button>

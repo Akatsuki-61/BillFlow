@@ -94,7 +94,7 @@ export function ImageUpload({
         }
         void change(file);
       }}
-      className={`space-y-2 rounded-xl border p-2.5 transition-colors ${
+      className={`space-y-2 rounded-xl border p-3 transition-colors ${
         isDraggingOver
           ? "border-accent bg-accent-faint/40 border-dashed"
           : "border-transparent p-0"

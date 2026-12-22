@@ -440,7 +440,7 @@ export function ProfileStepFields({
               <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-300">
                 Accent color
               </p>
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap gap-3">
                 {(
                   Object.entries(PROFILE_ACCENT_STYLES) as Array<
                     [
@@ -736,7 +736,7 @@ export function PinCodeInput({
 
   if (variant === "unlock") {
     return (
-      <div className="flex items-center justify-center gap-3.5">
+      <div className="flex items-center justify-center gap-4">
         {[0, 1, 2, 3].map((idx) => {
           const hasDigit = Boolean(digits[idx]);
           return (
@@ -766,7 +766,7 @@ export function PinCodeInput({
   }
 
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-3">
       {[0, 1, 2, 3].map((idx) => (
         <input
           id={idx === 0 ? firstInputId : undefined}

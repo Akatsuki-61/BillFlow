@@ -56,7 +56,7 @@ export function SelectDropdown<T extends string = string>({
         </span>
         <ChevronDown
           aria-hidden="true"
-          className={"w-3.5 h-3.5 shrink-0 " + (anchor ? "rotate-180" : "")}
+          className="w-3.5 h-3.5 shrink-0"
         />
       </button>
       <AnimatePresence>

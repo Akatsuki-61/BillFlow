@@ -58,7 +58,7 @@ export function WorkspaceActivityPanel({
   const pending = [...latest.values()].filter(
     (entry) => entry.kind === "pdf-pending",
   );
-  if (exportsOnly && !latest.size) return null;
+  if (exportsOnly && pending.length === 0 && problems.length === 0) return null;
   const rows = exportsOnly
     ? [...latest.values()].slice(0, 10)
     : entries.slice(0, 50);
@@ -99,11 +99,11 @@ export function WorkspaceActivityPanel({
             {rows.map((entry) => (
               <li
                 key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
               >
                 <div>
                   <strong className="font-semibold">{entry.label}</strong>
-                  <p className="mt-0.5 text-content-neutral-700">
+                  <p className="mt-1 text-content-neutral-700">
                     {entry.detail}
                   </p>
                   <time
