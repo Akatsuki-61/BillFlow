@@ -20,6 +20,10 @@ test("full reset retries failed cleanup and removes all managed data without fol
     });
     fs.mkdirSync(path.join(directory, "attachments"));
     fs.mkdirSync(path.join(directory, "quarantined-drafts"));
+    fs.mkdirSync(path.join(directory, "updates"));
+    fs.mkdirSync(path.join(directory, "models"));
+    fs.mkdirSync(path.join(directory, "before-startup-restore-123"));
+    fs.mkdirSync(path.join(directory, ".billflow-restore-abc"));
     for (const name of [
       "billflow.db",
       "billflow.db-wal",
@@ -32,7 +36,16 @@ test("full reset retries failed cleanup and removes all managed data without fol
       "profiles.json",
       "profile-lockout.json",
       "window-state.json",
+      "apple-calendar-preferences.json",
+      "rolling-backup-error.txt",
+      "ai-config.json",
+      "quit-preferences.json",
+      "update-channel.json",
       "BillFlow.ics",
+      "updates/BillFlow-0.4.3.dmg",
+      "models/enhanced.onnx",
+      "before-startup-restore-123/billflow.db",
+      ".billflow-restore-abc/state.json",
       "quarantined-drafts/old-draft.json",
       "profiles/second/billflow.db",
       "attachments/receipt.pdf",

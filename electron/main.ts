@@ -63,7 +63,6 @@ import {
 } from "./window-state";
 import { registerClientHandlers } from "./ipc/clients";
 import { registerInvoiceHandlers } from "./ipc/invoices";
-import { registerDashboardHandlers } from "./ipc/dashboard";
 import { registerSettingsHandlers } from "./ipc/settings";
 import { registerVendorHandlers } from "./ipc/vendors";
 import { registerWorkOrderHandlers } from "./ipc/workOrders";
@@ -683,13 +682,20 @@ if (gotSingleInstanceLock) {
       });
       registerExchangeRateHandlers();
       registerStatementHandlers();
-      registerProfileHandlers(broadcastDataChanged, () => {
-        void runBackgroundMaintenance();
-      });
+      registerProfileHandlers(
+        broadcastDataChanged,
+        () => {
+          void runBackgroundMaintenance();
+        },
+        () => {
+          destroyPdfWindowPool();
+          void disposeAiResources().catch(() => {});
+          syncAppBadgeCount({ tray });
+        },
+      );
       registerDesktopSetupHandlers();
       registerClientHandlers(broadcastDataChanged);
       registerInvoiceHandlers(broadcastDataChanged);
-      registerDashboardHandlers();
       registerThemeHandlers();
       registerSettingsHandlers(broadcastDataChanged);
       ipcMain.handle(

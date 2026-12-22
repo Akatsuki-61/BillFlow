@@ -45,6 +45,7 @@ import {
   parseBusinessSnapshot,
   parseClientSnapshot,
   purgeTableTrash,
+  resolveOrCreateClientInTx,
   setTableTrash,
   toPdfBusinessInfo,
   writePdfBufferAtomically,
@@ -202,58 +203,20 @@ export function createQuote(input: NewQuoteInput): QuoteWithClient {
   const profile = getOrCreateSettings();
 
   db.transaction((tx) => {
-    let clientId = parsed.clientId;
-    let client: typeof clients.$inferSelect | undefined;
-    let clientSnapshotStr: string | null = null;
-
-    if (parsed.newClient) {
-      if (parsed.saveAsPermanentClient !== false) {
-        clientId = crypto.randomUUID();
-        tx.insert(clients)
-          .values({ id: clientId, ...parsed.newClient })
-          .run();
-        client = tx
-          .select()
-          .from(clients)
-          .where(eq(clients.id, clientId))
-          .get();
-        clientSnapshotStr = client ? buildClientSnapshot(client) : null;
-      } else {
-        clientId = undefined;
-        clientSnapshotStr = JSON.stringify({
-          name: parsed.newClient.name,
-          email: parsed.newClient.email,
-          contactPerson: parsed.newClient.contactPerson || parsed.newClient.name,
-          phone: parsed.newClient.phone || null,
-          whatsappPhone: parsed.newClient.whatsappPhone,
-          billingAddress: parsed.newClient.billingAddress,
-          driveUrl: parsed.newClient.driveUrl || null,
-          category: parsed.newClient.category || "Enterprise",
-          currency: parsed.newClient.currency || parsed.currency,
-        });
-      }
-    } else if (clientId) {
-      client = tx.select().from(clients).where(eq(clients.id, clientId)).get();
-      if (!client) {
-        throw new AppError(
-          "CLIENT_NOT_FOUND",
-          "The selected client does not exist.",
-        );
-      }
-      if (client.trashedAt) {
-        throw new AppError(
-          "CLIENT_TRASHED",
-          "Restore this client from Trash before assigning a proposal.",
-        );
-      }
-      if (client.archivedAt) {
-        throw new AppError(
-          "CLIENT_ARCHIVED",
-          "Restore this client before creating a proposal.",
-        );
-      }
-      clientSnapshotStr = buildClientSnapshot(client);
-    }
+    const { clientId, client, clientSnapshotStr } = resolveOrCreateClientInTx(
+      tx,
+      {
+        clientId: parsed.clientId,
+        newClient: parsed.newClient,
+        saveAsPermanentClient: parsed.saveAsPermanentClient,
+        currency: parsed.currency,
+        messages: {
+          notFound: "The selected client does not exist.",
+          trashed: "Restore this client from Trash before assigning a proposal.",
+          archived: "Restore this client before creating a proposal.",
+        },
+      },
+    );
 
     const issueDate = parsed.issueDate || localDateKey(new Date());
     let validUntil = parsed.validUntil;
@@ -580,11 +543,13 @@ export async function exportQuotePdf(
   quoteIdInput: string,
   templateOverride?: string,
 ): Promise<{ success: boolean; filePath: string }> {
+  const workspace = captureWorkspace();
   const { quote, payload } = buildQuotePdfPayload(
     quoteIdInput,
     templateOverride,
   );
   const bytes = await generateInvoiceHtmlPdfBuffer(payload);
+  workspace.assertCurrent();
   const filePath = managedQuotePdfPath(quote);
   writePdfBufferAtomically(
     filePath,
@@ -633,6 +598,7 @@ export async function openQuotePdf(
   quoteIdInput: string,
   reveal = false,
 ): Promise<{ success: boolean }> {
+  const workspace = captureWorkspace();
   const quote = getQuoteWithClient(quoteIdInput);
   if (!quote) {
     throw new AppError("NOT_FOUND", "Proposal not found.");
@@ -649,12 +615,16 @@ export async function openQuotePdf(
       shouldExport = true;
     }
   }
-  if (shouldExport) await exportQuotePdf(quote.id);
+  if (shouldExport) {
+    await exportQuotePdf(quote.id);
+    workspace.assertCurrent();
+  }
   const stat = fs.lstatSync(filePath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error("Exported PDF path is invalid.");
   }
   await openOrRevealFile(filePath, reveal);
+  workspace.assertCurrent();
   return { success: true };
 }
 

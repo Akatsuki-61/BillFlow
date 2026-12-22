@@ -2,7 +2,7 @@ import { daysToFullPayment } from "../../src/lib/client-payment-days";
 import { listInvoicesWithClient } from "./invoices";
 import { ipcMain } from "../security";
 import crypto from "crypto";
-import { eq, desc, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, isNull, isNotNull, and } from "drizzle-orm";
 import { getDb } from "../db";
 import {
   clients,
@@ -23,18 +23,11 @@ import {
   ClientPatchInput,
 } from "../../src/types/billing";
 
-export function listClientsWithStats(
+function hydrateClientStats(
+  clientRows: (typeof clients.$inferSelect)[],
   preloadedInvoices?: InvoiceWithClient[],
-  trash = false,
 ): ClientWithStats[] {
-  const db = getDb();
-  const allClients = db
-    .select()
-    .from(clients)
-    .where(trash ? isNotNull(clients.trashedAt) : isNull(clients.trashedAt))
-    .orderBy(desc(clients.createdAt))
-    .all();
-  if (allClients.length === 0) return [];
+  if (clientRows.length === 0) return [];
   const allInvoices = preloadedInvoices ?? listInvoicesWithClient();
 
   const invoiceMap = new Map<string, typeof allInvoices>();
@@ -44,7 +37,7 @@ export function listClientsWithStats(
     list.push(invoice);
     invoiceMap.set(invoice.clientId, list);
   }
-  return allClients.map((c) => {
+  return clientRows.map((c) => {
     const linked = invoiceMap.get(c.id) || [];
     const totalsByCurrency: NonNullable<ClientWithStats["totalsByCurrency"]> =
       {};
@@ -93,6 +86,29 @@ export function listClientsWithStats(
       })),
     };
   });
+}
+
+export function listClientsWithStats(
+  preloadedInvoices?: InvoiceWithClient[],
+  trash = false,
+): ClientWithStats[] {
+  const allClients = getDb()
+    .select()
+    .from(clients)
+    .where(trash ? isNotNull(clients.trashedAt) : isNull(clients.trashedAt))
+    .orderBy(desc(clients.createdAt))
+    .all();
+  return hydrateClientStats(allClients, preloadedInvoices);
+}
+
+function getClientWithStats(id: string): ClientWithStats | undefined {
+  const row = getDb()
+    .select()
+    .from(clients)
+    .where(and(eq(clients.id, id), isNull(clients.trashedAt)))
+    .get();
+  if (!row) return undefined;
+  return hydrateClientStats([row], listInvoicesWithClient(id))[0];
 }
 
 function preserveClientSnapshot(
@@ -231,9 +247,6 @@ export function removeClient(idInput: string): { success: boolean } {
 export function registerClientHandlers(broadcastDataChanged: () => void) {
   ipcMain.handle("clients:list", () => listClientsWithStats());
 
-  ipcMain.handle("clients:trashList", () =>
-    listClientsWithStats(undefined, true),
-  );
   for (const trash of [true, false]) {
     ipcMain.handle(
       trash ? "clients:trash" : "clients:restore",
@@ -252,7 +265,7 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
 
   ipcMain.handle("clients:get", (_event, idInput: string) => {
     const id = recordId.parse(idInput);
-    const found = listClientsWithStats().find((c) => c.id === id);
+    const found = getClientWithStats(id);
     if (!found) throw new AppError("NOT_FOUND", "Client not found");
     return found;
   });
@@ -282,7 +295,7 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
       .run();
 
     broadcastDataChanged();
-    return listClientsWithStats().find((c) => c.id === id)!;
+    return getClientWithStats(id)!;
   });
 
   ipcMain.handle(
@@ -335,7 +348,7 @@ export function registerClientHandlers(broadcastDataChanged: () => void) {
         .run();
 
       broadcastDataChanged();
-      return listClientsWithStats().find((c) => c.id === id)!;
+      return getClientWithStats(id)!;
     },
   );
 

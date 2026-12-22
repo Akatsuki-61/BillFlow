@@ -33,16 +33,29 @@ export function createSenderTokenStore<T extends object>(options: {
   maxSize: number;
   ttlMs: number;
   expiredMessage: string;
+  maxTotalBytes?: number;
+  getBytes?: (payload: T) => number;
 }) {
   const store = new Map<string, StagedTokenEntry & T>();
   const observed = new WeakSet<Electron.WebContents>();
+  let totalBytes = 0;
+
+  const entryBytes = (entry: StagedTokenEntry & T): number =>
+    options.getBytes ? Math.max(0, options.getBytes(entry)) : 0;
+
+  const deleteEntry = (token: string) => {
+    const existing = store.get(token);
+    if (!existing) return;
+    totalBytes = Math.max(0, totalBytes - entryBytes(existing));
+    store.delete(token);
+  };
 
   const observe = (sender: Electron.WebContents) => {
     if (observed.has(sender)) return;
     observed.add(sender);
     const revoke = () => {
       for (const [token, entry] of store) {
-        if (entry.sender === sender) store.delete(token);
+        if (entry.sender === sender) deleteEntry(token);
       }
     };
     sender.on("did-start-navigation", (event) => {
@@ -60,10 +73,16 @@ export function createSenderTokenStore<T extends object>(options: {
     ): string {
       const now = Date.now();
       for (const [id, entry] of store) {
-        if (entry.expires < now) store.delete(id);
+        if (entry.expires < now) deleteEntry(id);
       }
-      if (store.size >= options.maxSize) {
-        store.delete(store.keys().next().value!);
+      const nextBytes = options.getBytes ? Math.max(0, options.getBytes(payload)) : 0;
+      while (
+        store.size > 0 &&
+        (store.size >= options.maxSize ||
+          (options.maxTotalBytes !== undefined &&
+            totalBytes + nextBytes > options.maxTotalBytes))
+      ) {
+        deleteEntry(store.keys().next().value!);
       }
       const token = randomUUID();
       store.set(token, {
@@ -72,6 +91,7 @@ export function createSenderTokenStore<T extends object>(options: {
         ...payload,
         expires: now + options.ttlMs,
       });
+      totalBytes += nextBytes;
       return token;
     },
     resolve(
@@ -84,10 +104,11 @@ export function createSenderTokenStore<T extends object>(options: {
         : tokenInput;
       const entry = store.get(token);
       if (!entry || entry.sender !== sender || entry.expires < Date.now()) {
+        if (entry && entry.expires < Date.now()) deleteEntry(token);
         throw new Error(options.expiredMessage);
       }
       entry.workspace.assertCurrent();
-      if (opts?.consume) store.delete(token);
+      if (opts?.consume) deleteEntry(token);
       return entry;
     },
     peek(
@@ -97,12 +118,14 @@ export function createSenderTokenStore<T extends object>(options: {
     ): StagedTokenEntry & T {
       const entry = store.get(token);
       if (!entry || entry.sender !== sender || entry.expires < Date.now()) {
+        if (entry && entry.expires < Date.now()) deleteEntry(token);
         throw new Error(expiredMessage);
       }
+      entry.workspace.assertCurrent();
       return entry;
     },
     delete(token: string) {
-      store.delete(token);
+      deleteEntry(token);
     },
   };
 }
@@ -169,6 +192,75 @@ export function buildClientSnapshot(
     category: client.category,
     currency: client.currency,
   });
+}
+
+export function resolveOrCreateClientInTx(
+  tx: DbTx,
+  input: {
+    clientId?: string | null;
+    newClient?: Omit<typeof clients.$inferInsert, "id"> | null;
+    saveAsPermanentClient?: boolean;
+    currency: string;
+    requireClient?: boolean;
+    messages: {
+      notFound: string;
+      trashed: string;
+      archived: string;
+    };
+  },
+): {
+  clientId: string | undefined;
+  client: typeof clients.$inferSelect | undefined;
+  clientSnapshotStr: string | null;
+} {
+  let clientId = input.clientId ?? undefined;
+  let client: typeof clients.$inferSelect | undefined;
+  let clientSnapshotStr: string | null = null;
+
+  if (input.newClient) {
+    if (input.saveAsPermanentClient !== false) {
+      clientId = randomUUID();
+      tx.insert(clients)
+        .values({ id: clientId, ...input.newClient })
+        .run();
+      client = tx
+        .select()
+        .from(clients)
+        .where(eq(clients.id, clientId))
+        .get();
+      clientSnapshotStr = client ? buildClientSnapshot(client) : null;
+    } else {
+      clientId = undefined;
+      clientSnapshotStr = JSON.stringify({
+        name: input.newClient.name,
+        email: input.newClient.email,
+        contactPerson: input.newClient.contactPerson || input.newClient.name,
+        phone: input.newClient.phone || null,
+        whatsappPhone: input.newClient.whatsappPhone,
+        billingAddress: input.newClient.billingAddress,
+        driveUrl: input.newClient.driveUrl || null,
+        category: input.newClient.category || "Enterprise",
+        currency: input.newClient.currency || input.currency,
+      });
+    }
+  } else if (clientId) {
+    client = tx.select().from(clients).where(eq(clients.id, clientId)).get();
+    if (!client) {
+      throw new AppError("CLIENT_NOT_FOUND", input.messages.notFound);
+    }
+    clientSnapshotStr = buildClientSnapshot(client);
+  } else if (input.requireClient) {
+    throw new AppError("CLIENT_NOT_FOUND", input.messages.notFound);
+  }
+
+  if (client?.trashedAt) {
+    throw new AppError("CLIENT_TRASHED", input.messages.trashed);
+  }
+  if (client?.archivedAt) {
+    throw new AppError("CLIENT_ARCHIVED", input.messages.archived);
+  }
+
+  return { clientId, client, clientSnapshotStr };
 }
 
 export function parseBusinessSnapshot(

@@ -3,8 +3,16 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { createDecipheriv, scryptSync } from "node:crypto";
 import { managedAttachmentPath, MAX_RECEIPT_BYTES } from "./managed-files";
-import { exportWorkspace, importWorkspace } from "./backup";
-import { MAX_BACKUP_BYTES } from "../src/lib/backup-limits";
+import {
+  commitWorkspaceImport,
+  exportWorkspace,
+  prepareWorkspaceImport,
+} from "./backup";
+import {
+  MAX_ARCHIVE_ATTACHMENT_BYTES,
+  MAX_ARCHIVE_ATTACHMENT_FILES,
+  MAX_BACKUP_BYTES,
+} from "../src/lib/backup-limits";
 import type { ExportDataPayload } from "../src/types/settings";
 
 import { MAGIC, SALT_BYTES, TAG_BYTES, receiptRows, frameNonce } from "./backup-format";
@@ -66,18 +74,25 @@ export async function writeBackupArchiveInBackground(filePath: string, passphras
 
 type RestoreMode = "replace" | "merge";
 
-export function restoreBackupArchive(
+export function prepareRestoreBackupArchive(
   filePath: string,
   mode: RestoreMode,
   options: {
-    preview?: boolean;
+    previewMerge?: boolean;
     passphrase?: string;
     recovery?: boolean;
     checkpointAlreadySaved?: boolean;
+    maxAttachmentBytes?: number;
     readLegacy?: (bytes: Buffer) => ExportDataPayload;
   } = {},
 ) {
   const handle = openBackup(filePath);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    fs.closeSync(handle);
+  };
   try {
     const stat = fs.fstatSync(handle);
     if (!stat.isFile() || !stat.size) throw new Error("Backup is empty or invalid.");
@@ -86,10 +101,29 @@ export function restoreBackupArchive(
       const bytes = readAt(handle, 0, stat.size);
       const payload = options.readLegacy ? options.readLegacy(bytes)
         : JSON.parse(bytes.toString("utf8")) as ExportDataPayload;
+      const prepared = prepareWorkspaceImport(payload, mode, {
+        previewMerge: options.previewMerge,
+      });
+      const exportedAt = payload.exportedAt;
+      const receiptsCount = payload.files?.length ?? 0;
       return {
-        ...importWorkspace(payload, mode, options.preview, { recovery: options.recovery, checkpointAlreadySaved: options.checkpointAlreadySaved, checkpointPassphrase: options.passphrase }),
-        exportedAt: payload.exportedAt,
-        receiptsCount: payload.files?.length ?? 0,
+        previewResult: { ...prepared.previewResult, exportedAt, receiptsCount },
+        commit: (commitOpts?: {
+          recovery?: boolean;
+          checkpointAlreadySaved?: boolean;
+          checkpointPassphrase?: string;
+        }) => ({
+          ...commitWorkspaceImport(prepared, {
+            recovery: commitOpts?.recovery ?? options.recovery,
+            checkpointAlreadySaved:
+              commitOpts?.checkpointAlreadySaved ?? options.checkpointAlreadySaved,
+            checkpointPassphrase:
+              commitOpts?.checkpointPassphrase ?? options.passphrase,
+          }),
+          exportedAt,
+          receiptsCount,
+        }),
+        close,
       };
     }
 
@@ -110,40 +144,97 @@ export function restoreBackupArchive(
         throw new Error("Invalid or incomplete backup part.");
       }
       const frameIndex = index++;
-      return () => {
-        const bytes = readAt(handle, start, size);
-        if (!key) return bytes;
-        const decipher = createDecipheriv("aes-256-gcm", key, frameNonce(frameIndex));
-        decipher.setAuthTag(readAt(handle, start + size, TAG_BYTES));
-        try {
-          return Buffer.concat([decipher.update(bytes), decipher.final()]);
-        } catch {
-          throw new Error("Incorrect passphrase or damaged backup.");
-        }
+      return {
+        size,
+        read: () => {
+          const bytes = readAt(handle, start, size);
+          if (!key) return bytes;
+          const decipher = createDecipheriv("aes-256-gcm", key, frameNonce(frameIndex));
+          decipher.setAuthTag(readAt(handle, start + size, TAG_BYTES));
+          try {
+            return Buffer.concat([decipher.update(bytes), decipher.final()]);
+          } catch {
+            throw new Error("Incorrect passphrase or damaged backup.");
+          }
+        },
       };
     };
 
-    const payload = JSON.parse(frame(MAX_BACKUP_BYTES)().toString("utf8")) as ExportDataPayload;
+    const payloadFrame = frame(MAX_BACKUP_BYTES);
+    const payload = JSON.parse(payloadFrame.read().toString("utf8")) as ExportDataPayload;
     if (!Array.isArray(payload.files) || payload.files.length) throw new Error("Invalid backup header.");
+    const receiptNames = [...receiptRows(payload).keys()];
+    if (receiptNames.length > MAX_ARCHIVE_ATTACHMENT_FILES) {
+      throw new Error("Backup has too many receipt files.");
+    }
+    const attachmentBudget = options.maxAttachmentBytes ?? MAX_ARCHIVE_ATTACHMENT_BYTES;
+    let totalReceiptBytes = 0;
     const readers = new Map(
-      [...receiptRows(payload).keys()].map((name) => [name, frame(MAX_RECEIPT_BYTES)]),
+      receiptNames.map((name) => {
+        const part = frame(MAX_RECEIPT_BYTES);
+        totalReceiptBytes += part.size;
+        if (totalReceiptBytes > attachmentBudget) {
+          throw new Error("Backup attachments exceed the 2 GiB archive limit.");
+        }
+        return [name, part.read] as const;
+      }),
     );
     if (position !== stat.size) throw new Error("Backup contains unexpected data.");
+    const prepared = prepareWorkspaceImport(payload, mode, {
+      previewMerge: options.previewMerge,
+      readAttachment: (name) => {
+        const read = readers.get(name);
+        if (!read) throw new Error("A receipt is missing from the backup.");
+        return read();
+      },
+    });
+    const exportedAt = payload.exportedAt;
+    const receiptsCount = readers.size;
     return {
-      ...importWorkspace(payload, mode, options.preview, {
-        recovery: options.recovery,
-        checkpointAlreadySaved: options.checkpointAlreadySaved,
-        checkpointPassphrase: options.passphrase,
-        readAttachment: (name) => {
-          const read = readers.get(name);
-          if (!read) throw new Error("A receipt is missing from the backup.");
-          return read();
-        },
+      previewResult: { ...prepared.previewResult, exportedAt, receiptsCount },
+      commit: (commitOpts?: {
+        recovery?: boolean;
+        checkpointAlreadySaved?: boolean;
+        checkpointPassphrase?: string;
+      }) => ({
+        ...commitWorkspaceImport(prepared, {
+          recovery: commitOpts?.recovery ?? options.recovery,
+          checkpointAlreadySaved:
+            commitOpts?.checkpointAlreadySaved ?? options.checkpointAlreadySaved,
+          checkpointPassphrase:
+            commitOpts?.checkpointPassphrase ?? options.passphrase,
+        }),
+        exportedAt,
+        receiptsCount,
       }),
-      exportedAt: payload.exportedAt,
-      receiptsCount: readers.size,
+      close,
     };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+export function restoreBackupArchive(
+  filePath: string,
+  mode: RestoreMode,
+  options: {
+    preview?: boolean;
+    passphrase?: string;
+    recovery?: boolean;
+    checkpointAlreadySaved?: boolean;
+    maxAttachmentBytes?: number;
+    readLegacy?: (bytes: Buffer) => ExportDataPayload;
+  } = {},
+) {
+  const prepared = prepareRestoreBackupArchive(filePath, mode, {
+    ...options,
+    previewMerge: Boolean(options.preview && mode === "merge"),
+  });
+  try {
+    if (options.preview) return prepared.previewResult;
+    return prepared.commit();
   } finally {
-    fs.closeSync(handle);
+    prepared.close();
   }
 }

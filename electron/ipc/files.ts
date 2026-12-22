@@ -380,6 +380,8 @@ const receiptSelections = createSenderTokenStore<ReceiptSelectionPayload>({
   maxSize: 64,
   ttlMs: 5 * 60 * 1000,
   expiredMessage: "Select this receipt using the file picker again.",
+  maxTotalBytes: 64 * 1024 * 1024,
+  getBytes: (payload) => payload.bytes?.byteLength ?? 0,
 });
 
 /**

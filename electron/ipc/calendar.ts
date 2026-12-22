@@ -1490,6 +1490,12 @@ export async function openNativeLocalCalendar(
     const error = await new Promise((resolve) =>
       execFile("/usr/bin/open", ["-a", "Calendar"], resolve),
     );
+    if (!error) {
+      // Trigger two-way sync in background without blocking the open call
+      void syncNativeLocalCalendar(broadcast, incomingTaskTimeSlots, true).catch(
+        (syncError) => console.warn("Calendar sync failed:", syncError.message),
+      );
+    }
     return { success: !error, syncedFromMac: 0, pushedToMac: 0 };
   }
 
@@ -1513,13 +1519,6 @@ export async function openNativeLocalCalendar(
     } catch {
       openedSuccessfully = false;
     }
-  }
-
-  if (process.platform === "darwin") {
-    // Trigger two-way sync in background without blocking the open call
-    void syncNativeLocalCalendar(broadcast, incomingTaskTimeSlots, true).catch(
-      (error) => console.warn("Calendar sync failed:", error.message),
-    );
   }
 
   return {

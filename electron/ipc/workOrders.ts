@@ -142,7 +142,16 @@ export function listWorkOrders(
     return rows;
   }
   const vendorMap = new Map(related(query.map(o=>o.vendorId), ids=>
-    db.select().from(vendors).where(inArray(vendors.id,ids)).all()).map(v=>[v.id,v]));
+    db.select({
+      id: vendors.id,
+      name: vendors.name,
+      service: vendors.service,
+      email: vendors.email,
+      phone: vendors.phone,
+      billingAddress: vendors.billingAddress,
+      paymentDetails: vendors.paymentDetails,
+      iconType: vendors.iconType,
+    }).from(vendors).where(inArray(vendors.id,ids)).all()).map(v=>[v.id,v]));
   const taskMap = new Map(related(query.map(o=>o.taskId),ids=>
     db.select({id:tasks.id,title:tasks.title,clientId:tasks.clientId,clientName:tasks.clientName,deliveryUrl:tasks.deliveryUrl})
     .from(tasks).where(inArray(tasks.id,ids)).all()).map(t=>[t.id,t]));

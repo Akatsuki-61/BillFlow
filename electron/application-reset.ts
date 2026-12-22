@@ -9,11 +9,18 @@ const managedEntries = new Set([
   "receipts",
   "backups",
   "quarantined-drafts",
+  "updates",
+  "models",
   "appearance.json",
   "exchange-rates.json",
   "profiles.json",
   "profile-lockout.json",
   "window-state.json",
+  "apple-calendar-preferences.json",
+  "rolling-backup-error.txt",
+  "ai-config.json",
+  "quit-preferences.json",
+  "update-channel.json",
   "BillFlow.ics",
 ]);
 
@@ -33,7 +40,12 @@ export async function applyQueuedApplicationReset(
   await clearSession();
   for (const name of fs.readdirSync(directory)) {
     const targetName = name.replace(/\.[a-f0-9-]{36}\.tmp$/i, "");
-    if (managedEntries.has(targetName) || /^billflow\.db(?:$|[-.])/.test(name)) {
+    if (
+      managedEntries.has(targetName) ||
+      /^billflow\.db(?:$|[-.])/.test(name) ||
+      /^before-startup-restore-/.test(name) ||
+      /^\.billflow-restore-/.test(name)
+    ) {
       fs.rmSync(path.join(directory, name), {
         recursive: true,
         force: true,

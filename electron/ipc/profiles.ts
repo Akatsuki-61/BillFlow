@@ -19,6 +19,7 @@ import {
   getRootDatabasePath,
   getActiveProfileId,
   switchWorkspaceDatabase,
+  withProfileWorkspaceDb,
   deleteWorkspaceDatabaseFiles,
 } from "../db";
 import {
@@ -84,12 +85,22 @@ const nonEmptyPasswordSchema = z
     "Password cannot be whitespace only.",
   );
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const createProfileSchema = z.object({
   name: z.string().trim().min(1, "Profile name is required.").max(60),
   role: roleEnum.default("software-engineering"),
   subtitle: z.string().trim().max(80).optional(),
   businessName: z.string().trim().max(80).optional(),
-  email: z.string().trim().max(120).optional(),
+  email: z
+    .string()
+    .trim()
+    .max(120)
+    .refine(
+      (val) => val === "" || EMAIL_RE.test(val),
+      "Enter a valid email address.",
+    )
+    .optional(),
   avatar: avatarEnum.optional(),
   photoData: imageDataSchema,
   accent: accentEnum.optional(),
@@ -143,7 +154,16 @@ const completeOnboardingSchema = z.object({
     .trim()
     .min(1, "Your name or studio name is required.")
     .max(80),
-  email: z.string().trim().max(120).optional().default(""),
+  email: z
+    .string()
+    .trim()
+    .max(120)
+    .refine(
+      (val) => val === "" || EMAIL_RE.test(val),
+      "Enter a valid email address.",
+    )
+    .optional()
+    .default(""),
   defaultCurrency: currencyEnum.default("USD"),
   profiles: z.array(onboardingSlotSchema).min(1).max(MAX_PROFILES),
   guidedSetup: z.literal(true).optional(),
@@ -356,10 +376,7 @@ function provisionProfileWorkspace(options: {
   role: ProfileRole;
   seedRoleCatalog?: boolean;
 }) {
-  const prevProfileId = getActiveProfileId();
-  try {
-    switchWorkspaceDatabase(options.profileId);
-    const db = getDb();
+  withProfileWorkspaceDb(options.profileId, (db) => {
     const now = new Date().toISOString();
     const existingSetting = db
       .select()
@@ -426,11 +443,7 @@ function provisionProfileWorkspace(options: {
         }
       }
     }
-  } finally {
-    if (getActiveProfileId() !== prevProfileId) {
-      switchWorkspaceDatabase(prevProfileId);
-    }
-  }
+  });
 }
 
 export function ensureDefaultProfile(): void {
@@ -1061,9 +1074,11 @@ function completeOnboardingTransaction(
 export function registerProfileHandlers(
   broadcast: () => void,
   onWorkspaceUnlocked?: () => void,
+  onWorkspaceLocked?: () => void,
 ) {
   ipcMain.handle("profiles:lock", () => {
     lockProfileSession();
+    onWorkspaceLocked?.();
     broadcast();
     return { success: true };
   });

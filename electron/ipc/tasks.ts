@@ -40,6 +40,7 @@ import type {
 } from "../../src/types/workflow";
 import { AppError } from "./errors";
 import { scheduleBackgroundNativeCalendarSync } from "./calendar";
+import { chunkArray, parseClientSnapshot } from "./shared";
 
 function resolveDefaultAssignee(tx: Pick<ReturnType<typeof getDb>, "select">) {
   const bizName = tx
@@ -101,36 +102,52 @@ export function listTrashedTasks(): Array<TaskItem & { deletedAt: string }> {
 }
 
 function hydrateTaskRows(rows: (typeof tasks.$inferSelect)[]): TaskItem[] {
+  if (rows.length === 0) return [];
   const db = getDb();
-  const invoiceMap = new Map(
-    db
+  const taskIds = rows.map((row) => row.id);
+  const linkedInvoiceIds = [
+    ...new Set(rows.map((row) => row.invoiceId).filter((id): id is string => Boolean(id))),
+  ];
+  const invoiceMap = new Map<string, string>();
+  for (const chunk of chunkArray(linkedInvoiceIds)) {
+    for (const row of db
       .select({ id: invoices.id, code: invoices.code })
       .from(invoices)
-      .all()
-      .map((row) => [row.id, row.code]),
-  );
-  const children = db
-    .select({
-      id: subtasks.id,
-      taskId: subtasks.taskId,
-      title: subtasks.title,
-      completed: subtasks.completed,
-    })
-    .from(subtasks)
-    .all();
-  const childMap = new Map<string, typeof children>();
-  for (const child of children) {
-    const list = childMap.get(child.taskId) || [];
-    list.push(child);
-    childMap.set(child.taskId, list);
+      .where(inArray(invoices.id, chunk))
+      .all()) {
+      invoiceMap.set(row.id, row.code);
+    }
   }
-  const slots = new Map(
-    db
+  const childMap = new Map<
+    string,
+    Array<{ id: string; taskId: string; title: string; completed: boolean }>
+  >();
+  for (const chunk of chunkArray(taskIds)) {
+    for (const child of db
+      .select({
+        id: subtasks.id,
+        taskId: subtasks.taskId,
+        title: subtasks.title,
+        completed: subtasks.completed,
+      })
+      .from(subtasks)
+      .where(inArray(subtasks.taskId, chunk))
+      .all()) {
+      const list = childMap.get(child.taskId) || [];
+      list.push(child);
+      childMap.set(child.taskId, list);
+    }
+  }
+  const slots = new Map<string, typeof taskTimeSlots.$inferSelect>();
+  for (const chunk of chunkArray(taskIds)) {
+    for (const row of db
       .select()
       .from(taskTimeSlots)
-      .all()
-      .map((row) => [row.taskId, row]),
-  );
+      .where(inArray(taskTimeSlots.taskId, chunk))
+      .all()) {
+      slots.set(row.taskId, row);
+    }
+  }
   return rows.map((row) => ({
     ...row,
     startTime: slots.get(row.id)?.startTime ?? null,
@@ -150,6 +167,10 @@ function hydrateTaskRows(rows: (typeof tasks.$inferSelect)[]): TaskItem[] {
       completed: child.completed,
     })),
   }));
+}
+
+function getHydratedTask(id: string): TaskItem {
+  return hydrateTaskRows([getTask(id)])[0];
 }
 
 function getTask(id: string) {
@@ -177,7 +198,7 @@ export function createTask(input: TaskCreateInput): TaskItem {
         "REQUEST_CONFLICT",
         "This task request was already saved with different details. Reopen it before editing.",
       );
-    return listTasks().find((t) => t.id === value.id)!;
+    return getHydratedTask(value.id);
   }
   db.transaction((tx) => {
     const client = value.clientId
@@ -217,7 +238,7 @@ export function createTask(input: TaskCreateInput): TaskItem {
       })
       .run();
   });
-  return listTasks().find((t) => t.id === value.id)!;
+  return getHydratedTask(value.id);
 }
 
 export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
@@ -359,7 +380,7 @@ export function updateTask(idInput: string, input: TaskPatchInput): TaskItem {
           .run();
     }
   });
-  return listTasks().find((t) => t.id === id)!;
+  return getHydratedTask(id);
 }
 
 export function deleteTasks(input: string[]) {
@@ -571,21 +592,6 @@ function qualifyingInvoice(id: string) {
       "Recorded payments have not met the required advance.",
     );
   return { invoice, received };
-}
-
-function parseClientSnapshot(
-  raw: string | null,
-): { name?: string; driveUrl?: string } | undefined {
-  if (!raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as { name?: string; driveUrl?: string };
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export function pendingTracking(): TrackingOffer[] {

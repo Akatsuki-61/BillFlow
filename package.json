@@ -21,13 +21,13 @@
     "db:generate": "drizzle-kit generate",
     "dist": "npm run build && electron-builder --config.forceCodeSigning=true",
     "dist:win": "npm run build && electron-builder --config.forceCodeSigning=true --win",
-    "dist:mac": "npm run build && electron-builder --config.forceCodeSigning=true --mac --arm64 --x64",
+    "dist:mac": "npm run build && electron-builder --config.forceCodeSigning=true --mac --arm64",
     "dist:mac:arm64": "npm run build && electron-builder --config.forceCodeSigning=true --mac --arm64",
     "prepare:native": "electron-builder install-app-deps",
     "postinstall": "electron-builder install-app-deps",
     "test:desktop": "playwright test --config playwright.config.ts",
-    "pack:mac": "npm run build && electron-builder --mac --arm64 --dir --config.directories.output=release/preview-${npm_package_version} && codesign --force --deep --sign - release/preview-${npm_package_version}/mac-arm64/BillFlow.app",
-    "pack:mac:test": "npm run build && electron-builder --mac --arm64 --dir --config.directories.output=release/test-${npm_package_version} --config.electronFuses.enableNodeCliInspectArguments=true && codesign --force --deep --sign - release/test-${npm_package_version}/mac-arm64/BillFlow.app"
+    "pack:mac": "npm run build && electron-builder --mac --arm64 --dir --config.directories.output=release/preview-${npm_package_version}",
+    "pack:mac:test": "npm run build && electron-builder --mac --arm64 --dir --config.directories.output=release/test-${npm_package_version} --config.electronFuses.enableNodeCliInspectArguments=true"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

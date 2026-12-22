@@ -21,7 +21,11 @@ import {
   getSqlite,
 } from "./db";
 import { settings } from "./db/schema";
-import { restoreBackupArchive, writeBackupArchiveInBackground } from "./backup-archive";
+import {
+  prepareRestoreBackupArchive,
+  restoreBackupArchive,
+  writeBackupArchiveInBackground,
+} from "./backup-archive";
 import { getOrCreateSettings, readBackupState, updateSettings } from "./ipc/settings";
 import { workspaceCheckpointPath } from "./backup";
 import { recordActivity } from "./workspace-activity";
@@ -612,28 +616,33 @@ export function registerEncryptedBackupHandlers(
       const selection = encryptedSelections.resolve(event.sender, parsedToken, {
         validateUuid: true,
       });
-      let checkpointAlreadySaved = false;
+      let res;
       if (parsedMode === "replace") {
         const key = backupPassphraseSchema.parse(passphrase);
-        restoreEncryptedBackupFile(selection.filePath, key, "replace", {
-          preview: true,
+        const prepared = prepareRestoreBackupArchive(selection.filePath, "replace", {
+          passphrase: key,
+          readLegacy: (bytes) => decryptBackupPayload(bytes, key),
         });
-        const revision = readBackupState().revision;
-        await writeBackupArchiveInBackground(workspaceCheckpointPath(true), key);
-        selection.workspace.assertCurrent();
-        if (readBackupState().revision !== revision) {
-          throw new Error(
-            "The workspace changed while making the safety backup. Try restoring again.",
-          );
+        try {
+          const revision = readBackupState().revision;
+          await writeBackupArchiveInBackground(workspaceCheckpointPath(true), key);
+          selection.workspace.assertCurrent();
+          if (readBackupState().revision !== revision) {
+            throw new Error(
+              "The workspace changed while making the safety backup. Try restoring again.",
+            );
+          }
+          res = prepared.commit({ checkpointAlreadySaved: true });
+        } finally {
+          prepared.close();
         }
-        checkpointAlreadySaved = true;
+      } else {
+        res = restoreEncryptedBackupFile(
+          selection.filePath,
+          passphrase,
+          parsedMode,
+        );
       }
-      const res = restoreEncryptedBackupFile(
-        selection.filePath,
-        passphrase,
-        parsedMode,
-        { checkpointAlreadySaved },
-      );
       encryptedSelections.delete(parsedToken);
       broadcastDataChanged();
       return res;

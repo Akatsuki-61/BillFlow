@@ -1,4 +1,3 @@
-import { ipcMain } from "../security";
 import { getDb } from "../db";
 import { clients, invoices } from "../db/schema";
 import { parseClientSnapshot } from "./shared";
@@ -72,8 +71,4 @@ export function getDashboardSummary(
     outstandingByCurrency,
     recentInvoices,
   };
-}
-
-export function registerDashboardHandlers() {
-  ipcMain.handle("dashboard:summary", () => getDashboardSummary());
 }

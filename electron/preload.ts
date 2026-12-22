@@ -166,14 +166,12 @@ if (process.isMainFrame && trustedDocument) {
       create: ipc("clients:create"),
       update: ipc("clients:update"),
       remove: ipc("clients:remove"),
-      listTrash: ipc("clients:trashList"),
       trash: ipc("clients:trash"),
       restore: ipc("clients:restore"),
       purgeTrash: ipc("clients:purgeTrash"),
     },
     invoices: {
       setStatuses: ipc("invoices:setStatuses"),
-      listTrash: ipc("invoices:trashList"),
       trash: ipc("invoices:trash"),
       restore: ipc("invoices:restore"),
       purgeTrash: ipc("invoices:purgeTrash"),
@@ -223,7 +221,6 @@ if (process.isMainFrame && trustedDocument) {
       remove: ipc("catalog:remove"),
       bulkImport: ipc("catalog:bulkImport"),
     },
-    dashboard: { summary: ipc("dashboard:summary") },
     settings: {
       exportCsv: ipc("settings:exportCsv"),
       saveBackup: ipc("settings:saveBackup"),

@@ -321,4 +321,52 @@ describe("GitHub Releases App Updater", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("discards stale concurrent update checks so the newer check wins", async () => {
+    let resolveFirst!: (res: Response) => void;
+    let call = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        call += 1;
+        if (call === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            tag_name: "v0.9.0",
+            name: "BillFlow v0.9.0",
+            body: "Newer check",
+            html_url: "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.9.0",
+            published_at: "2026-12-03T00:00:00Z",
+            assets: SAMPLE_ASSETS,
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    const firstPromise = checkForUpdates("stable");
+    const secondPromise = checkForUpdates("stable");
+    const second = await secondPromise;
+    expect(second.latestVersion).toBe("0.9.0");
+
+    resolveFirst(
+      new Response(
+        JSON.stringify({
+          tag_name: "v0.5.0",
+          name: "BillFlow v0.5.0",
+          body: "Stale check",
+          html_url: "https://github.com/Akatsuki-61/BillFlow/releases/tag/v0.5.0",
+          published_at: "2026-12-01T00:00:00Z",
+          assets: SAMPLE_ASSETS,
+        }),
+        { status: 200 },
+      ),
+    );
+    const first = await firstPromise;
+    expect(first.latestVersion).toBe("0.9.0");
+  });
 });

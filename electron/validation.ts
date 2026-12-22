@@ -296,7 +296,7 @@ export const updateSettingsSchema = z.object({
   defaultDueDays: z.number().int().min(0).max(365).optional(),
   defaultTaxRate: z.number().min(0).max(100).optional(),
   defaultNotes: z.string().trim().max(1000).nullable().optional(),
-  defaultInvoiceTemplate: invoiceTemplateEnum.optional(),
+  defaultInvoiceTemplate: invoiceTemplateEnum.nullable().optional(),
   dateFormat: z.enum(["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY"]).optional(),
   currencyDisplay: z.enum(["symbol", "code"]).optional(),
   pdfExportDirectory: absolutePathField("Choose an absolute export folder"),
@@ -389,7 +389,10 @@ export const payableItemSchema = newInvoiceItemSchema.pick({
 export const payableVendorSchema = z.object({
   name: z.string().trim().min(1, "Enter a vendor name.").max(120),
   service: z.string().trim().max(160).nullable().optional(),
-  email: z.string().trim().max(120).email().nullable().optional(),
+  email: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z.string().trim().max(120).email().nullable().optional(),
+  ),
   phone: z.string().trim().max(40).nullable().optional(),
   billingAddress: clientContactFields.billingAddress,
   paymentDetails: vendorContactFields.paymentDetails,

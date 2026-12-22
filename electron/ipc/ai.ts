@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BrowserWindow } from "electron";
 import { ipcMain } from "../security";
 import { getDb } from "../db";
+import { captureWorkspace } from "../workspace-session";
 import { clients as clientsTable, catalogItems as catalogTable } from "../db/schema";
 import type {
   AiCaptureIntent,
@@ -158,6 +159,7 @@ function loadActiveCatalogForMatching(): CatalogMatchCandidate[] {
 export async function extractInvoiceFromMessage(
   rawInput: AiExtractionInput,
 ): Promise<AiExtractedInvoiceDraft> {
+  const workspace = captureWorkspace();
   const startedAt = Date.now();
   const input = extractInputSchema.parse(rawInput);
   const warnings: string[] = [];
@@ -169,6 +171,7 @@ export async function extractInvoiceFromMessage(
   if (input.imageBase64 && input.imageBase64.trim().length > 0) {
     sourceKind = "image";
     const ocr = await runLocalOcr(input.imageBase64);
+    workspace.assertCurrent();
     ocrText = ocr.text;
     if (!ocr.text) {
       throw new Error(
@@ -183,6 +186,7 @@ export async function extractInvoiceFromMessage(
     combinedText = combinedText ? `${combinedText}\n\n${ocr.text}` : ocr.text;
   }
 
+  workspace.assertCurrent();
   const clientCandidates = loadActiveClientsForMatching();
   const catalogCandidates = loadActiveCatalogForMatching();
 
@@ -216,6 +220,7 @@ export async function extractInvoiceFromMessage(
         cfg.ollamaUrl,
         cfg.ollamaModel,
       );
+      workspace.assertCurrent();
       if (llm && llm.items.length > 0) {
         engineUsed = "ollama";
         items = llm.items;
@@ -251,9 +256,7 @@ export async function extractInvoiceFromMessage(
   // Uses Enhanced Pack (BGE-Base v1.5 + DeBERTa-v3 NLI) when active & downloaded, otherwise bundled Standard MiniLM.
   let intent: { intent: AiCaptureIntent; confidence: number; reason: string };
   const shouldUseEnhancedNeural =
-    isEnhancedModelDownloaded() &&
-    (requestedTier === "enhanced" ||
-      (requestedTier === "ollama" && engineUsed === "ollama"));
+    isEnhancedModelDownloaded() && requestedTier === "enhanced";
 
   if (shouldUseEnhancedNeural) {
     try {
@@ -327,6 +330,8 @@ export async function extractInvoiceFromMessage(
     );
   }
 
+  workspace.assertCurrent();
+
   return {
     sourceKind,
     ocrText,
@@ -349,11 +354,11 @@ export async function extractInvoiceFromMessage(
   };
 }
 
-function resolveScanImageDataUrl(
+function resolveScanImageInput(
   imageBase64: string | undefined,
   stagedToken: string | undefined,
   sender?: Electron.WebContents,
-): string {
+): string | Buffer {
   if (imageBase64 && imageBase64.trim()) return imageBase64;
   if (stagedToken && sender) {
     const staged = peekStagedAttachmentBytes(sender, stagedToken);
@@ -362,7 +367,7 @@ function resolveScanImageDataUrl(
         "Automatic OCR scanning supports PNG, JPEG, and WebP images. PDFs can still be attached directly.",
       );
     }
-    return `data:${staged.mimeType};base64,${staged.bytes.toString("base64")}`;
+    return staged.bytes;
   }
   throw new Error("No readable image was provided for scanning.");
 }
@@ -373,12 +378,12 @@ export async function scanPaymentSlip(
 ): Promise<AiPaymentSlipScanResult> {
   const startedAt = Date.now();
   const input = paymentSlipScanSchema.parse(rawInput);
-  const dataUrl = resolveScanImageDataUrl(
+  const imageInput = resolveScanImageInput(
     input.imageBase64,
     input.stagedToken,
     sender,
   );
-  const ocr = await runLocalOcr(dataUrl);
+  const ocr = await runLocalOcr(imageInput);
   if (!ocr.text) {
     throw new Error(
       "No readable text was found on this payment slip. Try a clearer image or enter the payment manually.",
@@ -423,12 +428,12 @@ export async function scanExpenseReceipt(
 
   let ocrText = (input.text || "").trim();
   if (input.imageBase64 || input.stagedToken) {
-    const dataUrl = resolveScanImageDataUrl(
+    const imageInput = resolveScanImageInput(
       input.imageBase64,
       input.stagedToken,
       sender,
     );
-    const ocr = await runLocalOcr(dataUrl);
+    const ocr = await runLocalOcr(imageInput);
     if (!ocr.text && !ocrText) {
       throw new Error(
         "No readable text was found on this receipt. Try a clearer photo or enter the expense manually.",

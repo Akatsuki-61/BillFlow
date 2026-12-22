@@ -13,32 +13,18 @@ import { vendors, clients, workOrders, tasks } from "../db/schema";
 import { newVendorSchema, vendorPatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError } from "./errors";
-import { purgeTableTrash, setTableTrash } from "./shared";
+import { chunkArray, purgeTableTrash, setTableTrash } from "./shared";
 import {
   VendorItem,
   NewVendorInput,
   VendorPatchInput,
 } from "../../src/types/outsourcing";
 
-export function listVendors(trash = false): VendorItem[] {
-  const db = getDb();
-  const allVendors = db
-    .select()
-    .from(vendors)
-    .where(trash ? isNotNull(vendors.trashedAt) : isNull(vendors.trashedAt))
-    .orderBy(desc(vendors.createdAt))
-    .all();
-
-  const allClients = db
-    .select({ id: clients.id, name: clients.name })
-    .from(clients)
-    .all();
-  const clientMap = new Map<string, string>();
-  for (const c of allClients) {
-    clientMap.set(c.id, c.name);
-  }
-
-  return allVendors.map((v) => ({
+function mapVendorRow(
+  v: typeof vendors.$inferSelect,
+  clientMap: Map<string, string>,
+): VendorItem {
+  return {
     id: v.id,
     archivedAt: v.archivedAt,
     name: v.name,
@@ -59,7 +45,60 @@ export function listVendors(trash = false): VendorItem[] {
     notes: v.notes,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
-  }));
+  };
+}
+
+function getVendorById(id: string): VendorItem {
+  const db = getDb();
+  const row = db
+    .select()
+    .from(vendors)
+    .where(and(eq(vendors.id, id), isNull(vendors.trashedAt)))
+    .get();
+  if (!row) throw new AppError("NOT_FOUND", "Vendor not found");
+  const clientMap = new Map<string, string>();
+  if (row.linkedClientId && !row.linkedClientName) {
+    const client = db
+      .select({ id: clients.id, name: clients.name })
+      .from(clients)
+      .where(eq(clients.id, row.linkedClientId))
+      .get();
+    if (client) clientMap.set(client.id, client.name);
+  }
+  return mapVendorRow(row, clientMap);
+}
+
+export function listVendors(trash = false): VendorItem[] {
+  const db = getDb();
+  const allVendors = db
+    .select()
+    .from(vendors)
+    .where(trash ? isNotNull(vendors.trashedAt) : isNull(vendors.trashedAt))
+    .orderBy(desc(vendors.createdAt))
+    .all();
+
+  if (allVendors.length === 0) return [];
+
+  const linkedClientIds = [
+    ...new Set(
+      allVendors
+        .filter((v) => v.linkedClientId && !v.linkedClientName)
+        .map((v) => v.linkedClientId as string),
+    ),
+  ];
+  const clientMap = new Map<string, string>();
+  for (const chunk of chunkArray(linkedClientIds)) {
+    const matched = db
+      .select({ id: clients.id, name: clients.name })
+      .from(clients)
+      .where(inArray(clients.id, chunk))
+      .all();
+    for (const c of matched) {
+      clientMap.set(c.id, c.name);
+    }
+  }
+
+  return allVendors.map((v) => mapVendorRow(v, clientMap));
 }
 
 /**
@@ -72,6 +111,20 @@ export function setVendorTrash(
 ): { success: boolean } {
   return setTableTrash(vendors, idsInput, trash, "Vendor not found.");
 }
+
+const blankToNull = (value: string | null | undefined): string | null =>
+  typeof value === "string" && value.trim() === "" ? null : (value ?? null);
+
+const VENDOR_NULLABLE_TEXT_FIELDS = new Set([
+  "email",
+  "phone",
+  "billingAddress",
+  "paymentDetails",
+  "linkedClientId",
+  "linkedClientName",
+  "payoutDueDate",
+  "notes",
+]);
 
 export function purgeTrashedVendors(
   idsInput: string[],
@@ -93,10 +146,10 @@ export function purgeTrashedVendors(
             vendorSnapshot: wo.vendorSnapshot ?? {
               name: existing.name,
               service: existing.service,
-              email: existing.email,
-              phone: existing.phone,
-              billingAddress: existing.billingAddress,
-              paymentDetails: existing.paymentDetails,
+              email: blankToNull(existing.email),
+              phone: blankToNull(existing.phone),
+              billingAddress: blankToNull(existing.billingAddress),
+              paymentDetails: blankToNull(existing.paymentDetails),
             },
           })
           .where(eq(workOrders.id, wo.id))
@@ -175,7 +228,7 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
       .run();
 
     broadcastDataChanged();
-    return listVendors().find((v) => v.id === id)!;
+    return getVendorById(id);
   });
 
   ipcMain.handle(
@@ -211,7 +264,10 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
       const updateData: Record<string, unknown> = { updatedAt: now };
       for (const [k, v] of Object.entries(validated)) {
         if (v !== undefined) {
-          updateData[k] = k === "paymentDetails" ? v || null : v;
+          updateData[k] =
+            VENDOR_NULLABLE_TEXT_FIELDS.has(k) && typeof v === "string"
+              ? blankToNull(v)
+              : v;
         }
       }
 
@@ -245,7 +301,7 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
       });
 
       broadcastDataChanged();
-      return listVendors().find((v) => v.id === id)!;
+      return getVendorById(id);
     },
   );
 
@@ -287,7 +343,7 @@ export function registerVendorHandlers(broadcastDataChanged: () => void) {
         .run();
 
       broadcastDataChanged();
-      return listVendors().find((v) => v.id === id)!;
+      return getVendorById(id);
     },
   );
 

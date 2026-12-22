@@ -667,3 +667,38 @@ it("keeps Apple Calendar choices per workspace and removes only imported copies 
   calendar.saveAppleCalendarPreferences({ ...preference, calendarIds: [], includeDetails: false });
   expect(calendar.listCalendarEvents().map((event) => event.title)).toEqual(["Local event"]);
 });
+
+it("accepts blank vendor email and null default_invoice_template on restore", async () => {
+  const { exportWorkspace, importWorkspace } = await import("../backup");
+  const { payableVendorSchema } = await import("../validation");
+  expect(payableVendorSchema.parse({ name: "Vendor", email: "" }).email).toBeNull();
+  const payload = exportWorkspace();
+  if (payload.records?.settings?.[0]) {
+    payload.records.settings[0].default_invoice_template = null;
+  }
+  expect(() => importWorkspace(payload, "replace", true)).not.toThrow();
+});
+
+it("rejects streamed backup archives exceeding the aggregate attachment budget", async () => {
+  const { copyReceiptBytes } = await import("../ipc/files");
+  const { writeBackupArchive, restoreBackupArchive } = await import("../backup-archive");
+  const { randomUUID } = await import("node:crypto");
+  const expense = createExpense({
+    merchant: "Budget test",
+    category: "SOFTWARE",
+    amountCents: 100,
+    currency: "USD",
+    incurredAt: "2026-11-30",
+  });
+  copyReceiptBytes(
+    { type: "expense", id: expense.id },
+    Buffer.from("%PDF-1.7\n0123456789"),
+    "receipt.pdf",
+    randomUUID(),
+  );
+  const archive = path.join(directory, "over-budget.billflowbak");
+  writeBackupArchive(archive);
+  expect(() =>
+    restoreBackupArchive(archive, "replace", { preview: true, maxAttachmentBytes: 10 }),
+  ).toThrow(/exceed the 2 GiB archive limit/i);
+});

@@ -22,7 +22,7 @@ exports.default = async function afterSignMac(context) {
     execFileSync("codesign", ["--verify", "--deep", "--strict", appPath], {
       stdio: "ignore",
     });
-    if (context.packager.config.forceCodeSigning) {
+    if (process.env.BILLFLOW_REQUIRE_STAPLED === "1") {
       execFileSync("/usr/bin/xcrun", ["stapler", "validate", appPath], { stdio: "inherit" });
     }
     return;

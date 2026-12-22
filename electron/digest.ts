@@ -80,7 +80,8 @@ export function computeFinancialDigest(
                 WHERE p.work_order_id = w.id AND p.voided_at IS NULL
               ), 0)) AS remaining_cents
        FROM work_orders w
-       WHERE w.payout_due_date IS NOT NULL
+       WHERE w.trashed_at IS NULL
+         AND w.payout_due_date IS NOT NULL
          AND w.payout_due_date <> ''
          AND w.payout_due_date <= ?`,
     )
@@ -160,17 +161,31 @@ export function computeFinancialDigest(
   };
 }
 
+export function countOverdueInvoices(
+  today = localDateKey(new Date()),
+): number {
+  const row = getSqlite()
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM invoices
+       WHERE trashed_at IS NULL
+         AND status <> 'DRAFT'
+         AND (amount_cents - paid_cents) > 0
+         AND (status = 'OVERDUE' OR (due_date IS NOT NULL AND due_date < ?))`,
+    )
+    .get(today) as { count: number } | undefined;
+  return row?.count ?? 0;
+}
+
 export function syncAppBadgeCount(options?: {
   tray?: Tray | null;
   today?: string;
 }): number {
   const unlocked = isWorkspaceUnlocked();
-  const count = unlocked
-    ? computeFinancialDigest(options?.today).badgeCount
-    : 0;
+  const count = unlocked ? countOverdueInvoices(options?.today) : 0;
   try {
-    if (desktopNotificationsEnabled() && typeof app?.setBadgeCount === "function") {
-      app.setBadgeCount(count);
+    if (typeof app?.setBadgeCount === "function") {
+      app.setBadgeCount(desktopNotificationsEnabled() ? count : 0);
     }
   } catch {
     // Ignore badge API errors on unsupported Linux desktop environments

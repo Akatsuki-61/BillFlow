@@ -1,6 +1,6 @@
 import { reclaimUnreferencedReceipts } from "../receipt-cleanup";
 import { ipcMain } from "../security";
-import { eq, desc, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, isNull, isNotNull, and, inArray } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { getDb } from "../db";
@@ -8,13 +8,57 @@ import { expenses, attachments } from "../db/schema";
 import { newExpenseSchema, expensePatchSchema } from "../validation";
 import { recordId } from "../workflow-validation";
 import { AppError } from "./errors";
-import { purgeTableTrash, setTableTrash } from "./shared";
+import { chunkArray, purgeTableTrash, setTableTrash } from "./shared";
 import type {
   ExpenseItem,
   NewExpenseInput,
   ExpensePatchInput,
 } from "../../src/types/expenses";
 import type { Currency } from "../../src/types/billing";
+
+function mapExpenseRow(
+  exp: typeof expenses.$inferSelect,
+  atts: (typeof attachments.$inferSelect)[],
+): ExpenseItem {
+  return {
+    id: exp.id,
+    invoiceId: exp.invoiceId || null,
+    merchant: exp.merchant,
+    description: exp.description,
+    category: exp.category,
+    amountCents: exp.amountCents,
+    currency: exp.currency as Currency,
+    incurredAt: exp.incurredAt,
+    deductible: Boolean(exp.deductible),
+    createdAt: exp.createdAt,
+    attachments: atts.map((att) => ({
+      id: att.id,
+      paymentId: att.paymentId,
+      expenseId: att.expenseId,
+      payoutId: att.payoutId,
+      originalName: att.originalName,
+      mimeType: att.mimeType,
+      sizeBytes: att.sizeBytes,
+      createdAt: att.createdAt,
+    })),
+  };
+}
+
+function getExpenseById(id: string): ExpenseItem {
+  const db = getDb();
+  const row = db
+    .select()
+    .from(expenses)
+    .where(and(eq(expenses.id, id), isNull(expenses.trashedAt)))
+    .get();
+  if (!row) throw new AppError("NOT_FOUND", "Expense record not found.");
+  const atts = db
+    .select()
+    .from(attachments)
+    .where(eq(attachments.expenseId, id))
+    .all();
+  return mapExpenseRow(row, atts);
+}
 
 export function listExpenses(
   filter?: {
@@ -27,58 +71,42 @@ export function listExpenses(
   const allExpenses = db
     .select()
     .from(expenses)
-    .where(trash ? isNotNull(expenses.trashedAt) : isNull(expenses.trashedAt))
+    .where(
+      and(
+        trash ? isNotNull(expenses.trashedAt) : isNull(expenses.trashedAt),
+        filter?.category && filter.category !== "All Categories"
+          ? eq(expenses.category, filter.category)
+          : undefined,
+        filter?.invoiceId ? eq(expenses.invoiceId, filter.invoiceId) : undefined,
+      ),
+    )
     .orderBy(desc(expenses.incurredAt), desc(expenses.createdAt))
     .all();
 
-  const allAttachments = db.select().from(attachments).all();
-  const attachmentsByExpenseId = new Map<string, typeof allAttachments>();
+  if (allExpenses.length === 0) return [];
 
-  for (const att of allAttachments) {
-    if (att.expenseId) {
-      const list = attachmentsByExpenseId.get(att.expenseId) || [];
-      list.push(att);
-      attachmentsByExpenseId.set(att.expenseId, list);
+  const attachmentsByExpenseId = new Map<
+    string,
+    (typeof attachments.$inferSelect)[]
+  >();
+  for (const chunk of chunkArray(allExpenses.map((exp) => exp.id))) {
+    const chunkAttachments = db
+      .select()
+      .from(attachments)
+      .where(inArray(attachments.expenseId, chunk))
+      .all();
+    for (const att of chunkAttachments) {
+      if (att.expenseId) {
+        const list = attachmentsByExpenseId.get(att.expenseId) || [];
+        list.push(att);
+        attachmentsByExpenseId.set(att.expenseId, list);
+      }
     }
   }
 
-  return allExpenses
-    .filter((exp) => {
-      if (
-        filter?.category &&
-        filter.category !== "All Categories" &&
-        exp.category !== filter.category
-      )
-        return false;
-      if (filter?.invoiceId && exp.invoiceId !== filter.invoiceId) return false;
-      return true;
-    })
-    .map((exp) => {
-      const atts = (attachmentsByExpenseId.get(exp.id) || []).map((att) => ({
-        id: att.id,
-        paymentId: att.paymentId,
-        expenseId: att.expenseId,
-        payoutId: att.payoutId,
-        originalName: att.originalName,
-        mimeType: att.mimeType,
-        sizeBytes: att.sizeBytes,
-        createdAt: att.createdAt,
-      }));
-
-      return {
-        id: exp.id,
-        invoiceId: exp.invoiceId || null,
-        merchant: exp.merchant,
-        description: exp.description,
-        category: exp.category,
-        amountCents: exp.amountCents,
-        currency: exp.currency as Currency,
-        incurredAt: exp.incurredAt,
-        deductible: Boolean(exp.deductible),
-        createdAt: exp.createdAt,
-        attachments: atts,
-      };
-    });
+  return allExpenses.map((exp) =>
+    mapExpenseRow(exp, attachmentsByExpenseId.get(exp.id) || []),
+  );
 }
 
 export function createExpense(
@@ -189,7 +217,7 @@ export function updateExpense(
     if (broadcast) broadcast();
   }
 
-  return listExpenses().find((e) => e.id === id)!;
+  return getExpenseById(id);
 }
 
 export function setExpenseTrash(

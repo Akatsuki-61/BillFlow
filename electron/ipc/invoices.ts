@@ -48,6 +48,7 @@ import {
   parseBusinessSnapshot,
   parseClientSnapshot,
   purgeTableTrash,
+  resolveOrCreateClientInTx,
   setTableTrash,
 } from "./shared";
 import { generateInvoiceHtmlPdfBuffer } from "../pdf-generator";
@@ -721,63 +722,21 @@ export function createInvoiceInTx(
       );
     }
 
-    let clientId = value.clientId;
-    let client: typeof clients.$inferSelect | undefined;
-    let clientSnapshotStr: string | null = null;
-
-    if (value.newClient) {
-      if (value.saveAsPermanentClient !== false) {
-        clientId = crypto.randomUUID();
-        tx.insert(clients)
-          .values({ id: clientId, ...value.newClient })
-          .run();
-        client = tx
-          .select()
-          .from(clients)
-          .where(eq(clients.id, clientId))
-          .get();
-        clientSnapshotStr = client ? buildClientSnapshot(client) : null;
-      } else {
-        // Temporary client: keep clientId null, preserve details in clientSnapshot
-        clientId = undefined;
-        clientSnapshotStr = JSON.stringify({
-          name: value.newClient.name,
-          email: value.newClient.email,
-          contactPerson: value.newClient.contactPerson || value.newClient.name,
-          phone: value.newClient.phone || null,
-          whatsappPhone: value.newClient.whatsappPhone,
-          billingAddress: value.newClient.billingAddress,
-          driveUrl: value.newClient.driveUrl || null,
-          category: value.newClient.category || "Enterprise",
-          currency: value.newClient.currency || value.currency,
-        });
-      }
-    } else if (clientId) {
-      client = tx.select().from(clients).where(eq(clients.id, clientId)).get();
-      if (!client) {
-        throw new AppError(
-          "CLIENT_NOT_FOUND",
-          "The specified client does not exist.",
-        );
-      }
-      clientSnapshotStr = buildClientSnapshot(client);
-    } else {
-      throw new AppError(
-        "CLIENT_NOT_FOUND",
-        "The specified client does not exist.",
-      );
-    }
-
-    if (client?.trashedAt)
-      throw new AppError(
-        "CLIENT_TRASHED",
-        "Restore this client from Trash before assigning an invoice.",
-      );
-    if (client?.archivedAt)
-      throw new AppError(
-        "CLIENT_ARCHIVED",
-        "Restore this client before creating a new invoice.",
-      );
+    const { clientId, client, clientSnapshotStr } = resolveOrCreateClientInTx(
+      tx,
+      {
+        clientId: value.clientId,
+        newClient: value.newClient,
+        saveAsPermanentClient: value.saveAsPermanentClient,
+        currency: value.currency,
+        requireClient: true,
+        messages: {
+          notFound: "The specified client does not exist.",
+          trashed: "Restore this client from Trash before assigning an invoice.",
+          archived: "Restore this client before creating a new invoice.",
+        },
+      },
+    );
     const taskIds = [
       ...(value.linkedTaskIds || []),
       ...(value.items || []).flatMap((item) =>
@@ -1391,7 +1350,12 @@ export function settleInvoiceStatus(
         "Reverse or correct recorded payments before moving this invoice to Draft.",
       );
     const advance = invoice.advanceCents;
-    if (status === "ADVANCE_PAID" && !advance && paid < invoice.amountCents)
+    if (
+      requireExactStatus &&
+      status === "ADVANCE_PAID" &&
+      !advance &&
+      paid < invoice.amountCents
+    )
       throw new AppError("STATUS_CONFLICT", "Set the agreed advance in Edit Details first.");
     const target =
       recordMissing && status === "PAID"
@@ -1781,9 +1745,6 @@ export function registerInvoiceHandlers(broadcastDataChanged: () => void) {
       prepareInvoiceShare(id, template),
   );
 
-  ipcMain.handle("invoices:trashList", () =>
-    listInvoicesWithClient(undefined, true),
-  );
   for (const trash of [true, false]) {
     ipcMain.handle(
       trash ? "invoices:trash" : "invoices:restore",

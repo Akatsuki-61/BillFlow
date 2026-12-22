@@ -455,6 +455,33 @@ function selectTargetRelease(
   return published.find((release) => !release.prerelease) ?? null;
 }
 
+let checkSeq = 0;
+
+function removeCorruptRegularFile(filePath: string) {
+  try {
+    const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+    if (stat?.isFile()) fs.rmSync(filePath, { force: true });
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+async function reuseVerifiedCachedAsset(
+  filePath: string | null | undefined,
+  asset: AppUpdateAsset | null,
+): Promise<string | null> {
+  if (!filePath || !asset) return null;
+  const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return null;
+  try {
+    await verifyDownloadedAssetIntegrity(filePath, asset);
+    return filePath;
+  } catch {
+    removeCorruptRegularFile(filePath);
+    return null;
+  }
+}
+
 export async function checkForUpdates(
   requestedChannel?: AppUpdateChannel,
 ): Promise<AppUpdateStatus> {
@@ -464,6 +491,7 @@ export async function checkForUpdates(
   ) {
     return getUpdateStatus();
   }
+  const seq = ++checkSeq;
 
   const parsedOverride =
     requestedChannel !== undefined
@@ -508,6 +536,7 @@ export async function checkForUpdates(
       },
       signal: AbortSignal.timeout(15_000),
     });
+    if (seq !== checkSeq) return getUpdateStatus();
 
     const checkedAt = new Date().toISOString();
 
@@ -534,6 +563,7 @@ export async function checkForUpdates(
     const payload = (await response.json()) as
       | GitHubReleasePayload
       | GitHubReleasePayload[];
+    if (seq !== checkSeq) return getUpdateStatus();
     const release = Array.isArray(payload)
       ? selectTargetRelease(channel, payload)
       : payload;
@@ -581,17 +611,19 @@ export async function checkForUpdates(
 
     const asset = selectReleaseAsset(release.assets || []);
     const sameChannelAsCache = previousChannel === channel;
-    const existingDownloaded =
+    const candidateCached =
       sameChannelAsCache &&
       asset &&
       updateStatus.downloadedFilePath &&
-      fs.existsSync(updateStatus.downloadedFilePath) &&
       path.basename(updateStatus.downloadedFilePath) ===
-        path.basename(asset.name) &&
-      (asset.sizeBytes === 0 ||
-        fs.statSync(updateStatus.downloadedFilePath).size === asset.sizeBytes)
+        path.basename(asset.name)
         ? updateStatus.downloadedFilePath
         : null;
+    const existingDownloaded = await reuseVerifiedCachedAsset(
+      candidateCached,
+      asset,
+    );
+    if (seq !== checkSeq) return getUpdateStatus();
 
     if (existingDownloaded) {
       return setStatus({
@@ -639,6 +671,7 @@ export async function checkForUpdates(
       lastCheckedAt: checkedAt,
     });
   } catch (err) {
+    if (seq !== checkSeq) return getUpdateStatus();
     const msg =
       err instanceof Error
         ? err.message
@@ -667,18 +700,16 @@ export async function downloadUpdate(): Promise<AppUpdateStatus> {
   const safeName = path.basename(asset.name).replace(/[^A-Za-z0-9._ -]/g, "_");
   const destination = path.join(getUpdatesDirectory(), safeName);
 
-  // Reuse a complete download. The publisher is verified again at install time.
-  if (
-    fs.existsSync(destination) &&
-    asset.sizeBytes > 0 &&
-    fs.statSync(destination).size === asset.sizeBytes
-  ) {
+  // Reuse a complete download only if it is a regular file and passes integrity checks.
+  const cachedDestination = await reuseVerifiedCachedAsset(destination, asset);
+  if (cachedDestination) {
+    const cachedSize = fs.lstatSync(cachedDestination).size;
     return setStatus({
       state: "downloaded",
-      downloadedFilePath: destination,
+      downloadedFilePath: cachedDestination,
       downloadProgress: 100,
-      downloadedBytes: asset.sizeBytes,
-      totalBytes: asset.sizeBytes,
+      downloadedBytes: asset.sizeBytes || cachedSize,
+      totalBytes: asset.sizeBytes || cachedSize,
       message: `BillFlow v${updateStatus.latestVersion} is ready to install.`,
       error: null,
     });
@@ -946,8 +977,10 @@ export async function installDownloadedUpdate(): Promise<{
   });
   let mountPoint: string | undefined;
   let scriptPath: string | undefined;
+  let integrityVerified = false;
   try {
     await verifyDownloadedAssetIntegrity(filePath, updateStatus.asset);
+    integrityVerified = true;
 
     if (process.platform === "win32") {
       await verifyWindowsInstaller(filePath);
@@ -1096,11 +1129,25 @@ export async function installDownloadedUpdate(): Promise<{
     console.warn("[updater] Installer could not be verified or opened:", error);
     const displayMessage =
       error instanceof UserFacingUpdateError ? error.message : unverifiedMessage;
-    setStatus({
-      state: "error",
-      message: "Update installation failed.",
-      error: displayMessage,
-    });
+    if (!integrityVerified) {
+      removeCorruptRegularFile(filePath);
+      setStatus({
+        state: updateStatus.asset ? "update-available" : "error",
+        downloadedFilePath: null,
+        downloadProgress: 0,
+        downloadedBytes: 0,
+        message: updateStatus.asset
+          ? "Cached update was invalid and removed. Download it again."
+          : "Update installation failed.",
+        error: displayMessage,
+      });
+    } else {
+      setStatus({
+        state: "error",
+        message: "Update installation failed.",
+        error: displayMessage,
+      });
+    }
     throw new Error(displayMessage);
   }
 }

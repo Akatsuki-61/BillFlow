@@ -1,7 +1,7 @@
 import { ipcMain } from "../security";
 import crypto from "crypto";
 import { z } from "zod";
-import { eq, desc, isNull, isNotNull } from "drizzle-orm";
+import { eq, desc, isNull, isNotNull, and } from "drizzle-orm";
 import { getDb } from "../db";
 import { catalogItems, invoices } from "../db/schema";
 import { newCatalogItemSchema, catalogItemPatchSchema } from "../validation";
@@ -13,6 +13,23 @@ import type {
   CatalogItemPatchInput,
 } from "../../src/types/billing";
 
+function mapCatalogRow(row: typeof catalogItems.$inferSelect): CatalogItem {
+  return {
+    ...row,
+    price: (row.priceCents / 100).toFixed(2),
+  };
+}
+
+function getCatalogItemById(id: string): CatalogItem {
+  const row = getDb()
+    .select()
+    .from(catalogItems)
+    .where(and(eq(catalogItems.id, id), isNull(catalogItems.trashedAt)))
+    .get();
+  if (!row) throw new AppError("NOT_FOUND", "Catalog item not found.");
+  return mapCatalogRow(row);
+}
+
 export function listCatalogItems(trash = false): CatalogItem[] {
   return getDb()
     .select()
@@ -20,10 +37,7 @@ export function listCatalogItems(trash = false): CatalogItem[] {
     .where(trash ? isNotNull(catalogItems.trashedAt) : isNull(catalogItems.trashedAt))
     .orderBy(desc(catalogItems.createdAt))
     .all()
-    .map((row) => ({
-      ...row,
-      price: (row.priceCents / 100).toFixed(2),
-    }));
+    .map(mapCatalogRow);
 }
 export function createCatalogItem(input: NewCatalogItemInput): CatalogItem {
   const value = newCatalogItemSchema.parse(input);
@@ -54,7 +68,7 @@ export function createCatalogItem(input: NewCatalogItemInput): CatalogItem {
         "CONFLICT",
         "This Catalog request was already used with different details.",
       );
-    return listCatalogItems().find((row) => row.id === id)!;
+    return getCatalogItemById(id);
   }
   if (
     db.select().from(catalogItems).where(eq(catalogItems.sku, value.sku)).get()
@@ -66,7 +80,7 @@ export function createCatalogItem(input: NewCatalogItemInput): CatalogItem {
   db.insert(catalogItems)
     .values({ id, ...data })
     .run();
-  return listCatalogItems().find((row) => row.id === id)!;
+  return getCatalogItemById(id);
 }
 export function updateCatalogItem(
   id: string,
@@ -89,7 +103,7 @@ export function updateCatalogItem(
     })
     .where(eq(catalogItems.id, id))
     .run();
-  return listCatalogItems().find((row) => row.id === id)!;
+  return getCatalogItemById(id);
 }
 export function setCatalogTrash(
   idsInput: string[],

@@ -507,17 +507,92 @@ export function workspaceCheckpointPath(encrypted: boolean) {
   return path.join(directory, `before-restore-${Date.now()}-${randomUUID()}.${extension}`);
 }
 
-export function importWorkspace(
+const MAX_CACHED_RECEIPT_BYTES = 64 * 1024 * 1024;
+
+interface PreparedReceiptEntry {
+  read: () => Buffer;
+  cachedBytes?: Buffer;
+  size: number;
+  sha256: string;
+  mimeType: string;
+}
+
+export interface PreparedWorkspaceImport {
+  payload: z.infer<typeof backupSchema>;
+  mode: "replace" | "merge";
+  fileCache: Map<string, PreparedReceiptEntry>;
+  localPdfExportDir: string | null;
+  localRollingSettings: {
+    digestLastSentDate: string | null;
+    rollingBackupEnabled: number;
+    rollingBackupDirectory: string | null;
+    rollingBackupRetention: number;
+    rollingBackupIntervalHours: number;
+    rollingBackupLastAt: string | null;
+  };
+  previewResult: {
+    success: true;
+    importedClients: number;
+    importedInvoices: number;
+  };
+}
+
+function translateIntegrityError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/payment currency|payout currency/i.test(message)) {
+    return new Error("Payment currencies do not match their owner.", {
+      cause: error,
+    });
+  }
+  if (/task invoice|task item|work order task/i.test(message)) {
+    return new Error("Task and work-order source links do not match.", {
+      cause: error,
+    });
+  }
+  return error instanceof Error ? error : new Error(message);
+}
+
+function filterMergeRows(
+  database: Database.Database,
+  table: (typeof backupTables)[number],
+  sourceRows: Row[],
+  onSkip?: () => void,
+): Row[] {
+  if (!sourceRows.length) return sourceRows;
+  const key = (
+    database.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
+      name: string;
+      pk: number;
+    }>
+  ).find((column) => column.pk === 1)!.name;
+  const lookup = database.prepare(
+    `SELECT * FROM "${table}" WHERE "${key}" = ?`,
+  );
+  return sourceRows.filter((row) => {
+    const identity = row[key];
+    const existing = lookup.get(identity) as Row | undefined;
+    if (!existing) return true;
+    if (
+      Object.entries(row).some(
+        ([column, value]) => existing[column] !== value,
+      )
+    )
+      throw new Error(
+        `Backup merge conflict in ${table} for record ${identity}.`,
+      );
+    onSkip?.();
+    return false;
+  });
+}
+
+export function prepareWorkspaceImport(
   input: ExportDataPayload,
   mode: "replace" | "merge" = "replace",
-  validateOnly = false,
   options?: {
     readAttachment?: (name: string) => Buffer;
-    recovery?: boolean;
-    checkpointPassphrase?: string;
-    checkpointAlreadySaved?: boolean;
+    previewMerge?: boolean;
   },
-) {
+): PreparedWorkspaceImport {
   if (input?.version !== "2")
     throw new Error(
       "This backup predates complete workflow backups. Use the previous app version to restore it, then export a version 2 backup.",
@@ -568,7 +643,7 @@ export function importWorkspace(
   if (Array.isArray(payload.records.settings)) {
     for (const sRow of payload.records.settings) {
       if (sRow && typeof sRow === "object") {
-        if (!("default_invoice_template" in sRow)) {
+        if (!sRow.default_invoice_template) {
           sRow.default_invoice_template = "geometric-teal";
         }
         // Ignore machine-local folders and schedule timestamps from external backups.
@@ -590,10 +665,8 @@ export function importWorkspace(
   )
     throw new Error("Backup must not restore machine-local PDF paths.");
   const sandbox = new Database(":memory:");
-  const fileCache = new Map<
-    string,
-    { read: () => Buffer; size: number; sha256: string; mimeType: string }
-  >();
+  const fileCache = new Map<string, PreparedReceiptEntry>();
+  let cachedBytesTotal = 0;
   try {
     sandbox.pragma("foreign_keys = ON");
     migrateDatabase(sandbox);
@@ -628,7 +701,15 @@ export function importWorkspace(
           name !== `${sha256}.${format.extension}`) {
         throw new Error("Receipt integrity check failed.");
       }
-      fileCache.set(name, { read, size: bytes.length, sha256, mimeType: format.mimeType });
+      const shouldCache = cachedBytesTotal + bytes.length <= MAX_CACHED_RECEIPT_BYTES;
+      if (shouldCache) cachedBytesTotal += bytes.length;
+      fileCache.set(name, {
+        read,
+        cachedBytes: shouldCache ? bytes : undefined,
+        size: bytes.length,
+        sha256,
+        mimeType: format.mimeType,
+      });
     };
     if (options?.readAttachment) {
       for (const row of payload.records.attachments) {
@@ -662,13 +743,6 @@ export function importWorkspace(
       )
         throw new Error("Receipt metadata does not match its bytes.");
     }
-    const mismatch = sandbox
-      .prepare(
-        `SELECT p.id FROM invoice_payments p JOIN invoices i ON i.id=p.invoice_id WHERE p.currency<>i.currency UNION ALL SELECT p.id FROM vendor_payouts p JOIN work_orders w ON w.id=p.work_order_id WHERE p.currency<>w.currency`,
-      )
-      .all();
-    if (mismatch.length)
-      throw new Error("Payment currencies do not match their owner.");
     const validateGrouped = (
       parents: Row[],
       childRows: Row[],
@@ -695,61 +769,17 @@ export function importWorkspace(
         });
       }
     };
-    validateGrouped(payload.records.invoices, payload.records.invoice_items, "invoice_id");
     validateGrouped(payload.records.quotes, payload.records.quote_items, "quote_id");
-    const brokenLinks = sandbox
-      .prepare(
-        `
-      SELECT t.id FROM tasks t JOIN invoice_items item ON item.id=t.invoice_item_id
-        JOIN invoices i ON i.id=item.invoice_id
-        WHERE t.invoice_id IS NOT item.invoice_id OR t.client_id IS NOT i.client_id OR t.currency<>i.currency
-      UNION ALL SELECT t.id FROM tasks t JOIN invoices i ON i.id=t.invoice_id WHERE t.client_id IS NOT i.client_id OR t.currency<>i.currency
-      UNION ALL SELECT w.id FROM work_orders w JOIN tasks t ON t.id=w.task_id
-        WHERE t.invoice_id IS NOT w.invoice_id
-    `,
-      )
-      .all();
-    if (brokenLinks.length)
-      throw new Error("Task and work-order source links do not match.");
-    assertWorkspaceIntegrity(sandbox);
+    try {
+      assertWorkspaceIntegrity(sandbox);
+    } catch (error) {
+      throw translateIntegrityError(error);
+    }
   } finally {
     sandbox.close();
   }
 
-  const filterMergeRows = (
-    database: Database.Database,
-    table: (typeof backupTables)[number],
-    sourceRows: Row[],
-    onSkip?: () => void,
-  ): Row[] => {
-    if (!sourceRows.length) return sourceRows;
-    const key = (
-      database.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
-        name: string;
-        pk: number;
-      }>
-    ).find((column) => column.pk === 1)!.name;
-    const lookup = database.prepare(
-      `SELECT * FROM "${table}" WHERE "${key}" = ?`,
-    );
-    return sourceRows.filter((row) => {
-      const identity = row[key];
-      const existing = lookup.get(identity) as Row | undefined;
-      if (!existing) return true;
-      if (
-        Object.entries(row).some(
-          ([column, value]) => existing[column] !== value,
-        )
-      )
-        throw new Error(
-          `Backup merge conflict in ${table} for record ${identity}.`,
-        );
-      onSkip?.();
-      return false;
-    });
-  };
-
-  if (mode === "merge" && validateOnly) {
+  if (mode === "merge" && options?.previewMerge) {
     const preview = new Database(":memory:");
     migrateDatabase(preview);
     try {
@@ -773,18 +803,41 @@ export function importWorkspace(
             );
           }
         }
-        assertWorkspaceIntegrity(preview);
+        try {
+          assertWorkspaceIntegrity(preview);
+        } catch (error) {
+          throw translateIntegrityError(error);
+        }
       })();
     } finally {
       preview.close();
     }
   }
-  if (validateOnly)
-    return {
+
+  return {
+    payload,
+    mode,
+    fileCache,
+    localPdfExportDir,
+    localRollingSettings,
+    previewResult: {
       success: true,
       importedClients: payload.records.clients.length,
       importedInvoices: payload.records.invoices.length,
-    };
+    },
+  };
+}
+
+export function commitWorkspaceImport(
+  prepared: PreparedWorkspaceImport,
+  options?: {
+    recovery?: boolean;
+    checkpointPassphrase?: string;
+    checkpointAlreadySaved?: boolean;
+  },
+) {
+  const { payload, mode, fileCache, localPdfExportDir, localRollingSettings } =
+    prepared;
   if (mode === "replace" && !options?.recovery && !options?.checkpointAlreadySaved) {
     const passphrase = options?.checkpointPassphrase;
     writeBackupArchive(workspaceCheckpointPath(passphrase !== undefined), passphrase);
@@ -797,9 +850,14 @@ export function importWorkspace(
     // Content-addressed files are immutable: publish new files before committing their metadata.
     // A process interruption before commit leaves only unreferenced files, never partial records.
     for (const [name, entry] of fileCache) {
-      const bytes = entry.read();
-      if (bytes.length !== entry.size || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
-        throw new Error("Receipt changed during restore.");
+      let bytes: Buffer;
+      if (entry.cachedBytes) {
+        bytes = entry.cachedBytes;
+      } else {
+        bytes = entry.read();
+        if (bytes.length !== entry.size || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
+          throw new Error("Receipt changed during restore.");
+        }
       }
       const published = publishManagedAttachment(name, bytes);
       if (published.created) created.push(published.destination);
@@ -853,7 +911,11 @@ export function importWorkspace(
             localRollingSettings.rollingBackupLastAt,
           );
       }
-      assertWorkspaceIntegrity(sqlite);
+      try {
+        assertWorkspaceIntegrity(sqlite);
+      } catch (error) {
+        throw translateIntegrityError(error);
+      }
     })();
   } catch (error) {
     for (const file of created) fs.rmSync(file, { force: true });
@@ -878,6 +940,29 @@ export function importWorkspace(
     importedInvoices,
     ...(mode === "merge" && { skipped }),
   };
+}
+
+export function importWorkspace(
+  input: ExportDataPayload,
+  mode: "replace" | "merge" = "replace",
+  validateOnly = false,
+  options?: {
+    readAttachment?: (name: string) => Buffer;
+    recovery?: boolean;
+    checkpointPassphrase?: string;
+    checkpointAlreadySaved?: boolean;
+  },
+) {
+  const prepared = prepareWorkspaceImport(input, mode, {
+    readAttachment: options?.readAttachment,
+    previewMerge: validateOnly && mode === "merge",
+  });
+  if (validateOnly) return prepared.previewResult;
+  return commitWorkspaceImport(prepared, {
+    recovery: options?.recovery,
+    checkpointPassphrase: options?.checkpointPassphrase,
+    checkpointAlreadySaved: options?.checkpointAlreadySaved,
+  });
 }
 
 export function resetWorkspace() {

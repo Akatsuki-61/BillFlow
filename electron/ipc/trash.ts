@@ -31,6 +31,7 @@ import {
   setClientTrash,
 } from "./clients";
 import { purgeTrashedCatalogItems, setCatalogTrash } from "./catalog";
+import { scheduleBackgroundNativeCalendarSync } from "./calendar";
 import { purgeTrashedExpenses, setExpenseTrash } from "./expenses";
 import { purgeTrashedVendors, setVendorTrash } from "./vendors";
 import { purgeTrashedWorkOrders, setWorkOrderTrash } from "./workOrders";
@@ -147,7 +148,16 @@ export function listAllTrash(): UnifiedTrashList {
   }
 
   for (const row of db
-    .select()
+    .select({
+      id: catalogItems.id,
+      title: catalogItems.title,
+      sku: catalogItems.sku,
+      unit: catalogItems.unit,
+      category: catalogItems.category,
+      priceCents: catalogItems.priceCents,
+      currency: catalogItems.currency,
+      trashedAt: catalogItems.trashedAt,
+    })
     .from(catalogItems)
     .where(isNotNull(catalogItems.trashedAt))
     .orderBy(desc(catalogItems.trashedAt))
@@ -166,7 +176,15 @@ export function listAllTrash(): UnifiedTrashList {
   }
 
   for (const row of db
-    .select()
+    .select({
+      id: expenses.id,
+      merchant: expenses.merchant,
+      description: expenses.description,
+      category: expenses.category,
+      amountCents: expenses.amountCents,
+      currency: expenses.currency,
+      trashedAt: expenses.trashedAt,
+    })
     .from(expenses)
     .where(isNotNull(expenses.trashedAt))
     .orderBy(desc(expenses.trashedAt))
@@ -185,7 +203,14 @@ export function listAllTrash(): UnifiedTrashList {
   }
 
   for (const row of db
-    .select()
+    .select({
+      id: vendors.id,
+      name: vendors.name,
+      service: vendors.service,
+      email: vendors.email,
+      status: vendors.status,
+      trashedAt: vendors.trashedAt,
+    })
     .from(vendors)
     .where(isNotNull(vendors.trashedAt))
     .orderBy(desc(vendors.trashedAt))
@@ -405,6 +430,9 @@ export function registerTrashHandlers(broadcastDataChanged: () => void) {
 
   ipcMain.handle("trash:move", (_event, kind: TrashItemKind, ids: string[]) => {
     const result = moveItemsToTrash(kind, ids);
+    if (kind === "task") {
+      scheduleBackgroundNativeCalendarSync(broadcastDataChanged, { pushOnly: true });
+    }
     broadcastDataChanged();
     return result;
   });
@@ -413,6 +441,9 @@ export function registerTrashHandlers(broadcastDataChanged: () => void) {
     "trash:restore",
     (_event, kind: TrashItemKind, ids: string[]) => {
       const result = restoreItemsFromTrash(kind, ids);
+      if (kind === "task") {
+        scheduleBackgroundNativeCalendarSync(broadcastDataChanged, { pushOnly: true });
+      }
       broadcastDataChanged();
       return result;
     },
@@ -420,12 +451,18 @@ export function registerTrashHandlers(broadcastDataChanged: () => void) {
 
   ipcMain.handle("trash:purge", (_event, targets: TrashTarget[]) => {
     const result = purgeItemsFromTrash(targets);
+    if (Array.isArray(targets) && targets.some((target) => target?.kind === "task")) {
+      scheduleBackgroundNativeCalendarSync(broadcastDataChanged, { pushOnly: true });
+    }
     broadcastDataChanged();
     return result;
   });
 
   ipcMain.handle("trash:empty", (_event, kind?: TrashItemKind) => {
     const result = emptyTrash(kind);
+    if (!kind || kind === "task") {
+      scheduleBackgroundNativeCalendarSync(broadcastDataChanged, { pushOnly: true });
+    }
     broadcastDataChanged();
     return result;
   });
