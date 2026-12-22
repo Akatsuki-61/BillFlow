@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ComponentType } from "react";
-import { AnimatePresence, m } from "motion/react";
+import { useMemo, useState } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
   Printer,
   CreditCard,
@@ -42,14 +42,8 @@ import type {
   InvoiceTemplateId,
   NewInvoiceInput,
 } from "@/types/billing";
-import {
-  GeometricTealTemplate,
-  ExecutiveWaveTemplate,
-  ScarletModernTemplate,
-  ApexOrangeTemplate,
-  NoirCrimsonTemplate,
-  type InvoiceTemplateProps,
-} from "./templates";
+import { invoiceToPdfPayload } from "@/lib/invoice-templates/helpers";
+import { InvoiceShadowPreview } from "./InvoiceShadowPreview";
 
 interface InvoiceDocumentSheetProps {
   invoice: InvoiceWithClient;
@@ -65,16 +59,13 @@ interface InvoiceDocumentSheetProps {
   >;
 }
 
-const TEMPLATE_MAP: Record<
-  InvoiceTemplateId,
-  ComponentType<InvoiceTemplateProps>
-> = {
-  "geometric-teal": GeometricTealTemplate,
-  "executive-wave": ExecutiveWaveTemplate,
-  "scarlet-modern": ScarletModernTemplate,
-  "apex-orange": ApexOrangeTemplate,
-  "noir-crimson": NoirCrimsonTemplate,
-};
+const TEMPLATE_IDS = new Set<InvoiceTemplateId>([
+  "geometric-teal",
+  "executive-wave",
+  "scarlet-modern",
+  "apex-orange",
+  "noir-crimson",
+]);
 
 export default function InvoiceDocumentSheet({
   invoice,
@@ -85,6 +76,7 @@ export default function InvoiceDocumentSheet({
   documentKind = "invoice",
   onSavePdfAs,
 }: InvoiceDocumentSheetProps) {
+  const reducedMotion = useReducedMotion();
   const activityProfile = activeProfileScope();
   const { settings: currentSettings } = useSettings();
   const settings = (() => {
@@ -110,7 +102,7 @@ export default function InvoiceDocumentSheet({
         const stored = localStorage.getItem(
           profileStorageKey("billflow_invoice_template"),
         ) as InvoiceTemplateId | null;
-        if (stored && stored in TEMPLATE_MAP) return stored;
+        if (stored && TEMPLATE_IDS.has(stored)) return stored;
       }
       return settings?.defaultInvoiceTemplate || "geometric-teal";
     },
@@ -125,7 +117,6 @@ export default function InvoiceDocumentSheet({
   const activeTemplateMeta =
     INVOICE_TEMPLATE_OPTIONS.find((t) => t.id === selectedTemplate) ??
     INVOICE_TEMPLATE_OPTIONS[0];
-  const ActiveTemplate = TEMPLATE_MAP[selectedTemplate] ?? GeometricTealTemplate;
 
   const handleSelectTemplate = (templateId: InvoiceTemplateId) => {
     setSelectedTemplate(templateId);
@@ -139,8 +130,6 @@ export default function InvoiceDocumentSheet({
   };
 
   const businessName = settings?.businessName || "Your business";
-  const professionalTitle =
-    settings?.professionalTitle || "SOFTWARE FREELANCING & CONSULTING";
 
   const paidCents =
     invoice.payments && invoice.payments.length > 0
@@ -156,6 +145,20 @@ export default function InvoiceDocumentSheet({
       ? invoice.notes
       : settings?.defaultNotes;
   const client = clients.find((c) => c.id === invoice.clientId);
+
+  const previewPayload = useMemo(
+    () =>
+      invoiceToPdfPayload({
+        invoice,
+        client,
+        settings,
+        templateId: selectedTemplate,
+        documentKind,
+        publicTerms,
+        formatDate: formatDateDisplay,
+      }),
+    [invoice, client, settings, selectedTemplate, documentKind, publicTerms],
+  );
 
   const showTransientNotice = (msg: string, ms = 5000) => {
     setSavedNotice(msg);
@@ -348,7 +351,7 @@ export default function InvoiceDocumentSheet({
               {invoice.clientName}
             </span>
             <span className="text-content-neutral-300 dark:text-neutral-600">•</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-accent/10 text-accent border border-accent/20">
+            <span className="px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-accent/10 text-accent border border-accent/20">
               {invoice.status.replace("_", " ")}
             </span>
           </p>
@@ -363,7 +366,7 @@ export default function InvoiceDocumentSheet({
                 isTemplateDropdownOpen ? null : e.currentTarget,
               )
             }
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-neutral-100 hover:bg-surface-neutral-200 dark:bg-white/5 dark:hover:bg-white/10 border border-line-neutral-200 dark:border-white/10 text-xs font-semibold text-content-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer shadow-sm select-none"
+            className="flex items-center gap-2 px-3 py-1 rounded-xl bg-surface-neutral-100 hover:bg-surface-neutral-200 dark:bg-white/5 dark:hover:bg-white/10 border border-line-neutral-200 dark:border-white/10 text-xs font-semibold text-content-neutral-800 dark:text-neutral-200 transition-colors cursor-pointer shadow-sm select-none"
             aria-expanded={!!isTemplateDropdownOpen}
             aria-haspopup="listbox"
             title="Choose invoice design template"
@@ -374,11 +377,7 @@ export default function InvoiceDocumentSheet({
               style={{ backgroundColor: activeTemplateMeta.color }}
             />
             <span className="font-bold">{activeTemplateMeta.name}</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-content-neutral-400 transition-transform duration-200 ${
-                isTemplateDropdownOpen ? "rotate-180" : ""
-              }`}
-            />
+            <ChevronDown className="w-3.5 h-3.5 text-content-neutral-400 transition-transform duration-200" />
           </button>
 
           <AnimatePresence initial={false}>
@@ -390,43 +389,44 @@ export default function InvoiceDocumentSheet({
                 anchor={isTemplateDropdownOpen}
                 onClose={() => setIsTemplateDropdownOpen(null)}
               >
-                <div className="px-2.5 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
+                <div className="px-3 py-1 text-[10px] font-bold text-content-neutral-400 uppercase tracking-wider">
                   Invoice Template
                 </div>
                 {INVOICE_TEMPLATE_OPTIONS.map((tmpl, idx) => {
                   const isSelected = selectedTemplate === tmpl.id;
                   return (
                     <m.button
+                      data-motion-control="true"
                       key={tmpl.id}
                       role="option"
                       aria-selected={isSelected}
                       type="button"
                       initial={{ opacity: 0, y: -3 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={listRowTransition(idx)}
+                      transition={listRowTransition(idx, Boolean(reducedMotion))}
                       onClick={() => {
                         handleSelectTemplate(tmpl.id);
                         setIsTemplateDropdownOpen(null);
                       }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                         isSelected
                           ? "bg-accent/10 text-accent font-bold"
                           : "hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-content-neutral-800 dark:text-neutral-200 font-medium"
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <span
                           className="w-3 h-3 rounded-full shrink-0 shadow-sm"
                           style={{ backgroundColor: tmpl.color }}
                         />
                         <div className="min-w-0">
-                          <div className="text-xs font-bold truncate flex items-center gap-1.5">
+                          <div className="text-xs font-bold truncate flex items-center gap-2">
                             <span>{tmpl.name}</span>
-                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-content-neutral-500 dark:text-neutral-400">
+                            <span className="text-[9px] font-semibold px-2 py-1 rounded bg-black/5 dark:bg-white/10 text-content-neutral-500 dark:text-neutral-400">
                               {tmpl.surfaceLabel}
                             </span>
                           </div>
-                          <div className="text-[10px] text-content-neutral-400 font-normal truncate mt-0.5">
+                          <div className="text-[10px] text-content-neutral-400 font-normal truncate mt-1">
                             {tmpl.description}
                           </div>
                         </div>
@@ -444,22 +444,7 @@ export default function InvoiceDocumentSheet({
       </div>
 
       <div className="app-dialog-body flex justify-center py-4 bg-surface-neutral-50 dark:bg-black/20 rounded-xl overflow-y-auto">
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `.invoice-sheet-font { font-family: 'Nunito', 'Plus Jakarta Sans', ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif; }`,
-          }}
-        />
-        <ActiveTemplate
-          invoice={invoice}
-          client={client}
-          settings={settings}
-          publicTerms={publicTerms}
-          businessName={businessName}
-          professionalTitle={professionalTitle}
-          documentKind={documentKind}
-          formatMoney={formatCents}
-          formatDate={formatDateDisplay}
-        />
+        <InvoiceShadowPreview payload={previewPayload} />
       </div>
 
       <div className="app-dialog-footer">
@@ -472,7 +457,7 @@ export default function InvoiceDocumentSheet({
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0, transition: ENTER_DETAILS }}
                 exit={{ opacity: 0, y: 2, transition: EXIT_DETAILS }}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold ${savedNotice.startsWith("Could not") ? "text-content-rose-600" : "text-emerald-600 dark:text-emerald-400"}`}
+                className={`inline-flex items-center gap-2 text-xs font-semibold ${savedNotice.startsWith("Could not") ? "text-content-rose-600" : "text-emerald-600 dark:text-emerald-400"}`}
               >
                 {savedNotice.startsWith("Could not") ? (
                   <AlertCircle className="w-4 h-4" />
@@ -510,11 +495,7 @@ export default function InvoiceDocumentSheet({
             >
               <Share2 className="w-4 h-4 text-sky-500" />
               <span>Share</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${
-                  isShareOpen ? "rotate-180" : ""
-                }`}
-              />
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 transition-transform duration-200" />
             </Button>
 
             <AnimatePresence initial={false}>
@@ -529,7 +510,7 @@ export default function InvoiceDocumentSheet({
                     role="menuitem"
                     type="button"
                     onClick={() => void handleShareWhatsApp("desktop")}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
+                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold"
                   >
                     <div className="w-6 h-6 rounded-md bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
                       <MessageSquare className="w-3.5 h-3.5" />
@@ -564,7 +545,7 @@ export default function InvoiceDocumentSheet({
                     role="menuitem"
                     type="button"
                     onClick={handleShareEmail}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
+                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface-neutral-50 dark:hover:bg-white/10 text-left transition-colors cursor-pointer text-xs font-semibold mt-1"
                   >
                     <div className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
                       <Mail className="w-3.5 h-3.5" />

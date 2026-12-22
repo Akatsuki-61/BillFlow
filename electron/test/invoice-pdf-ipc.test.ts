@@ -50,17 +50,48 @@ const privateClientFolder = "https://private-client.test/folder";
 const contactPerson = "Sarah Jenkins";
 const publicTerms = "Payment via bank transfer";
 
+function decodePdfLiteral(literal: string): string {
+  return literal.replace(
+    /\\([\\()nrtbf]|([0-7]{1,3}))/g,
+    (_, escaped: string, octal?: string) => {
+      if (octal) {
+        const code = parseInt(octal, 8);
+        return code === 0x80 ? "€" : String.fromCharCode(code);
+      }
+      switch (escaped) {
+        case "n": return "\n";
+        case "r": return "\r";
+        case "t": return "\t";
+        case "b": return "\b";
+        case "f": return "\f";
+        default: return escaped;
+      }
+    },
+  );
+}
+
+function extractStreamText(stream: PDFRawStream, out: string[]) {
+  const operators = Buffer.from(decodePDFRawStream(stream).decode()).toString("latin1");
+  for (const [, hex] of operators.matchAll(/<([\dA-F]+)> Tj/g)) {
+    out.push(Buffer.from(hex, "hex").toString("ascii"));
+  }
+  for (const [, lit] of operators.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)) {
+    out.push(decodePdfLiteral(lit));
+  }
+}
+
 async function fallbackPdfText(bytes: Buffer) {
   const pdf = await PDFDocument.load(bytes);
   const contents = pdf.getPage(0).node.Contents();
-  expect(contents).toBeInstanceOf(PDFArray);
-  const array = contents as PDFArray;
   const text: string[] = [];
-  for (let index = 0; index < array.size(); index++) {
-    const stream = array.lookup(index, PDFRawStream);
-    const operators = Buffer.from(decodePDFRawStream(stream).decode()).toString("ascii");
-    for (const [, hex] of operators.matchAll(/<([\dA-F]+)> Tj/g))
-      text.push(Buffer.from(hex, "hex").toString("ascii"));
+  if (contents instanceof PDFArray) {
+    for (let index = 0; index < contents.size(); index++) {
+      extractStreamText(contents.lookup(index, PDFRawStream), text);
+    }
+  } else if (contents instanceof PDFRawStream) {
+    extractStreamText(contents, text);
+  } else {
+    throw new Error("Unexpected PDF Contents node type.");
   }
   return text.join("\n");
 }

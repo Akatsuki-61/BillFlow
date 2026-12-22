@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { escapeHtml } from "./pdf-templates/helpers";
-import * as electron from "electron";
 import {
-  buildInvoiceHtmlGeometricTeal,
-  buildInvoiceHtmlExecutiveWave,
-  buildInvoiceHtmlScarletModern,
-  buildInvoiceHtmlApexOrange,
-  buildInvoiceHtmlNoirCrimson,
-  InvoicePdfPayload,
-  InvoicePdfItem,
+  getBase64Logo,
+  invoiceFontCss,
+  renderInvoiceDocumentHtml,
+  type InvoicePdfPayload,
+  type InvoicePdfItem,
 } from "./pdf-templates";
+
+import * as electron from "electron";
 
 export type { InvoicePdfPayload };
 
@@ -63,49 +61,12 @@ export interface WorkOrderPdfPayload {
 }
 
 export function buildInvoiceHtml(data: InvoicePdfPayload): string {
-  const builder =
-    data.template === "executive-wave"
-      ? buildInvoiceHtmlExecutiveWave
-      : data.template === "scarlet-modern"
-        ? buildInvoiceHtmlScarletModern
-        : data.template === "apex-orange"
-          ? buildInvoiceHtmlApexOrange
-          : data.template === "noir-crimson"
-            ? buildInvoiceHtmlNoirCrimson
-            : buildInvoiceHtmlGeometricTeal;
-  let html = builder(data);
-  const signature = data.business.signatureData;
-  const validSignature =
-    signature &&
-    /^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(signature);
-  const supplement = `<section class="invoice-supplement" style="position:relative;z-index:3;margin:20px 36px;break-inside:avoid;font-size:11px">
-    ${data.template === "noir-crimson" && data.client.billingAddress ? `<p><strong>Billing address</strong><br>${escapeHtml(data.client.billingAddress)}</p>` : ""}
-    ${data.template === "noir-crimson" && data.paymentUrl ? `<p><a style="color:inherit;text-decoration:underline" href="${escapeHtml(data.paymentUrl)}">Payment link: ${escapeHtml(data.paymentUrl)}</a></p>` : ""}
-    ${validSignature ? `<div><img alt="Authorized signature" src="${signature}" style="display:block;width:144px;height:44px;background:#fff;border-radius:4px;padding:4px;object-fit:contain"><small>Authorized signature</small></div>` : ""}
-  </section>`;
-  if (
-    validSignature ||
-    (data.template === "noir-crimson" &&
-      (data.client.billingAddress || data.paymentUrl))
-  ) {
-    const footer =
-      /<div class="(?:footer-row|footer-container|footer-bar|footer-contact|contact-footer)[^"]*"/;
-    html = footer.test(html)
-      ? html.replace(footer, (match) => supplement + match)
-      : html.replace("</body>", () => `${supplement}</body>`);
-  }
-  if (data.items.length >= 10)
-    html = html.replace("<body>", () => '<body data-invoice-pagination="true">');
-  const printStyle = `<style data-invoice-print>@media print {
-    table { break-inside:auto; } thead { display:table-header-group; }
-    tr, .table-row { break-inside:avoid; page-break-inside:avoid; }
-    .totals, .totals-section, .totals-wrapper, .summary-section, .totals-grid, .summary-grid, .invoice-supplement { break-inside:avoid; }
-    body[data-invoice-pagination] { height:auto !important; min-height:1122px; max-height:none !important; overflow:visible !important; display:block !important; }
-    body[data-invoice-pagination] .body-content, body[data-invoice-pagination] .doc-content, body[data-invoice-pagination] .main-content, body[data-invoice-pagination] .content, body[data-invoice-pagination] .page { height:auto !important; min-height:0 !important; overflow:visible !important; display:block !important; }
-    body[data-invoice-pagination] .bottom-right-svg, body[data-invoice-pagination] .bottom-decoration, body[data-invoice-pagination] .bottom-shape, body[data-invoice-pagination] .footer-svg { display:none !important; }
-    body[data-invoice-pagination] .footer-row, body[data-invoice-pagination] .footer-container, body[data-invoice-pagination] .footer-bar, body[data-invoice-pagination] .footer-contact, body[data-invoice-pagination] .contact-footer, body[data-invoice-pagination] .footer-content { position:relative !important; bottom:auto !important; height:auto !important; margin-top:24px !important; break-inside:avoid; }
-  }</style>`;
-  return html.replace("</head>", () => `${printStyle}</head>`);
+  const logoBase64 = getBase64Logo();
+  return renderInvoiceDocumentHtml(data, {
+    fontCss: invoiceFontCss(),
+    logoSrc: logoBase64 ? `data:image/png;base64,${logoBase64}` : undefined,
+    mode: "pdf",
+  });
 }
 
 const PDF_IDLE_DESTROY_MS = 10_000;
@@ -269,9 +230,11 @@ async function renderPdfWithPooledWindow(
         await win.webContents.executeJavaScript(
           `if (document.querySelector("[data-invoice-print]") && (document.body.scrollHeight > 1124 || document.body.dataset.invoicePagination)) {
             document.body.dataset.invoicePagination = "true";
-            const continuation = document.createElement("style");
-            continuation.textContent = "@page { margin:12mm 0; } @page:first { margin:0; }";
-            document.head.append(continuation);
+            if (document.body.dataset.invoiceDark !== "true") {
+              const continuation = document.createElement("style");
+              continuation.textContent = "@page { margin:12mm 0; } @page:first { margin:0; }";
+              document.head.append(continuation);
+            }
           } true`,
         );
         const pdfBytes = await win.webContents.printToPDF({

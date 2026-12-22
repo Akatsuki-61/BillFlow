@@ -1,6 +1,14 @@
 import fs from "fs";
 import path from "path";
 
+export {
+  escapeHtml,
+  formatMoney,
+  getDocumentLabels,
+  isSafeSignatureDataUrl,
+  normalizeTemplateId,
+} from "../../src/lib/invoice-templates/helpers";
+
 export function resolveBrandIcon(): string | undefined {
   const candidates = [
     typeof process !== "undefined" && process.resourcesPath
@@ -23,83 +31,6 @@ export function getBase64Logo(): string {
   }
   cachedLogoBase64 = "";
   return cachedLogoBase64;
-}
-
-export function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
-export function formatMoney(cents: number, currency: string = "USD"): string {
-  const symbol =
-    currency === "LKR"
-      ? "Rs. "
-      : currency === "EUR"
-        ? "€"
-        : currency === "GBP"
-          ? "£"
-          : currency === "CAD"
-            ? "CA$"
-            : "$";
-  const val = (cents / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${symbol}${val}`;
-}
-
-export function getDocumentLabels(data: {
-  documentKind?: "invoice" | "quote" | "voucher";
-  documentTitle?: string;
-}) {
-  const isQuote = data.documentKind === "quote";
-  const isVoucher = data.documentKind === "voucher";
-  return {
-    isQuote,
-    isVoucher,
-    title:
-      data.documentTitle ||
-      (isQuote ? "PROPOSAL" : isVoucher ? "VOUCHER" : "INVOICE"),
-    codeLabel: isQuote
-      ? "Quote No.:"
-      : isVoucher
-        ? "Voucher No.:"
-        : "Invoice No.:",
-    dueDateLabel: isQuote
-      ? "Valid Until:"
-      : isVoucher
-        ? "Payout Due:"
-        : "Due Date:",
-    recipientHeading: isQuote
-      ? "Prepared for:"
-      : isVoucher
-        ? "Payable to:"
-        : "Invoice to:",
-    recipientHeadingUpper: isQuote
-      ? "PREPARED FOR:"
-      : isVoucher
-        ? "PAYABLE TO:"
-        : "INVOICE TO:",
-    recipientToPrefix: isQuote
-      ? "Prepared for:"
-      : isVoucher
-        ? "Payable to:"
-        : "To:",
-    totalLabel: isQuote
-      ? "Estimated Total:"
-      : isVoucher
-        ? "Agreed Fee:"
-        : "Total:",
-    grandTotalBannerLabel: isQuote
-      ? "ESTIMATED TOTAL"
-      : isVoucher
-        ? "TOTAL PAYABLE"
-        : "GRAND TOTAL",
-  };
 }
 
 let cachedFontCss: string | undefined;
