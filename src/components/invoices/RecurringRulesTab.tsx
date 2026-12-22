@@ -300,7 +300,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     setRunningRuleId(rule.id);
     try {
       const outcome = await runRecurringRuleNow(rule.id, rule.nextRunDate);
-      await refresh(["recurringRules", "invoices", "clients", "dashboard"]);
+      await refresh(["recurringRules", "invoices", "clients"]);
       showToast(`Generated ${outcome.invoice.code} from "${rule.title}".`);
       if (!missed) onInvoiceGenerated?.(outcome.invoice.code);
     } catch (err) {
@@ -330,7 +330,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
     setRunningDue(true);
     try {
       const res = await runDueRecurringRules();
-      await refresh(["recurringRules", "invoices", "clients", "dashboard"]);
+      await refresh(["recurringRules", "invoices", "clients"]);
       if (res.generated.length > 0) {
         showToast(
           `Generated ${res.generated.length} due retainer invoice${res.generated.length === 1 ? "" : "s"}.`,
@@ -358,7 +358,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
           <h2 className="text-sm font-semibold text-content-neutral-900">
             Recurring Retainers &amp; Scheduled Billing
           </h2>
-          <p className="text-xs text-content-neutral-500 mt-0.5">
+          <p className="text-xs text-content-neutral-500 mt-1">
             Today’s retainers run automatically. Review missed billing dates to issue or skip each one.
           </p>
         </div>
@@ -374,7 +374,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
           </Button>
           <Button
             type="button"
-            variant="primary"
+            variant="secondary"
             disabled={!isElectron}
             onClick={openNewRuleModal}
           >
@@ -826,7 +826,7 @@ export function RecurringRulesTab({ onInvoiceGenerated }: RecurringTabProps) {
                   </span>
                 </label>
 
-                <div className="p-3.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 flex items-center justify-between text-xs">
+                <div className="p-4 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 flex items-center justify-between text-xs">
                   <span className="text-content-neutral-600 font-medium">
                     Scheduled Invoice Total ({CADENCE_LABELS[formCadence]})
                   </span>

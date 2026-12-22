@@ -12,10 +12,11 @@ import {
   FileText,
   Pencil,
   Plus,
-  Search,
   Trash2,
 } from "@/components/icons";
 import { MotionPresence } from "@/components/ui/MotionSurface";
+import { FilterPillGroup } from "@/components/ui/FilterPillGroup";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button, EmptyState } from "@/components/ui/Workspace";
 import { useCatalog, useClients, useDesktop, useQuotes, useSettings } from "@/lib/data/DataProvider";
@@ -470,7 +471,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
         status: convertStatus,
         dueDate: convertDueDate || null,
       });
-      await refresh(["quotes", "invoices", "clients", "dashboard"]);
+      await refresh(["quotes", "invoices", "clients"]);
       setConvertTarget(null);
       showToast(
         `Converted ${result.quote.code} into invoice ${result.invoice.code}.`,
@@ -540,13 +541,13 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
           <h2 className="text-sm font-semibold text-content-neutral-900">
             Proposals &amp; Scope Estimates
           </h2>
-          <p className="text-xs text-content-neutral-500 mt-0.5">
+          <p className="text-xs text-content-neutral-500 mt-1">
             Send formal Proposal PDFs using any invoice template without affecting Accounts Receivable or Net Profit until converted.
           </p>
         </div>
         <Button
           type="button"
-          variant="primary"
+          variant="secondary"
           disabled={!isElectron}
           onClick={() => void openNewQuoteModal()}
         >
@@ -557,34 +558,24 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
 
       {/* Filter & Search Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", "DRAFT", "SENT", "APPROVED", "CONVERTED", "DECLINED"] as const).map(
-            (st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  statusFilter === st
-                    ? "bg-accent text-white shadow-xs"
-                    : "bg-surface-neutral-100 text-content-neutral-600 hover:text-content-neutral-900"
-                }`}
-              >
-                {st === "ALL" ? "All Proposals" : QUOTE_STATUS_LABELS[st]}
-              </button>
-            ),
+        <FilterPillGroup
+          id="quotes-status-filter"
+          ariaLabel="Proposal status filter"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={(["ALL", "DRAFT", "SENT", "APPROVED", "CONVERTED", "DECLINED"] as const).map(
+            (st) => ({
+              value: st,
+              label: st === "ALL" ? "All Proposals" : QUOTE_STATUS_LABELS[st],
+            }),
           )}
-        </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search quote code or client..."
-            className="ui-field ui-search-input w-full pl-9 pr-3 text-xs"
-          />
-        </div>
+          className="flex flex-wrap items-center gap-2"
+        />
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search quote code or client..."
+        />
       </div>
 
       {/* Quotes Table */}
@@ -626,10 +617,10 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                     key={quote.id}
                     className="hover:bg-surface-neutral-50/60 transition-colors"
                   >
-                    <td className="py-3.5 px-4 font-bold text-content-neutral-900 whitespace-nowrap">
+                    <td className="py-3 px-4 font-bold text-content-neutral-900 whitespace-nowrap">
                       {quote.code}
                     </td>
-                    <td className="py-3.5 px-4 min-w-[200px]">
+                    <td className="py-3 px-4 min-w-[200px]">
                       <div className="font-semibold text-content-neutral-900">
                         {quote.clientName}
                       </div>
@@ -639,15 +630,15 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                           `${quote.items.length} line item${quote.items.length === 1 ? "" : "s"}`}
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-content-neutral-600 whitespace-nowrap">
+                    <td className="py-3 px-4 text-content-neutral-600 whitespace-nowrap">
                       {quote.validUntil
                         ? formatDateDisplay(quote.validUntil)
                         : "Open"}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-bold text-content-neutral-900 tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-bold text-content-neutral-900 tabular-nums whitespace-nowrap">
                       {formatCents(quote.amountCents, quote.currency)}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       {quote.status === "CONVERTED" ? (
                         <span
                           className={`ui-status-pill ${QUOTE_STATUS_CLASSES.CONVERTED}`}
@@ -679,7 +670,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                         </select>
                       )}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-1">
                         {quote.status !== "CONVERTED" && (
                           <Button
@@ -1002,7 +993,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                   />
                 </label>
 
-                <div className="p-3.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 flex items-center justify-between text-xs">
+                <div className="p-4 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 flex items-center justify-between text-xs">
                   <span className="text-content-neutral-600 font-medium">
                     Estimated Total ({formAdvancePercent || 0}% deposit:{" "}
                     {formatCents(advanceCents, formCurrency)})
@@ -1043,7 +1034,7 @@ export function QuotesTab({ onConvertedToInvoice }: QuotesTabProps) {
                 <h3 className="text-base font-semibold text-content-neutral-900">
                   Convert {convertTarget.code} to Invoice
                 </h3>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
+                <p className="text-xs text-content-neutral-500 mt-1">
                   Creates a billable invoice for{" "}
                   <strong>{convertTarget.clientName}</strong> (
                   {formatCents(convertTarget.amountCents, convertTarget.currency)}).

@@ -2,9 +2,11 @@
 
 import React, {
   createContext,
-  useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useState,
+  useSyncExternalStore,
 } from "react";
 import { requireDesktop, useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
 import type { WorkspaceDataset } from "@/types/workspace";
@@ -41,7 +43,6 @@ import type {
   WorkOrderItem,
   WorkOrderPatchInput,
 } from "@/types/outsourcing";
-import type { AnalyticsSummaryPayload } from "@/types/analytics";
 import type { TaskItem } from "@/types/tasks";
 import type {
   AttachmentItem,
@@ -301,12 +302,6 @@ function createDataActions(refresh: RefreshFn) {
     ): Promise<void> => {
       await requireDesktop().workOrders.openPdf(filePath, reveal);
     },
-    getAnalyticsSummary: async (
-      period?: string,
-      currency?: string,
-      accountingMethod: "accrual" | "cash" = "accrual",
-    ): Promise<AnalyticsSummaryPayload> =>
-      requireDesktop().analytics.summary(period, currency, accountingMethod),
     updateSettings: async (patch: UpdateSettingsInput): Promise<AppSettings> =>
       requireDesktop().settings.update(patch),
     getDbPath: async (): Promise<string> =>
@@ -408,156 +403,122 @@ interface DataContextType extends DataActions {
   refresh: RefreshFn;
 }
 
-type DesktopContextValue = Pick<
-  DataContextType,
-  "isElectron" | "workflow" | "refresh"
->;
-type ClientsContextValue = Pick<
-  DataContextType,
-  | "clients"
-  | "isLoading"
-  | "error"
-  | "createClient"
-  | "updateClient"
-  | "deleteClient"
-  | "refresh"
->;
-type InvoicesContextValue = Pick<
-  DataContextType,
-  | "invoices"
-  | "activeCurrency"
-  | "isLoading"
-  | "error"
-  | "createInvoice"
-  | "updateInvoice"
-  | "promoteInvoiceClient"
-  | "setInvoiceStatus"
-  | "recordPayment"
-  | "listPayments"
-  | "exportInvoicePdf"
-  | "saveInvoicePdfAs"
-  | "openInvoicePdf"
-  | "deleteInvoice"
-  | "getNextInvoiceCode"
-  | "refresh"
-> & { promoteClient: DataContextType["promoteInvoiceClient"] };
-type SettingsContextValue = Pick<
-  DataContextType,
-  | "settings"
-  | "backupStatus"
-  | "isLoading"
-  | "error"
-  | "updateSettings"
-  | "getDbPath"
-  | "revealDbFile"
-  | "exportData"
-  | "importData"
-  | "resetData"
-  | "refresh"
->;
-type VendorsContextValue = Pick<
-  DataContextType,
-  | "vendors"
-  | "isLoading"
-  | "error"
-  | "createVendor"
-  | "updateVendor"
-  | "setVendorStatus"
-  | "deleteVendor"
-  | "refresh"
->;
-type WorkOrdersContextValue = Pick<
-  DataContextType,
-  | "workOrders"
-  | "isLoading"
-  | "error"
-  | "createWorkOrder"
-  | "updateWorkOrder"
-  | "reviewWorkOrder"
-  | "recordWorkOrderPayout"
-  | "removeWorkOrderPayout"
-  | "setWorkOrderPayoutStatus"
-  | "deleteWorkOrder"
-  | "exportWorkOrderPdf"
-  | "openWorkOrderPdf"
-  | "refresh"
->;
-type CatalogContextValue = Pick<
-  DataContextType,
-  | "catalogItems"
-  | "createCatalogItem"
-  | "updateCatalogItem"
-  | "deleteCatalogItem"
-  | "bulkImportCatalogItems"
-  | "isLoading"
-  | "isElectron"
-  | "error"
->;
-type ExpensesContextValue = Pick<
-  DataContextType,
-  | "expenses"
-  | "isLoading"
-  | "error"
-  | "createExpense"
-  | "updateExpense"
-  | "deleteExpense"
-  | "attachExpenseReceipt"
-  | "refresh"
->;
-type TasksContextValue = Pick<
-  DataContextType,
-  | "tasks"
-  | "trackingOffers"
-  | "getUnbilledCompletedTasks"
-  | "isLoading"
-  | "error"
-  | "workflow"
-  | "refresh"
->;
-type RecurringContextValue = Pick<
-  DataContextType,
-  | "recurringRules"
-  | "isLoading"
-  | "error"
-  | "createRecurringRule"
-  | "updateRecurringRule"
-  | "toggleRecurringRule"
-  | "deleteRecurringRule"
-  | "runRecurringRuleNow"
-  | "runDueRecurringRules"
-  | "refresh"
->;
-type QuotesContextValue = Pick<
-  DataContextType,
-  | "quotes"
-  | "isLoading"
-  | "error"
-  | "getNextQuoteCode"
-  | "createQuote"
-  | "updateQuote"
-  | "setQuoteStatus"
-  | "deleteQuote"
-  | "exportQuotePdf"
-  | "saveQuotePdfAs"
-  | "openQuotePdf"
-  | "convertQuoteToInvoice"
-  | "refresh"
->;
+type DataStoreState = {
+  tasks: TaskItem[];
+  trackingOffers: TrackingOffer[];
+  clients: ClientWithStats[];
+  invoices: InvoiceWithClient[];
+  vendors: VendorItem[];
+  expenses: ExpenseItem[];
+  workOrders: WorkOrderItem[];
+  events: CalendarEventItem[];
+  recurringRules: RecurringRuleItem[];
+  quotes: QuoteWithClient[];
+  catalogItems: CatalogItem[];
+  dashboard: DashboardSummary | null;
+  settings: AppSettings | null;
+  backupStatus: BackupStatus | null;
+  activeCurrency: Currency;
+  isLoading: boolean;
+  isElectron: boolean;
+  error: string | null;
+  refresh: RefreshFn;
+  getUnbilledCompletedTasks: (options?: UnbilledTaskFilterOptions) => TaskItem[];
+};
 
-const DataContext = createContext<DataContextType | null>(null);
-const DesktopContext = createContext<DesktopContextValue | null>(null);
-const RefreshContext = createContext<RefreshFn | null>(null);
-const CurrencyContext = createContext<{ activeCurrency: Currency } | null>(null);
-const ClientsContext = createContext<ClientsContextValue | null>(null);
-const InvoicesContext = createContext<InvoicesContextValue | null>(null);
-const SettingsContext = createContext<SettingsContextValue | null>(null);
-const VendorsContext = createContext<VendorsContextValue | null>(null);
-const WorkOrdersContext = createContext<WorkOrdersContextValue | null>(null);
-const CatalogContext = createContext<CatalogContextValue | null>(null);
-const ExpensesContext = createContext<ExpensesContextValue | null>(null);
-const TasksContext = createContext<TasksContextValue | null>(null);
-const RecurringContext = createContext<RecurringContextValue | null>(null);
-const QuotesContext = createContext<QuotesContextValue | null>(null);
+interface DataStore {
+  getState: () => DataStoreState;
+  setState: (next: DataStoreState) => void;
+  subscribe: (listener: () => void) => () => void;
+  actions: DataActions;
+}
+
+const DataStoreContext = createContext<DataStore | null>(null);
+
+function createDataStore(
+  initialState: DataStoreState,
+  actions: DataActions,
+): DataStore {
+  let state = initialState;
+  const listeners = new Set<() => void>();
+  return {
+    getState: () => state,
+    setState: (next) => {
+      if (shallowEqualRecord(state, next)) return;
+      state = next;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    actions,
+  };
+}
+
+function shallowEqualRecord<T>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) {
+    return false;
+  }
+  const keysA = Object.keys(a) as Array<keyof T>;
+  const keysB = Object.keys(b) as Array<keyof T>;
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function useDataStore(): DataStore {
+  const store = useContext(DataStoreContext);
+  if (!store) {
+    throw new Error("Data hooks must be used within a DataProvider");
+  }
+  return store;
+}
+
+function createSnapshotReader<T>(
+  store: DataStore,
+  initialSelector: (state: DataStoreState, actions: DataActions) => T,
+) {
+  let hasValue = false;
+  let value: T;
+  let currentSelector = initialSelector;
+  return {
+    setSelector(nextSelector: (state: DataStoreState, actions: DataActions) => T) {
+      currentSelector = nextSelector;
+    },
+    getSnapshot(): T {
+      const next = currentSelector(store.getState(), store.actions);
+      if (hasValue && shallowEqualRecord(value, next)) {
+        return value;
+      }
+      hasValue = true;
+      value = next;
+      return next;
+    },
+  };
+}
+
+function useDataSelector<T>(
+  selector: (state: DataStoreState, actions: DataActions) => T,
+): T {
+  const store = useDataStore();
+  const [reader] = useState(() => createSnapshotReader(store, selector));
+
+  useLayoutEffect(() => {
+    reader.setSelector(selector);
+  }, [reader, selector]);
+
+  return useSyncExternalStore(
+    store.subscribe,
+    reader.getSnapshot,
+    reader.getSnapshot,
+  );
+}
 
 export function isTaskEligibleForInvoicing(task: TaskItem): boolean {
   return !task.invoiceId || task.invoiceId.trim() === "";
@@ -603,368 +564,249 @@ export function filterUnbilledCompletedTasks(
 
 // The core index feeds global search, notifications, and totals on every route.
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const {
-    tasks,
-    trackingOffers,
-    clients,
-    invoices,
-    catalogItems,
-    vendors,
-    expenses,
-    workOrders,
-    events,
-    recurringRules,
-    quotes,
-    dashboard,
-    backupStatus,
-    settings,
-    isLoading,
-    error,
-    isElectron,
-    refresh,
-  } = useWorkspaceSnapshot();
-
-  const actions = useMemo(() => createDataActions(refresh), [refresh]);
-
-  const getUnbilledCompletedTasks = useCallback(
-    (options?: UnbilledTaskFilterOptions): TaskItem[] =>
-      filterUnbilledCompletedTasks(tasks, options),
-    [tasks],
-  );
+  const snapshot = useWorkspaceSnapshot();
+  const { tasks, invoices, settings, refresh } = snapshot;
 
   const activeCurrency: Currency = useMemo(
     () => getSystemCurrency(settings?.defaultCurrency, invoices, "USD"),
     [settings?.defaultCurrency, invoices],
   );
 
-  const desktopContextValue = useMemo<DesktopContextValue>(
-    () => ({ isElectron, workflow: actions.workflow, refresh }),
-    [isElectron, actions, refresh],
+  const getUnbilledCompletedTasks = useMemo(
+    () => (options?: UnbilledTaskFilterOptions) =>
+      filterUnbilledCompletedTasks(tasks, options),
+    [tasks],
   );
 
-  const currencyContextValue = useMemo(
-    () => ({ activeCurrency }),
-    [activeCurrency],
-  );
-
-  const clientsContextValue = useMemo<ClientsContextValue>(
+  const nextState: DataStoreState = useMemo(
     () => ({
-      clients,
-      isLoading,
-      error,
-      createClient: actions.createClient,
-      updateClient: actions.updateClient,
-      deleteClient: actions.deleteClient,
-      refresh,
-    }),
-    [clients, isLoading, error, actions, refresh],
-  );
-
-  const invoicesContextValue = useMemo<InvoicesContextValue>(
-    () => ({
-      invoices,
+      tasks: snapshot.tasks,
+      trackingOffers: snapshot.trackingOffers,
+      clients: snapshot.clients,
+      invoices: snapshot.invoices,
+      vendors: snapshot.vendors,
+      expenses: snapshot.expenses,
+      workOrders: snapshot.workOrders,
+      events: snapshot.events,
+      recurringRules: snapshot.recurringRules,
+      quotes: snapshot.quotes,
+      catalogItems: snapshot.catalogItems,
+      dashboard: snapshot.dashboard,
+      settings: snapshot.settings,
+      backupStatus: snapshot.backupStatus,
       activeCurrency,
-      isLoading,
-      error,
-      createInvoice: actions.createInvoice,
-      updateInvoice: actions.updateInvoice,
-      promoteInvoiceClient: actions.promoteInvoiceClient,
-      promoteClient: actions.promoteInvoiceClient,
-      setInvoiceStatus: actions.setInvoiceStatus,
-      recordPayment: actions.recordPayment,
-      listPayments: actions.listPayments,
-      exportInvoicePdf: actions.exportInvoicePdf,
-      saveInvoicePdfAs: actions.saveInvoicePdfAs,
-      openInvoicePdf: actions.openInvoicePdf,
-      deleteInvoice: actions.deleteInvoice,
-      getNextInvoiceCode: actions.getNextInvoiceCode,
-      refresh,
-    }),
-    [invoices, activeCurrency, isLoading, error, actions, refresh],
-  );
-
-  const settingsContextValue = useMemo<SettingsContextValue>(
-    () => ({
-      settings,
-      backupStatus,
-      isLoading,
-      error,
-      updateSettings: actions.updateSettings,
-      getDbPath: actions.getDbPath,
-      revealDbFile: actions.revealDbFile,
-      exportData: actions.exportData,
-      importData: actions.importData,
-      resetData: actions.resetData,
-      refresh,
-    }),
-    [settings, backupStatus, isLoading, error, actions, refresh],
-  );
-
-  const vendorsContextValue = useMemo<VendorsContextValue>(
-    () => ({
-      vendors,
-      isLoading,
-      error,
-      createVendor: actions.createVendor,
-      updateVendor: actions.updateVendor,
-      setVendorStatus: actions.setVendorStatus,
-      deleteVendor: actions.deleteVendor,
-      refresh,
-    }),
-    [vendors, isLoading, error, actions, refresh],
-  );
-
-  const workOrdersContextValue = useMemo<WorkOrdersContextValue>(
-    () => ({
-      workOrders,
-      isLoading,
-      error,
-      createWorkOrder: actions.createWorkOrder,
-      updateWorkOrder: actions.updateWorkOrder,
-      reviewWorkOrder: actions.reviewWorkOrder,
-      recordWorkOrderPayout: actions.recordWorkOrderPayout,
-      removeWorkOrderPayout: actions.removeWorkOrderPayout,
-      setWorkOrderPayoutStatus: actions.setWorkOrderPayoutStatus,
-      deleteWorkOrder: actions.deleteWorkOrder,
-      exportWorkOrderPdf: actions.exportWorkOrderPdf,
-      openWorkOrderPdf: actions.openWorkOrderPdf,
-      refresh,
-    }),
-    [workOrders, isLoading, error, actions, refresh],
-  );
-
-  const catalogContextValue = useMemo<CatalogContextValue>(
-    () => ({
-      catalogItems,
-      createCatalogItem: actions.createCatalogItem,
-      updateCatalogItem: actions.updateCatalogItem,
-      deleteCatalogItem: actions.deleteCatalogItem,
-      bulkImportCatalogItems: actions.bulkImportCatalogItems,
-      isLoading,
-      isElectron,
-      error,
-    }),
-    [catalogItems, actions, isLoading, isElectron, error],
-  );
-
-  const expensesContextValue = useMemo<ExpensesContextValue>(
-    () => ({
-      expenses,
-      isLoading,
-      error,
-      createExpense: actions.createExpense,
-      updateExpense: actions.updateExpense,
-      deleteExpense: actions.deleteExpense,
-      attachExpenseReceipt: actions.attachExpenseReceipt,
-      refresh,
-    }),
-    [expenses, isLoading, error, actions, refresh],
-  );
-
-  const tasksContextValue = useMemo<TasksContextValue>(
-    () => ({
-      tasks,
-      trackingOffers,
+      isLoading: snapshot.isLoading,
+      isElectron: snapshot.isElectron,
+      error: snapshot.error,
+      refresh: snapshot.refresh,
       getUnbilledCompletedTasks,
-      isLoading,
-      error,
-      workflow: actions.workflow,
-      refresh,
     }),
-    [
-      tasks,
-      trackingOffers,
-      getUnbilledCompletedTasks,
-      isLoading,
-      error,
-      actions,
-      refresh,
-    ],
+    [snapshot, activeCurrency, getUnbilledCompletedTasks],
   );
 
-  const recurringContextValue = useMemo<RecurringContextValue>(
-    () => ({
-      recurringRules,
-      isLoading,
-      error,
-      createRecurringRule: actions.createRecurringRule,
-      updateRecurringRule: actions.updateRecurringRule,
-      toggleRecurringRule: actions.toggleRecurringRule,
-      deleteRecurringRule: actions.deleteRecurringRule,
-      runRecurringRuleNow: actions.runRecurringRuleNow,
-      runDueRecurringRules: actions.runDueRecurringRules,
-      refresh,
-    }),
-    [recurringRules, isLoading, error, actions, refresh],
+  const [store] = useState<DataStore>(() =>
+    createDataStore(nextState, createDataActions(refresh)),
   );
 
-  const quotesContextValue = useMemo<QuotesContextValue>(
-    () => ({
-      quotes,
-      isLoading,
-      error,
-      getNextQuoteCode: actions.getNextQuoteCode,
-      createQuote: actions.createQuote,
-      updateQuote: actions.updateQuote,
-      setQuoteStatus: actions.setQuoteStatus,
-      deleteQuote: actions.deleteQuote,
-      exportQuotePdf: actions.exportQuotePdf,
-      saveQuotePdfAs: actions.saveQuotePdfAs,
-      openQuotePdf: actions.openQuotePdf,
-      convertQuoteToInvoice: actions.convertQuoteToInvoice,
-      refresh,
-    }),
-    [quotes, isLoading, error, actions, refresh],
-  );
-
-  const contextValue = useMemo<DataContextType>(
-    () => ({
-      tasks,
-      trackingOffers,
-      getUnbilledCompletedTasks,
-      clients,
-      invoices,
-      vendors,
-      expenses,
-      workOrders,
-      events,
-      recurringRules,
-      quotes,
-      catalogItems,
-      dashboard,
-      settings,
-      backupStatus,
-      activeCurrency,
-      isLoading,
-      isElectron,
-      error,
-      refresh,
-      ...actions,
-    }),
-    [
-      tasks,
-      trackingOffers,
-      getUnbilledCompletedTasks,
-      clients,
-      invoices,
-      vendors,
-      expenses,
-      workOrders,
-      events,
-      recurringRules,
-      quotes,
-      catalogItems,
-      dashboard,
-      settings,
-      backupStatus,
-      activeCurrency,
-      isLoading,
-      isElectron,
-      error,
-      refresh,
-      actions,
-    ],
-  );
+  useLayoutEffect(() => {
+    store.setState(nextState);
+  }, [store, nextState]);
 
   return (
-    <RefreshContext.Provider value={refresh}>
-      <CurrencyContext.Provider value={currencyContextValue}>
-        <ClientsContext.Provider value={clientsContextValue}>
-          <InvoicesContext.Provider value={invoicesContextValue}>
-            <SettingsContext.Provider value={settingsContextValue}>
-              <VendorsContext.Provider value={vendorsContextValue}>
-                <WorkOrdersContext.Provider value={workOrdersContextValue}>
-                  <CatalogContext.Provider value={catalogContextValue}>
-                    <ExpensesContext.Provider value={expensesContextValue}>
-                      <TasksContext.Provider value={tasksContextValue}>
-                        <RecurringContext.Provider
-                          value={recurringContextValue}
-                        >
-                          <QuotesContext.Provider value={quotesContextValue}>
-                            <DataContext.Provider value={contextValue}>
-                              <DesktopContext.Provider
-                                value={desktopContextValue}
-                              >
-                                {children}
-                              </DesktopContext.Provider>
-                            </DataContext.Provider>
-                          </QuotesContext.Provider>
-                        </RecurringContext.Provider>
-                      </TasksContext.Provider>
-                    </ExpensesContext.Provider>
-                  </CatalogContext.Provider>
-                </WorkOrdersContext.Provider>
-              </VendorsContext.Provider>
-            </SettingsContext.Provider>
-          </InvoicesContext.Provider>
-        </ClientsContext.Provider>
-      </CurrencyContext.Provider>
-    </RefreshContext.Provider>
+    <DataStoreContext.Provider value={store}>
+      {children}
+    </DataStoreContext.Provider>
   );
 }
 
-function useRequiredContext<T>(
-  context: React.Context<T | null>,
-  hookName: string,
-): T {
-  const value = useContext(context);
-  if (!value) {
-    throw new Error(`${hookName} must be used within a DataProvider`);
-  }
-  return value;
-}
+export const useDesktop = () =>
+  useDataSelector((s, a) => ({
+    isElectron: s.isElectron,
+    workflow: a.workflow,
+    refresh: s.refresh,
+  }));
 
-export const useDesktop = () => useRequiredContext(DesktopContext, "useDesktop");
-export const useData = () => useRequiredContext(DataContext, "useData");
-export const useDataRefresh = () =>
-  useRequiredContext(RefreshContext, "useDataRefresh");
+export const useData = (): DataContextType =>
+  useDataSelector((s, a) => ({
+    ...s,
+    ...a,
+  }));
+
+export const useDataRefresh = (): RefreshFn =>
+  useDataSelector((s) => s.refresh);
+
 export const useActiveCurrency = () =>
-  useRequiredContext(CurrencyContext, "useActiveCurrency");
-export const useClients = () => useRequiredContext(ClientsContext, "useClients");
+  useDataSelector((s) => ({ activeCurrency: s.activeCurrency }));
+
+export const useClients = () =>
+  useDataSelector((s, a) => ({
+    clients: s.clients,
+    isLoading: s.isLoading,
+    error: s.error,
+    createClient: a.createClient,
+    updateClient: a.updateClient,
+    deleteClient: a.deleteClient,
+    refresh: s.refresh,
+  }));
+
 export const useSettings = () =>
-  useRequiredContext(SettingsContext, "useSettings");
-export const useVendors = () => useRequiredContext(VendorsContext, "useVendors");
+  useDataSelector((s, a) => ({
+    settings: s.settings,
+    backupStatus: s.backupStatus,
+    isLoading: s.isLoading,
+    error: s.error,
+    updateSettings: a.updateSettings,
+    getDbPath: a.getDbPath,
+    revealDbFile: a.revealDbFile,
+    exportData: a.exportData,
+    importData: a.importData,
+    resetData: a.resetData,
+    refresh: s.refresh,
+  }));
+
+export const useVendors = () =>
+  useDataSelector((s, a) => ({
+    vendors: s.vendors,
+    isLoading: s.isLoading,
+    error: s.error,
+    createVendor: a.createVendor,
+    updateVendor: a.updateVendor,
+    setVendorStatus: a.setVendorStatus,
+    deleteVendor: a.deleteVendor,
+    refresh: s.refresh,
+  }));
+
 export const useWorkOrders = () =>
-  useRequiredContext(WorkOrdersContext, "useWorkOrders");
-export const useCatalog = () => useRequiredContext(CatalogContext, "useCatalog");
-export const useTasks = () => useRequiredContext(TasksContext, "useTasks");
+  useDataSelector((s, a) => ({
+    workOrders: s.workOrders,
+    isLoading: s.isLoading,
+    error: s.error,
+    createWorkOrder: a.createWorkOrder,
+    updateWorkOrder: a.updateWorkOrder,
+    reviewWorkOrder: a.reviewWorkOrder,
+    recordWorkOrderPayout: a.recordWorkOrderPayout,
+    removeWorkOrderPayout: a.removeWorkOrderPayout,
+    setWorkOrderPayoutStatus: a.setWorkOrderPayoutStatus,
+    deleteWorkOrder: a.deleteWorkOrder,
+    exportWorkOrderPdf: a.exportWorkOrderPdf,
+    openWorkOrderPdf: a.openWorkOrderPdf,
+    refresh: s.refresh,
+  }));
+
+export const useCatalog = () =>
+  useDataSelector((s, a) => ({
+    catalogItems: s.catalogItems,
+    createCatalogItem: a.createCatalogItem,
+    updateCatalogItem: a.updateCatalogItem,
+    deleteCatalogItem: a.deleteCatalogItem,
+    bulkImportCatalogItems: a.bulkImportCatalogItems,
+    isLoading: s.isLoading,
+    isElectron: s.isElectron,
+    error: s.error,
+  }));
+
+export const useTasks = () =>
+  useDataSelector((s, a) => ({
+    tasks: s.tasks,
+    trackingOffers: s.trackingOffers,
+    getUnbilledCompletedTasks: s.getUnbilledCompletedTasks,
+    isLoading: s.isLoading,
+    error: s.error,
+    workflow: a.workflow,
+    refresh: s.refresh,
+  }));
+
 export const useRecurringRules = () =>
-  useRequiredContext(RecurringContext, "useRecurringRules");
-export const useQuotes = () => useRequiredContext(QuotesContext, "useQuotes");
+  useDataSelector((s, a) => ({
+    recurringRules: s.recurringRules,
+    isLoading: s.isLoading,
+    error: s.error,
+    createRecurringRule: a.createRecurringRule,
+    updateRecurringRule: a.updateRecurringRule,
+    toggleRecurringRule: a.toggleRecurringRule,
+    deleteRecurringRule: a.deleteRecurringRule,
+    runRecurringRuleNow: a.runRecurringRuleNow,
+    runDueRecurringRules: a.runDueRecurringRules,
+    refresh: s.refresh,
+  }));
+
+export const useQuotes = () =>
+  useDataSelector((s, a) => ({
+    quotes: s.quotes,
+    isLoading: s.isLoading,
+    error: s.error,
+    getNextQuoteCode: a.getNextQuoteCode,
+    createQuote: a.createQuote,
+    updateQuote: a.updateQuote,
+    setQuoteStatus: a.setQuoteStatus,
+    deleteQuote: a.deleteQuote,
+    exportQuotePdf: a.exportQuotePdf,
+    saveQuotePdfAs: a.saveQuotePdfAs,
+    openQuotePdf: a.openQuotePdf,
+    convertQuoteToInvoice: a.convertQuoteToInvoice,
+    refresh: s.refresh,
+  }));
 
 export function useInvoices(filter?: { clientId?: string }) {
-  const context = useRequiredContext(InvoicesContext, "useInvoices");
+  const base = useDataSelector((s, a) => ({
+    invoices: s.invoices,
+    activeCurrency: s.activeCurrency,
+    isLoading: s.isLoading,
+    error: s.error,
+    createInvoice: a.createInvoice,
+    updateInvoice: a.updateInvoice,
+    promoteInvoiceClient: a.promoteInvoiceClient,
+    promoteClient: a.promoteInvoiceClient,
+    setInvoiceStatus: a.setInvoiceStatus,
+    recordPayment: a.recordPayment,
+    listPayments: a.listPayments,
+    exportInvoicePdf: a.exportInvoicePdf,
+    saveInvoicePdfAs: a.saveInvoicePdfAs,
+    openInvoicePdf: a.openInvoicePdf,
+    deleteInvoice: a.deleteInvoice,
+    getNextInvoiceCode: a.getNextInvoiceCode,
+    refresh: s.refresh,
+  }));
   const clientId = filter?.clientId;
   const filteredInvoices = useMemo(
     () =>
       clientId
-        ? context.invoices.filter((i) => i.clientId === clientId)
-        : context.invoices,
-    [context.invoices, clientId],
+        ? base.invoices.filter((i) => i.clientId === clientId)
+        : base.invoices,
+    [base.invoices, clientId],
   );
   return useMemo(
     () => ({
-      ...context,
+      ...base,
       invoices: filteredInvoices,
-      allInvoices: context.invoices,
+      allInvoices: base.invoices,
     }),
-    [context, filteredInvoices],
+    [base, filteredInvoices],
   );
 }
 
 export function useExpenses(filter?: { category?: string }) {
-  const context = useRequiredContext(ExpensesContext, "useExpenses");
+  const base = useDataSelector((s, a) => ({
+    expenses: s.expenses,
+    isLoading: s.isLoading,
+    error: s.error,
+    createExpense: a.createExpense,
+    updateExpense: a.updateExpense,
+    deleteExpense: a.deleteExpense,
+    attachExpenseReceipt: a.attachExpenseReceipt,
+    refresh: s.refresh,
+  }));
   const category = filter?.category;
   const filteredExpenses = useMemo(() => {
-    if (!category || category === "All Categories") return context.expenses;
-    return context.expenses.filter((e) => e.category === category);
-  }, [context.expenses, category]);
+    if (!category || category === "All Categories") return base.expenses;
+    return base.expenses.filter((e) => e.category === category);
+  }, [base.expenses, category]);
   return useMemo(
     () => ({
-      ...context,
+      ...base,
       expenses: filteredExpenses,
-      allExpenses: context.expenses,
+      allExpenses: base.expenses,
     }),
-    [context, filteredExpenses],
+    [base, filteredExpenses],
   );
 }

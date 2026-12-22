@@ -8,7 +8,9 @@
  * tabs, search, bulk restore, permanent delete, and Empty Trash confirmation.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, Search, Trash2, X } from "@/components/icons";
+import { RotateCcw, Trash2 } from "@/components/icons";
+import { FilterPillGroup } from "@/components/ui/FilterPillGroup";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { Dialog } from "@/components/ui/Dialog";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { Button, EmptyState, PageHeader } from "@/components/ui/Workspace";
@@ -352,56 +354,27 @@ function TrashViewContent({
       </PageHeader>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="flex flex-wrap items-center gap-1.5"
+        <FilterPillGroup
+          id="trash-section-filter"
           role="tablist"
-          aria-label="Trash section filter"
-        >
-          {SECTION_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const count = tabCounts[tab.id];
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  isActive
-                    ? "bg-surface text-content-neutral-950 border-line-neutral-300 shadow-xs"
-                    : "bg-transparent text-content-neutral-600 border-line-neutral-200 hover:bg-surface-neutral-100"
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span className="text-[11px] text-content-neutral-400">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          ariaLabel="Trash section filter"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={SECTION_TABS.map((tab) => ({
+            value: tab.id,
+            label: tab.label,
+            count: tabCounts[tab.id],
+          }))}
+          className="flex flex-wrap items-center gap-2"
+        />
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search trashed items..."
-            className="w-full h-9 pl-8 pr-8 rounded-full border border-line-neutral-200 bg-surface text-xs text-content-neutral-900 placeholder:text-content-neutral-400 focus:outline-none focus:border-accent"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          type="search"
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search trashed items..."
+          className="w-full sm:w-64"
+        />
       </div>
 
       {error && (
@@ -414,7 +387,7 @@ function TrashViewContent({
       )}
 
       {selectedVisibleItems.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-neutral-200 bg-surface px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-neutral-200 bg-surface px-4 py-2">
           <span className="text-xs font-medium text-accent">
             {selectedVisibleItems.length} selected
           </span>
@@ -470,8 +443,8 @@ function TrashViewContent({
         />
       ) : (
         <div className="ui-card overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-line-neutral-200 bg-surface-neutral-50/60 text-xs text-content-neutral-500">
-            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+          <div className="flex items-center justify-between px-4 py-2 border-b border-line-neutral-200 bg-surface-neutral-50/60 text-xs text-content-neutral-500">
+            <label className="flex items-center gap-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={isAllVisibleSelected}
@@ -505,7 +478,7 @@ function TrashViewContent({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${KIND_BADGE_CLASS[item.kind]}`}
+                          className={`inline-flex items-center px-2 py-1 rounded-full text-[11px] font-medium border ${KIND_BADGE_CLASS[item.kind]}`}
                         >
                           {KIND_LABELS[item.kind]}
                         </span>
@@ -518,7 +491,7 @@ function TrashViewContent({
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-content-neutral-500">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-neutral-500">
                         {item.subtitle && <span>{item.subtitle}</span>}
                         <span>
                           Trashed{" "}

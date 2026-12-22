@@ -12,6 +12,11 @@ import {
   formatDisplayDate,
 } from "./calendar-presentation";
 import {
+  CalendarEventRow,
+  CalendarPopover,
+  CalendarTaskRow,
+} from "./CalendarItemRows";
+import {
   TASK_CATEGORY_VALUES,
   TASK_PRIORITY_VALUES,
   columnDefinitions,
@@ -24,12 +29,7 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import {
-  SPRING_MENU_POPOVER,
-  EXIT_MENU_POPOVER,
-  POPOVER_INITIAL_SCALE,
-} from "@/lib/motion";
+import { useReducedMotion } from "motion/react";
 import { useProfiles } from "@/context/ProfileContext";
 import { useIsMac } from "@/lib/platform-shortcuts";
 import {
@@ -42,12 +42,10 @@ import {
   Check,
   CheckCircle2,
   AlertCircle,
-  MapPin,
   Link2,
   List,
   Grid3X3,
   CalendarDays,
-  Pencil,
   RefreshCw,
   CheckSquare,
   SlidersHorizontal,
@@ -120,363 +118,6 @@ interface InlineTaskEdit {
   endTime: string;
   priority: TaskPriority;
   status: TaskStatus;
-}
-
-function CalendarPopover({
-  open,
-  align,
-  widthClass,
-  ariaLabel,
-  reducedMotion,
-  className = "",
-  children,
-}: {
-  open: boolean;
-  align: "left" | "right";
-  widthClass: string;
-  ariaLabel: string;
-  reducedMotion: boolean | null;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <m.div
-          role="dialog"
-          aria-label={ariaLabel}
-          initial={
-            reducedMotion
-              ? { opacity: 0 }
-              : { opacity: 0, scale: POPOVER_INITIAL_SCALE, y: -6 }
-          }
-          animate={
-            reducedMotion
-              ? { opacity: 1, transition: { duration: 0 } }
-              : { opacity: 1, scale: 1, y: 0, transition: SPRING_MENU_POPOVER }
-          }
-          exit={
-            reducedMotion
-              ? { opacity: 0, transition: { duration: 0 } }
-              : {
-                  opacity: 0,
-                  scale: POPOVER_INITIAL_SCALE,
-                  y: -6,
-                  transition: EXIT_MENU_POPOVER,
-                }
-          }
-          style={{ transformOrigin: align === "left" ? "top left" : "top right" }}
-          className={`absolute ${align === "left" ? "left-0" : "right-0"} mt-2 ${widthClass} z-50 bg-[var(--ui-surface-pure)]/96 backdrop-blur-md rounded-[18px] p-3 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.16)] dark:shadow-[0_18px_40px_-8px_rgba(0,0,0,0.62)] border border-[var(--ui-border)] ${className}`}
-        >
-          {children}
-        </m.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-function CalendarTaskRow({
-  task,
-  dateStr,
-  variant,
-  onSelect,
-  onInlineEdit,
-  onDelete,
-}: {
-  task: TaskItem;
-  dateStr: string;
-  variant: "agenda" | "workbench";
-  onSelect: (task: TaskItem) => void;
-  onInlineEdit?: (task: TaskItem) => void;
-  onDelete?: (taskId: string) => void;
-}) {
-  const priorityStyle = PRIORITY_COLORS[task.priority];
-  const statusBadge = STATUS_BADGES[task.status];
-  const isAgenda = variant === "agenda";
-  const dateCls = isAgenda ? "text-xs" : "text-[11px]";
-
-  const content = (
-    <div>
-      <div className={`flex items-center ${isAgenda ? "gap-2" : "gap-1.5"} flex-wrap`}>
-        <span className={`${dateCls} font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700`}>
-          {formatDisplayDate(dateStr)}
-        </span>
-        {task.startTime && (
-          <span
-            className={`${dateCls} font-mono ${isAgenda ? "font-medium text-content-neutral-800" : "text-content-neutral-700"} px-2 py-0.5 rounded bg-surface-neutral-100 flex items-center gap-1`}
-          >
-            <Clock className="w-3 h-3 text-accent" />
-            {task.startTime}
-            {task.endTime ? ` - ${task.endTime}` : ""}
-          </span>
-        )}
-        <span
-          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded border ${statusBadge.badgeClass}`}
-        >
-          {statusBadge.label}
-        </span>
-        <span
-          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-1 ${priorityStyle.bg} ${priorityStyle.text}`}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${priorityStyle.dot}`} />
-          {task.priority}
-        </span>
-        {isAgenda && task.clientName && (
-          <span className="text-[11px] text-content-neutral-500 font-medium">
-            Client: {task.clientName}
-          </span>
-        )}
-      </div>
-      <h4
-        className={`${isAgenda ? "text-sm" : "text-xs truncate"} font-semibold mt-1 text-content-neutral-900 ${
-          task.status === "done" ? "line-through opacity-70" : ""
-        }`}
-      >
-        {task.title}
-      </h4>
-      {isAgenda && task.description && (
-        <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
-          {task.description}
-        </p>
-      )}
-      {!isAgenda && task.clientName && (
-        <p className="text-[11px] text-content-neutral-500 truncate">
-          Client: {task.clientName}
-        </p>
-      )}
-    </div>
-  );
-
-  return (
-    <div
-      onClick={isAgenda ? () => onSelect(task) : undefined}
-      className={
-        isAgenda
-          ? "p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
-          : "p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5"
-      }
-    >
-      {isAgenda ? (
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-surface-neutral-100 text-content-neutral-700 shrink-0 mt-0.5">
-            <CheckCircle2 className="w-4 h-4 text-accent" />
-          </div>
-          {content}
-        </div>
-      ) : (
-        <div
-          className="flex-1 min-w-0 cursor-pointer"
-          onClick={() => onSelect(task)}
-        >
-          {content}
-        </div>
-      )}
-
-      {isAgenda ? (
-        <div
-          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={() => onSelect(task)}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
-            <span>Edit</span>
-          </Button>
-          {onDelete && (
-            <Button
-              variant="ghost"
-              size="small"
-              onClick={() => onDelete(task.id)}
-              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
-              title="Delete task"
-            >
-              <i className="fa-solid fa-trash" aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="flex items-center gap-1 shrink-0">
-          {onInlineEdit && (
-            <button
-              type="button"
-              onClick={() => onInlineEdit(task)}
-              title="Edit task"
-              className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors cursor-pointer"
-            >
-              <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
-            </button>
-          )}
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => onDelete(task.id)}
-              title="Delete task"
-              className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
-            >
-              <i className="fa-solid fa-trash" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CalendarEventRow({
-  event,
-  dateStr,
-  variant,
-  onSelect,
-  onDelete,
-}: {
-  event: CalendarEventItem;
-  dateStr: string;
-  variant: "agenda" | "workbench";
-  onSelect: (event: CalendarEventItem) => void;
-  onDelete?: (eventId: string) => void;
-}) {
-  const pillStyle = COLOR_PILL_CLASSES[event.color] || COLOR_PILL_CLASSES.blue;
-  const isAgenda = variant === "agenda";
-  const dateCls = isAgenda ? "text-xs" : "text-[11px]";
-
-  const content = (
-    <div>
-      <div className={`flex items-center ${isAgenda ? "gap-2" : "gap-1.5"} flex-wrap`}>
-        <span className={`${dateCls} font-mono font-semibold px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700`}>
-          {formatDisplayDate(dateStr)}
-        </span>
-        {event.startTime && !event.isAllDay ? (
-          <span
-            className={`${dateCls} font-mono px-2 py-0.5 rounded bg-surface-neutral-100 ${
-              isAgenda ? "font-medium text-content-neutral-800 flex items-center gap-1" : "text-content-neutral-700"
-            }`}
-          >
-            {isAgenda && <Clock className="w-3 h-3 text-accent" />}
-            {event.startTime}
-            {event.endTime ? ` - ${event.endTime}` : ""}
-          </span>
-        ) : (
-          <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-700">
-            All-Day
-          </span>
-        )}
-        <span
-          className={`text-[10px] uppercase font-semibold px-2 py-0.5 rounded ${pillStyle.bg} ${pillStyle.text}`}
-        >
-          {!isAgenda && `${EVENT_CATEGORY_ICONS[event.category]} `}
-          {event.category}
-        </span>
-        {isAgenda && event.clientName && (
-          <span className="text-[11px] text-content-neutral-500 font-medium flex items-center gap-1">
-            <Link2 className="w-3 h-3" /> {event.clientName}
-          </span>
-        )}
-      </div>
-      <h4 className={`${isAgenda ? "text-sm" : "text-xs truncate"} font-semibold mt-1 text-content-neutral-900`}>
-        {event.title}
-      </h4>
-      {isAgenda && event.description && (
-        <p className="text-xs text-content-neutral-500 line-clamp-1 mt-0.5">
-          {event.description}
-        </p>
-      )}
-      {isAgenda && event.location && (
-        <p className="text-xs text-accent font-medium flex items-center gap-1 mt-1">
-          <MapPin className="w-3 h-3" /> {event.location}
-        </p>
-      )}
-      {!isAgenda && event.taskTitle && (
-        <p className="text-[11px] text-accent truncate">
-          Linked Task: {event.taskTitle}
-        </p>
-      )}
-    </div>
-  );
-
-  return (
-    <div
-      onClick={isAgenda ? () => onSelect(event) : undefined}
-      className={`${
-        isAgenda
-          ? "p-3.5 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 cursor-pointer transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs border-l-4"
-          : "p-3 rounded-xl border border-line-neutral-200/80 bg-surface hover:bg-surface-neutral-50/70 transition-all flex items-start justify-between gap-2.5 border-l-4"
-      } ${pillStyle.border}`}
-    >
-      {isAgenda ? (
-        <div className="flex items-start gap-3">
-          <div className="text-xl p-1.5 shrink-0">
-            {EVENT_CATEGORY_ICONS[event.category]}
-          </div>
-          {content}
-        </div>
-      ) : (
-        <div
-          className="flex-1 min-w-0 cursor-pointer"
-          onClick={() => onSelect(event)}
-        >
-          {content}
-        </div>
-      )}
-
-      {isAgenda ? (
-        <div
-          className="flex items-center gap-1.5 shrink-0 self-end sm:self-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {event.taskTitle && (
-            <span className="text-[11px] font-medium px-2 py-1 rounded bg-surface-blue-50 text-content-blue-700 border border-line-blue-200">
-              Task: {event.taskTitle}
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={() => onSelect(event)}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <i className="fa-solid fa-pen-to-square text-xs" aria-hidden="true" />
-            <span>Edit</span>
-          </Button>
-          {onDelete && (
-            <Button
-              variant="ghost"
-              size="small"
-              onClick={() => onDelete(event.id)}
-              className="text-xs text-content-rose-600 hover:bg-surface-rose-50"
-              title="Delete event"
-            >
-              <i className="fa-solid fa-trash" aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => onSelect(event)}
-            title="Edit calendar event"
-            className="p-1.5 rounded-lg text-content-neutral-500 hover:text-accent hover:bg-surface-neutral-100 transition-colors"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => onDelete(event.id)}
-              title="Delete calendar event"
-              className="p-1.5 rounded-lg text-content-neutral-400 hover:text-content-rose-600 hover:bg-surface-rose-50 transition-colors cursor-pointer"
-            >
-              <i className="fa-solid fa-trash" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function TaskCalendarView({
@@ -1207,7 +848,7 @@ export default function TaskCalendarView({
                 <p role="status">Working with Apple Calendar…</p>
               )}
               {calendarOptionsError && (
-                <p role="alert" className="text-content-red-700">
+                <p role="alert" className="text-content-rose-700">
                   {calendarOptionsError}
                 </p>
               )}
@@ -1304,10 +945,10 @@ export default function TaskCalendarView({
       />
 
       {/* Unified Calendar Command Bar */}
-      <div className="ui-card relative z-20 p-2.5 px-3.5 border border-line-neutral-200/80 dark:border-line-neutral-800 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="ui-card relative z-20 p-3 px-3 border border-line-neutral-200/80 dark:border-line-neutral-800 flex flex-wrap items-center justify-between gap-3">
         {/* Left Cluster: Integrated Date Navigator + Smart Today */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center gap-0.5 rounded-xl bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 p-0.5 border border-line-neutral-200/80 dark:border-line-neutral-800">
+          <div className="inline-flex items-center gap-1 rounded-xl bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 p-1 border border-line-neutral-200/80 dark:border-line-neutral-800">
             <Button
               variant="ghost"
               size="icon"
@@ -1322,7 +963,7 @@ export default function TaskCalendarView({
               aria-label="Select calendar month"
               value={currentMonth}
               onChange={(e) => handleMonthSelect(Number(e.target.value))}
-              className="ui-field !min-h-0 h-7 !py-0 !pl-2.5 !pr-7 !text-xs !font-semibold !border-transparent !bg-transparent !shadow-none hover:!bg-surface/90 rounded-lg text-content-neutral-900 focus-visible:outline-2! focus-visible:outline-accent! cursor-pointer"
+              className="ui-field !min-h-0 h-7 !py-0 !pl-3 !pr-7 !text-xs !font-semibold !border-transparent !bg-transparent !shadow-none hover:!bg-surface/90 rounded-lg text-content-neutral-900 focus-visible:outline-2! focus-visible:outline-accent! cursor-pointer"
             >
               {MONTH_NAMES.map((mName, idx) => (
                 <option key={mName} value={idx}>
@@ -1372,7 +1013,7 @@ export default function TaskCalendarView({
                 ? "Showing today — click to view full current month"
                 : "Jump to today"
             }
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-2 h-8 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
               selectedCalendarDate === todayStr || !isViewingCurrentMonth
                 ? "bg-accent/12 text-accent border-accent/30 hover:bg-accent/18"
                 : "bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-800 hover:text-content-neutral-950"
@@ -1402,15 +1043,15 @@ export default function TaskCalendarView({
               ] as const
             ).map((tab) => ({
               value: tab.value,
-              className: "gap-1.5",
+              className: "gap-2",
               label: (
                 <>
                   <span>{tab.label}</span>
                   <span
-                    className={`inline-flex items-center justify-center min-w-[18px] px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums ${
+                    className={`inline-flex items-center justify-center min-w-[18px] px-2 py-1 rounded-full text-[10px] font-semibold tabular-nums ${
                       scopeFilter === tab.value
                         ? "bg-accent/15 text-accent"
-                        : "bg-surface-neutral-200/70 dark:bg-surface-neutral-800 text-content-neutral-600 dark:text-content-neutral-400"
+                        : "bg-surface-neutral-200/70 text-content-neutral-600"
                     }`}
                   >
                     {tab.count}
@@ -1430,7 +1071,7 @@ export default function TaskCalendarView({
               onClick={() =>
                 setOpenMenu((prev) => (prev === "filter" ? "none" : "filter"))
               }
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 h-8 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                 activeFilterCount > 0 || openMenu === "filter"
                   ? "bg-accent/10 text-accent border-accent/35"
                   : "bg-surface-neutral-100/80 dark:bg-surface-neutral-900/70 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-800 hover:text-content-neutral-950"
@@ -1439,15 +1080,11 @@ export default function TaskCalendarView({
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               <span>Filter</span>
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent text-white text-[10px] font-bold tabular-nums">
+                <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-accent-solid text-white text-[10px] font-bold tabular-nums">
                   {activeFilterCount}
                 </span>
               )}
-              <ChevronDown
-                className={`w-3 h-3 transition-transform duration-200 ${
-                  openMenu === "filter" ? "rotate-180" : ""
-                }`}
-              />
+              <ChevronDown className="w-3 h-3" />
             </button>
 
             <CalendarPopover
@@ -1477,11 +1114,11 @@ export default function TaskCalendarView({
               </div>
 
               {scopeFilter !== "events" && (
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <p className="text-[11px] font-medium text-content-neutral-600">
                     Task Status
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {(
                       [
                         { id: "all", label: "All" },
@@ -1498,10 +1135,10 @@ export default function TaskCalendarView({
                           type="button"
                           aria-pressed={selected}
                           onClick={() => setStatusFilter(opt.id)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                             selected
                               ? "bg-accent/14 text-accent border-accent/35 font-semibold"
-                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-100/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
                           }`}
                         >
                           {selected && <Check className="w-3 h-3" />}
@@ -1514,11 +1151,11 @@ export default function TaskCalendarView({
               )}
 
               {scopeFilter !== "tasks" && (
-                <div className="space-y-1.5">
+                <div className="space-y-1">
                   <p className="text-[11px] font-medium text-content-neutral-600">
                     Event Type
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {[
                       { id: "all", label: "All Types", icon: null as string | null },
                       ...EVENT_CATEGORY_OPTIONS.filter(
@@ -1536,10 +1173,10 @@ export default function TaskCalendarView({
                           type="button"
                           aria-pressed={selected}
                           onClick={() => setCategoryFilter(opt.id)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                             selected
                               ? "bg-accent/14 text-accent border-accent/35 font-semibold"
-                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-800/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
+                              : "bg-surface-neutral-100/70 dark:bg-surface-neutral-100/60 text-content-neutral-700 border-line-neutral-200/80 dark:border-line-neutral-700/60 hover:text-content-neutral-950"
                           }`}
                         >
                           {opt.icon && (
@@ -1569,7 +1206,7 @@ export default function TaskCalendarView({
                 setOpenMenu((prev) => (prev === "sync" ? "none" : "sync"))
               }
               title="Local calendar sync, Import (.ics), and Open Calendar App"
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 h-8 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                 isSyncingCalendar
                   ? "bg-accent/12 text-accent border-accent/30"
                   : isAppleCalendarConnected
@@ -1590,11 +1227,7 @@ export default function TaskCalendarView({
                       ? "Calendar linked"
                       : "Calendar sync"}
                   </span>
-                  <ChevronDown
-                    className={`w-3 h-3 transition-transform duration-200 ${
-                      openMenu === "sync" ? "rotate-180" : ""
-                    }`}
-                  />
+                  <ChevronDown className="w-3 h-3" />
                 </>
               )}
             </button>
@@ -1605,10 +1238,10 @@ export default function TaskCalendarView({
               widthClass="w-[304px]"
               ariaLabel="Local calendar sync options"
               reducedMotion={reducedMotion}
-              className="space-y-2.5"
+              className="space-y-3"
             >
-              <div className="p-2.5 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-content-neutral-900 dark:text-content-neutral-100">
+              <div className="p-3 rounded-xl bg-surface-neutral-50 border border-line-neutral-200 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold text-content-neutral-900">
                   <span>Application Calendar</span>
                   {isAppleCalendarConnected && (
                     <>
@@ -1619,7 +1252,7 @@ export default function TaskCalendarView({
                     </>
                   )}
                 </div>
-                <p className="text-[11px] text-content-neutral-600 dark:text-content-neutral-400 tabular-nums">
+                <p className="text-[11px] text-content-neutral-600 tabular-nums">
                   {scheduledTaskCount} App Tasks &middot; {events.length} Events
                 </p>
               </div>
@@ -1632,9 +1265,9 @@ export default function TaskCalendarView({
                     setOpenMenu("none");
                     localCalendarFileInputRef.current?.click();
                   }}
-                  className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                  className="w-full flex items-start gap-3 px-3 py-2 rounded-xl text-left hover:bg-surface-neutral-100 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <Download className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                  <Download className="w-4 h-4 text-accent mt-1 shrink-0" />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-content-neutral-900">
                       Import (.ics)
@@ -1652,9 +1285,9 @@ export default function TaskCalendarView({
                     setOpenMenu("none");
                     void handleOpenLocalCalendarApp();
                   }}
-                  className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                  className="w-full flex items-start gap-3 px-3 py-2 rounded-xl text-left hover:bg-surface-neutral-100 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <ExternalLink className="w-4 h-4 text-accent mt-0.5 shrink-0" />
+                  <ExternalLink className="w-4 h-4 text-accent mt-1 shrink-0" />
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-content-neutral-900">
                       Open Calendar App
@@ -1673,10 +1306,10 @@ export default function TaskCalendarView({
                       setOpenMenu("none");
                       void handleAppleCalendarSettings();
                     }}
-                    className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-surface-neutral-100 dark:hover:bg-surface-neutral-800/70 transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full flex items-start gap-3 px-3 py-2 rounded-xl text-left hover:bg-surface-neutral-100 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw
-                      className={`w-4 h-4 text-accent mt-0.5 shrink-0 ${
+                      className={`w-4 h-4 text-accent mt-1 shrink-0 ${
                         isSyncingCalendar ? "animate-spin" : ""
                       }`}
                     />
@@ -1719,74 +1352,54 @@ export default function TaskCalendarView({
               },
             ]}
           />
-
-          {/* Unified Create Task / Event Trigger */}
-          <Button
-            variant="primary"
-            size="small"
-            onClick={() =>
-              onAddTaskForDate(
-                selectedCalendarDate !== "all-month" &&
-                  selectedCalendarDate !== "unscheduled"
-                  ? selectedCalendarDate
-                  : todayStr,
-              )
-            }
-            className="flex items-center gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Task / Event</span>
-          </Button>
         </div>
       </div>
 
-      {/* Month KPI Metrics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* Compact Month KPI Strip */}
+      <div className="flex flex-wrap items-center gap-2">
         {[
           {
-            label: "Scheduled Tasks",
+            label: "Tasks",
             value: monthStats.totalTasks,
             valueClass: "text-content-neutral-900",
             badgeClass: "bg-surface-blue-50 text-content-blue-700",
             Icon: CalendarDays,
           },
           {
-            label: "Local Events",
+            label: "Events",
             value: monthStats.totalEvents,
             valueClass: "text-content-neutral-900",
             badgeClass: "bg-surface-purple-50 text-content-purple-700",
             Icon: Clock,
           },
           {
-            label: "Done This Month",
+            label: "Done",
             value: monthStats.completedTasks,
             valueClass: "text-content-emerald-700",
             badgeClass: "bg-surface-emerald-50 text-content-emerald-700",
             Icon: CheckCircle2,
           },
           {
-            label: "Overdue Tasks",
+            label: "Overdue",
             value: monthStats.overdueTasks,
-            valueClass: "text-content-red-700",
-            badgeClass: "bg-surface-red-50 text-content-red-700",
+            valueClass: "text-content-rose-700",
+            badgeClass: "bg-surface-rose-50 text-content-rose-700",
             Icon: AlertCircle,
           },
         ].map(({ label, value, valueClass, badgeClass, Icon }) => (
           <div
             key={label}
-            className="p-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-xs flex items-center justify-between"
+            className="inline-flex items-center gap-2 py-2 px-3 rounded-xl bg-surface border border-line-neutral-200/70 shadow-2xs"
           >
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-                {label}
-              </p>
-              <p className={`text-xl font-newspaper font-bold ${valueClass}`}>
-                {value}
-              </p>
-            </div>
-            <div className={`p-2 rounded-xl ${badgeClass}`}>
-              <Icon className="w-4 h-4" />
-            </div>
+            <span className={`p-1 rounded-lg ${badgeClass}`}>
+              <Icon className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-[11px] font-medium text-content-neutral-500">
+              {label}
+            </span>
+            <span className={`text-sm font-semibold tabular-nums ${valueClass}`}>
+              {value}
+            </span>
           </div>
         ))}
       </div>
@@ -1798,7 +1411,7 @@ export default function TaskCalendarView({
         {viewType === "grid" ? (
           <div className="ui-card overflow-hidden border border-line-neutral-200/80">
             {/* Day of Week Header */}
-            <div className="grid grid-cols-7 border-b border-line-neutral-200/80 bg-surface-neutral-50/90 text-center text-xs font-semibold text-content-neutral-600 py-2.5">
+            <div className="grid grid-cols-7 border-b border-line-neutral-200/80 bg-surface-neutral-50/90 text-center text-xs font-semibold text-content-neutral-600 py-2">
               {DAYS_OF_WEEK.map((day, idx) => (
                 <div
                   key={day}
@@ -1835,7 +1448,7 @@ export default function TaskCalendarView({
                     }}
                     onDragOver={(e) => handleCellDragOver(e, cell.dateStr)}
                     onDrop={(e) => handleCellDrop(e, cell.dateStr)}
-                    className={`min-h-[112px] p-1.5 flex flex-col justify-between transition-colors relative group cursor-pointer ${
+                    className={`min-h-[112px] p-1 flex flex-col justify-between transition-colors relative group cursor-pointer ${
                       !cell.isCurrentMonth
                         ? "bg-surface-neutral-50/40 text-content-neutral-400"
                         : "bg-surface text-content-neutral-900"
@@ -1848,9 +1461,9 @@ export default function TaskCalendarView({
                     {/* Top Bar of Cell: Day Number & Quick Add Button */}
                     <div className="flex items-center justify-between">
                       <span
-                        className={`text-xs font-semibold px-1.5 py-0.5 rounded-full ${
+                        className={`text-xs font-semibold px-2 py-1 rounded-full ${
                           cell.isToday
-                            ? "bg-accent text-white"
+                            ? "bg-accent-solid text-white"
                             : isSelectedDay
                               ? "bg-accent-soft text-accent font-bold"
                               : cell.isCurrentMonth
@@ -1862,7 +1475,7 @@ export default function TaskCalendarView({
                       </span>
 
                       {/* Direct Add trigger on hover (opens unified creation modal where user selects Task or Event and Date & Time) */}
-                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5">
+                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1">
                         <button
                           type="button"
                           title="Add task or event for this date"
@@ -1871,7 +1484,7 @@ export default function TaskCalendarView({
                             e.stopPropagation();
                             onAddTaskForDate(cell.dateStr);
                           }}
-                          className="p-1 rounded-md hover:bg-surface-neutral-200 text-content-neutral-600 hover:text-accent transition-colors"
+                          className="w-7 h-7 min-w-7 min-h-7 inline-flex items-center justify-center rounded-md hover:bg-surface-neutral-200 text-content-neutral-600 hover:text-accent transition-colors"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -1893,7 +1506,7 @@ export default function TaskCalendarView({
                               onSelectEvent(evt);
                             }}
                             title={`${evt.title} (${evt.category})${evt.startTime ? ` at ${evt.startTime}` : ""} — Click to view, edit, or delete`}
-                            className={`px-1.5 py-0.5 rounded text-[11px] font-medium border-l-2 truncate cursor-pointer hover:brightness-95 transition-all flex items-center gap-1 ${pillStyle.border} ${pillStyle.bg} ${pillStyle.text}`}
+                            className={`px-2 py-1 rounded text-[11px] font-medium border-l-2 truncate cursor-pointer hover:brightness-95 transition-all flex items-center gap-1 ${pillStyle.border} ${pillStyle.bg} ${pillStyle.text}`}
                           >
                             <span className="shrink-0">
                               {EVENT_CATEGORY_ICONS[evt.category]}
@@ -1924,7 +1537,7 @@ export default function TaskCalendarView({
                                 onSelectTask(t);
                               }}
                               title={`[${statusBadge.label}] ${t.title}${t.startTime ? ` (${t.startTime}${t.endTime ? ` - ${t.endTime}` : ""})` : ""} (${t.priority} priority) - Click to view/edit or drag to reschedule`}
-                              className={`px-1.5 py-0.5 rounded text-[11px] border border-line-neutral-200/90 bg-surface hover:bg-surface-neutral-100/80 cursor-grab active:cursor-grabbing truncate transition-[background-color,border-color,opacity] shadow-2xs flex items-center gap-1 ${
+                              className={`px-2 py-1 rounded text-[11px] border border-line-neutral-200/90 bg-surface hover:bg-surface-neutral-100/80 cursor-grab active:cursor-grabbing truncate transition-[background-color,border-color,opacity] shadow-2xs flex items-center gap-1 ${
                                 t.status === "done"
                                   ? "opacity-60 line-through"
                                   : ""
@@ -1951,7 +1564,7 @@ export default function TaskCalendarView({
                                     e.stopPropagation();
                                     void onDeleteTask(t.id);
                                   }}
-                                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-content-neutral-400 hover:text-content-rose-600 transition-opacity shrink-0 cursor-pointer"
+                                  className="opacity-0 group-hover:opacity-100 p-1 rounded text-content-neutral-400 hover:text-content-rose-600 transition-opacity shrink-0 cursor-pointer"
                                 >
                                   <i
                                     className="fa-solid fa-trash !w-2.5 !h-2.5"
@@ -1970,7 +1583,7 @@ export default function TaskCalendarView({
                             e.stopPropagation();
                             setSelectedCalendarDate(cell.dateStr);
                           }}
-                          className="text-[10px] font-semibold text-content-neutral-500 hover:text-accent cursor-pointer px-1 pt-0.5"
+                          className="text-[10px] font-semibold text-content-neutral-500 hover:text-accent cursor-pointer px-1 pt-1"
                         >
                           +{totalItems - 3} more...
                         </div>
@@ -2006,7 +1619,7 @@ export default function TaskCalendarView({
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {agendaItems.map((entry) =>
                   entry.type === "task" ? (
                     <CalendarTaskRow
@@ -2045,30 +1658,30 @@ export default function TaskCalendarView({
           View, Add, Edit, Reschedule, and Delete Tasks & Events Directly
          ===================================================================== */}
       <div className="ui-card p-5 space-y-5 border border-line-neutral-200/90">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-line-neutral-200/70">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-line-neutral-200/70">
           <div>
             <div className="flex items-center gap-2">
               <CheckSquare className="w-4 h-4 text-accent" />
               <h3 className="text-base font-semibold text-content-neutral-900">
                 Calendar Tasks &amp; Events
               </h3>
-              <span className="zentra-pill-badge !px-2.5 !py-0.5 !text-[11px]">
+              <span className="zentra-pill-badge !px-3 !py-1 !text-[11px]">
                 {workbenchTasks.length} tasks · {workbenchEvents.length} events
               </span>
             </div>
-            <p className="text-xs text-content-neutral-500 mt-0.5">
+            <p className="text-xs text-content-neutral-500 mt-1">
               Add, view, edit, or delete tasks and events directly in your
               calendar. Click any date cell above to filter by that day.
             </p>
           </div>
 
           {/* Scope & Month Selector: Active Month vs Today vs Selected Day vs Unscheduled Tasks */}
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <select
               aria-label="Select workbench month"
               value={currentMonth}
               onChange={(e) => handleMonthSelect(Number(e.target.value))}
-              className="ui-field px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-line-neutral-200/90 bg-surface text-content-neutral-800 focus:outline-none focus:border-accent cursor-pointer"
+              className="ui-field px-3 py-1 rounded-xl text-xs font-semibold border border-line-neutral-200/90 bg-surface text-content-neutral-800 focus:outline-none focus:border-accent cursor-pointer"
             >
               {MONTH_NAMES.map((mName, idx) => (
                 <option key={mName} value={idx}>
@@ -2083,7 +1696,7 @@ export default function TaskCalendarView({
               <button
                 type="button"
                 onClick={handleGoToCurrentMonth}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-accent-soft/40 text-accent border border-accent/25 hover:bg-accent-soft/70 transition-all cursor-pointer"
+                className="px-3 py-1 rounded-xl text-xs font-semibold bg-accent-soft/40 text-accent border border-accent/25 hover:bg-accent-soft/70 transition-all cursor-pointer"
               >
                 Current Month ({MONTH_NAMES[todayMonth].slice(0, 3)})
               </button>
@@ -2091,9 +1704,9 @@ export default function TaskCalendarView({
             <button
               type="button"
               onClick={() => setSelectedCalendarDate("all-month")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 selectedCalendarDate === "all-month"
-                  ? "bg-accent text-white shadow-xs"
+                  ? "bg-accent-solid text-white shadow-xs"
                   : "bg-surface-neutral-100 text-content-neutral-700 hover:bg-surface-neutral-200"
               }`}
             >
@@ -2105,9 +1718,9 @@ export default function TaskCalendarView({
                 setSelectedCalendarDate(todayStr);
                 setQuickDate(todayStr);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 selectedCalendarDate === todayStr
-                  ? "bg-accent text-white shadow-xs"
+                  ? "bg-accent-solid text-white shadow-xs"
                   : "bg-surface-neutral-100 text-content-neutral-700 hover:bg-surface-neutral-200"
               }`}
             >
@@ -2119,7 +1732,7 @@ export default function TaskCalendarView({
                 <button
                   type="button"
                   onClick={() => setSelectedCalendarDate(selectedCalendarDate)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-accent text-white shadow-xs"
+                  className="px-3 py-1 rounded-xl text-xs font-semibold bg-accent-solid text-white shadow-xs"
                 >
                   Selected: {formatDisplayDate(selectedCalendarDate)}
                 </button>
@@ -2127,9 +1740,9 @@ export default function TaskCalendarView({
             <button
               type="button"
               onClick={() => setSelectedCalendarDate("unscheduled")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 selectedCalendarDate === "unscheduled"
-                  ? "bg-accent text-white shadow-xs"
+                  ? "bg-accent-solid text-white shadow-xs"
                   : "bg-surface-neutral-100 text-content-neutral-700 hover:bg-surface-neutral-200"
               }`}
             >
@@ -2141,15 +1754,15 @@ export default function TaskCalendarView({
         {/* Inline Quick-Add Bar for Tasks & Local Calendar Events */}
         <form
           onSubmit={handleQuickAddSubmit}
-          className="p-3.5 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5"
+          className="p-4 rounded-xl bg-surface-neutral-50/80 dark:bg-surface-secondary border border-line-neutral-200/80 flex flex-col lg:flex-row items-stretch lg:items-center gap-3"
         >
-          <div className="inline-flex rounded-xl bg-surface p-0.5 border border-line-neutral-200/80 shrink-0">
+          <div className="inline-flex rounded-xl bg-surface p-1 border border-line-neutral-200/80 shrink-0">
             <button
               type="button"
               onClick={() => setQuickFormType("task")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
                 quickFormType === "task"
-                  ? "bg-accent text-white"
+                  ? "bg-accent-solid text-white"
                   : "text-content-neutral-600 hover:text-content-neutral-900"
               }`}
             >
@@ -2159,9 +1772,9 @@ export default function TaskCalendarView({
             <button
               type="button"
               onClick={() => setQuickFormType("event")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 quickFormType === "event"
-                  ? "bg-accent text-white"
+                  ? "bg-accent-solid text-white"
                   : "text-content-neutral-600 hover:text-content-neutral-900"
               }`}
             >
@@ -2178,7 +1791,7 @@ export default function TaskCalendarView({
                 ? "Add a new task to calendar (e.g., Deploy staging build, AI prompt audit)..."
                 : "Add a new event to calendar (e.g., Client Sprint Review Call)..."
             }
-            className="ui-field flex-1 px-3.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface"
+            className="ui-field flex-1 px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface"
           />
 
           <input
@@ -2190,13 +1803,13 @@ export default function TaskCalendarView({
           />
 
           {/* Shared Time Inputs (Start Time & End Time) for BOTH Tasks and Events */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <TimePickerInput
               aria-label="Quick start time"
               title="Start Time"
               value={quickStartTime}
               onChange={(e) => setQuickStartTime(e.target.value)}
-              className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
+              className="ui-field px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
             />
             <span className="text-content-neutral-400 text-xs">&ndash;</span>
             <TimePickerInput
@@ -2204,7 +1817,7 @@ export default function TaskCalendarView({
               title="End Time"
               value={quickEndTime}
               onChange={(e) => setQuickEndTime(e.target.value)}
-              className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
+              className="ui-field px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
             />
           </div>
 
@@ -2216,7 +1829,7 @@ export default function TaskCalendarView({
                 onChange={(e) =>
                   setQuickTaskPriority(e.target.value as TaskPriority)
                 }
-                className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
+                className="ui-field px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
               >
                 {TASK_PRIORITY_VALUES.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -2230,7 +1843,7 @@ export default function TaskCalendarView({
                 onChange={(e) =>
                   setQuickTaskCategory(e.target.value as TaskCategory)
                 }
-                className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
+                className="ui-field px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
               >
                 {TASK_CATEGORY_VALUES.map((category) => (
                   <option key={category} value={category}>
@@ -2246,7 +1859,7 @@ export default function TaskCalendarView({
               onChange={(e) =>
                 setQuickEventCategory(e.target.value as EventCategory)
               }
-              className="ui-field px-2.5 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
+              className="ui-field px-3 py-2 text-xs border border-line-neutral-200 rounded-xl bg-surface shrink-0"
             >
               {EVENT_CATEGORY_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -2261,7 +1874,7 @@ export default function TaskCalendarView({
             variant="primary"
             size="small"
             disabled={!quickTitle.trim() || isSubmittingQuick}
-            className="shrink-0 flex items-center gap-1.5"
+            className="shrink-0 flex items-center gap-2"
           >
             <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
             <span>{quickFormType === "task" ? "Add Task" : "Add Event"}</span>
@@ -2273,7 +1886,7 @@ export default function TaskCalendarView({
           {/* LEFT COLUMN: TASKS IN CALENDAR */}
           <div className="rounded-xl border border-line-neutral-200/80 bg-surface p-4 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-line-neutral-100">
-              <span className="text-xs font-semibold uppercase tracking-wider text-content-neutral-700 flex items-center gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-content-neutral-700 flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
                 <span>
                   Application Calendar Tasks ({workbenchTasks.length})
@@ -2290,7 +1903,7 @@ export default function TaskCalendarView({
                       : todayStr,
                   )
                 }
-                className="text-xs flex items-center gap-1.5"
+                className="text-xs flex items-center gap-2"
               >
                 <i
                   className="fa-solid fa-plus text-[11px]"
@@ -2301,7 +1914,7 @@ export default function TaskCalendarView({
             </div>
 
             {workbenchTasks.length === 0 ? (
-              <div className="py-8 text-center text-xs text-content-neutral-400 space-y-1.5">
+              <div className="py-8 text-center text-xs text-content-neutral-400 space-y-1">
                 <p>No tasks scheduled for this view.</p>
                 <p>
                   Use the Quick Task bar above or click &ldquo;New Task /
@@ -2309,13 +1922,13 @@ export default function TaskCalendarView({
                 </p>
               </div>
             ) : (
-              <div className="bf-scroll-area space-y-2.5 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
+              <div className="bf-scroll-area space-y-3 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
                 {workbenchTasks.map((task) => {
                   if (editingTask?.id === task.id) {
                     return (
                       <div
                         key={task.id}
-                        className="p-3 rounded-xl border-2 border-accent/60 bg-surface-neutral-50/70 space-y-2.5 text-xs"
+                        className="p-3 rounded-xl border-2 border-accent/60 bg-surface-neutral-50/70 space-y-3 text-xs"
                       >
                         <input
                           type="text"
@@ -2324,7 +1937,7 @@ export default function TaskCalendarView({
                           onChange={(e) =>
                             patchEditingTask({ title: e.target.value })
                           }
-                          className="ui-field w-full px-2.5 py-1.5 text-xs font-semibold border border-line-neutral-200 rounded-lg bg-surface"
+                          className="ui-field w-full px-3 py-1 text-xs font-semibold border border-line-neutral-200 rounded-lg bg-surface"
                         />
                         <div className="grid grid-cols-3 gap-2">
                           <input
@@ -2403,7 +2016,7 @@ export default function TaskCalendarView({
                             variant="primary"
                             size="small"
                             onClick={() => void saveInlineEditTask(task.id)}
-                            className="flex items-center gap-1.5"
+                            className="flex items-center gap-2"
                           >
                             <i
                               className="fa-solid fa-arrows-rotate text-xs"
@@ -2437,7 +2050,7 @@ export default function TaskCalendarView({
           {/* RIGHT COLUMN: LOCAL CALENDAR EVENTS */}
           <div className="rounded-xl border border-line-neutral-200/80 bg-surface p-4 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-line-neutral-100">
-              <span className="text-xs font-semibold uppercase tracking-wider text-content-neutral-700 flex items-center gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-content-neutral-700 flex items-center gap-2">
                 <CalendarIcon className="w-3.5 h-3.5 text-accent" />
                 <span>Events ({workbenchEvents.length})</span>
               </span>
@@ -2460,7 +2073,7 @@ export default function TaskCalendarView({
             </div>
 
             {workbenchEvents.length === 0 ? (
-              <div className="py-8 text-center text-xs text-content-neutral-400 space-y-1.5">
+              <div className="py-8 text-center text-xs text-content-neutral-400 space-y-1">
                 <p>No calendar events scheduled for this view.</p>
                 <p>
                   Use the Quick Event bar above or click &ldquo;New Event&rdquo;
@@ -2468,7 +2081,7 @@ export default function TaskCalendarView({
                 </p>
               </div>
             ) : (
-              <div className="bf-scroll-area space-y-2.5 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
+              <div className="bf-scroll-area space-y-3 max-h-[380px] overflow-y-auto overflow-x-hidden pr-1">
                 {workbenchEvents.map((evt) => (
                   <CalendarEventRow
                     key={evt.id}

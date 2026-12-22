@@ -2,8 +2,6 @@
 import {
   PRIORITY_OPTIONS,
   CATEGORY_OPTIONS,
-  TASK_PRIORITY_VALUES,
-  TASK_CATEGORY_VALUES,
   getInvoiceLinkPalette,
   HighlightText,
   columnDefinitions,
@@ -11,10 +9,6 @@ import {
   TaskInvoiceChip,
   TaskRowActions,
 } from "./task-presentation";
-import {
-  EVENT_CATEGORY_OPTIONS,
-  EVENT_COLOR_OPTIONS,
-} from "./calendar-presentation";
 import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 /**
  * TasksView — 4-Stage Kanban Execution Board, List & Calendar Workspace
@@ -33,7 +27,8 @@ import { profileStorageKey } from "@/lib/profile-scope";
 import { compareBoardTasks } from "@/lib/task-order";
 import { openMessageDraft, smsDraft } from "@/lib/message-drafts";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
-import { Dialog } from "@/components/ui/Dialog";
+import { TaskFormModal, type NewTaskDraft } from "./TaskFormModal";
+import { TaskDetailModal } from "./TaskDetailModal";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
 import { recentMonths, taskProgress } from "@/lib/visual-metrics";
@@ -58,10 +53,7 @@ import {
   GitFork,
   Calendar,
   X,
-  ExternalLink,
   CheckSquare,
-  RotateCcw,
-  CheckCircle2,
   Receipt,
   ListChecks,
 } from "@/components/icons";
@@ -69,26 +61,18 @@ import { nextTaskStage } from "@/lib/payment-summary";
 import {
   TaskItem,
   TaskStatus,
-  TaskPriority,
-  TaskCategory,
 } from "@/types/tasks";
 import type {
   CalendarEventItem,
-  EventCategory,
-  EventColor,
 } from "@/types/calendar";
 import dynamic from "next/dynamic";
 import { useData, isTaskEligibleForInvoicing } from "@/lib/data/DataProvider";
 import type { InvoiceWithClient } from "@/types/billing";
 import type { TaskPatchInput } from "@/types/workflow";
-import TaskTiming from "@/components/tasks/TaskTiming";
-import Link from "next/link";
 import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
-import { TimePickerInput } from "@/components/ui/TimePickerInput";
 import {
   saveTaskTimeSlot,
-  getTaskTimeSlot,
   normalizeAndAutoFixDate,
   normalizeAndAutoFixTimeRange,
 } from "@/lib/local-calendar";
@@ -107,26 +91,6 @@ const InvoiceDocumentSheet = dynamic(
   () => import("@/components/invoices/InvoiceDocumentSheet"),
   { ssr: false },
 );
-
-interface NewTaskDraft {
-  newRecordType: "task" | "event";
-  newTitle: string;
-  newDescription: string;
-  newStatus: TaskStatus;
-  newPriority: TaskPriority;
-  newCategory: TaskCategory;
-  newDueDate: string;
-  newStartTime: string;
-  newEndTime: string;
-  newIsAllDay: boolean;
-  newEventCategory: EventCategory;
-  newEventColor: EventColor;
-  newEventLocation: string;
-  newClientName: string;
-  newIsOutsourced: boolean;
-  newOutsourcedVendor: string;
-  newOutsourceBudget: string;
-}
 
 const INITIAL_TASK_DRAFT: NewTaskDraft = {
   newRecordType: "task",
@@ -1021,7 +985,7 @@ export default function TasksView({
   return (
     <div className="workspace-page motion-page">
       {error && (
-        <p role="alert" className="ui-card p-4 text-content-red-700">
+        <p role="alert" className="ui-card p-4 text-content-rose-700">
           {error}
         </p>
       )}
@@ -1033,7 +997,7 @@ export default function TasksView({
       {/* Header Section matching Clients & Expenses page alignment */}
       <PageHeader title="Tasks">
         {/* View Switcher & Primary Actions in the right corner */}
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-3 flex-wrap">
           <SegmentedControl
             value={viewMode}
             onChange={(val) => {
@@ -1071,67 +1035,33 @@ export default function TasksView({
             ]}
           />
 
-          {/* Create Event Button */}
-          <Button
-            variant="secondary"
-            onClick={() => openEventModal(localDateKey(new Date()))}
-            title="Schedule a client meeting, milestone review, or deadline"
-          >
-            <Calendar className="w-4 h-4" />
-            <span>New Event</span>
-          </Button>
+          {/* Create Event Button (hidden in Calendar view where Schedule Event is shown right below) */}
+          {viewMode !== "calendar" && (
+            <Button
+              variant="secondary"
+              onClick={() => openEventModal(localDateKey(new Date()))}
+              title="Schedule a client meeting, milestone review, or deadline"
+            >
+              <Calendar className="w-4 h-4" />
+              <span>New Event</span>
+            </Button>
+          )}
 
           {/* Create Task Button */}
           <Button
             variant="primary"
             onClick={() => openAddTaskModal("todo")}
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-2"
           >
             <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
             <span>New Task</span>
           </Button>
         </div>
       </PageHeader>
-      {isElectron && viewMode !== "calendar" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="small"
-            aria-pressed={selectingTasks}
-            onClick={() => {
-              setIsBatchInvoicingMode(false);
-              setSelectedBatchTaskIds([]);
-              setSelectingTasks((active) => !active);
-              setSelectedForDeletion([]);
-            }}
-          >
-            {selectingTasks ? "Cancel selection" : "Select tasks"}
-          </Button>
-          {selectingTasks && (
-            <Button
-              variant="danger"
-              size="small"
-              disabled={!selectedForDeletion.length || saving}
-              onClick={() => void deleteSelectedTasks()}
-            >
-              Delete selected ({selectedForDeletion.length})
-            </Button>
-          )}
-          {taskUndoToken && (
-            <Button
-              variant="secondary"
-              size="small"
-              disabled={saving}
-              onClick={() => void undoSelectedDeletion()}
-            >
-              Undo task deletion
-            </Button>
-          )}
-        </div>
-      )}
-
       {/* ==============================================================          ZENTRA 3-CARD SPRINT BENTO HEADER ROW
          ===================================================================== */}
+      {viewMode !== "calendar" && (
+      <>
       <div className="task-overview kpi-strip grid grid-cols-1 lg:grid-cols-3 gap-3">
         <section className="ui-card kpi-strip-card">
           <h2>Work in Motion</h2>
@@ -1222,10 +1152,10 @@ export default function TasksView({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="ui-card p-3.5 px-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+      <div className="ui-card p-4 px-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         {/* Search Input - Strictly searches task title */}
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -1248,7 +1178,7 @@ export default function TasksView({
         </div>
 
         {/* Dropdowns - Priority & Category */}
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-3 flex-wrap">
           <SelectDropdown
             value={selectedPriority}
             onChange={setSelectedPriority}
@@ -1286,8 +1216,48 @@ export default function TasksView({
               Reset
             </Button>
           )}
+
+          {isElectron && (
+            <>
+              <Button
+                variant="secondary"
+                size="small"
+                aria-pressed={selectingTasks}
+                onClick={() => {
+                  setIsBatchInvoicingMode(false);
+                  setSelectedBatchTaskIds([]);
+                  setSelectingTasks((active) => !active);
+                  setSelectedForDeletion([]);
+                }}
+              >
+                {selectingTasks ? "Cancel selection" : "Select tasks"}
+              </Button>
+              {selectingTasks && (
+                <Button
+                  variant="danger"
+                  size="small"
+                  disabled={!selectedForDeletion.length || saving}
+                  onClick={() => void deleteSelectedTasks()}
+                >
+                  Delete selected ({selectedForDeletion.length})
+                </Button>
+              )}
+              {taskUndoToken && (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={saving}
+                  onClick={() => void undoSelectedDeletion()}
+                >
+                  Undo task deletion
+                </Button>
+              )}
+            </>
+          )}
         </div>
       </div>
+      </>
+      )}
 
       {/* Main Content Area: Kanban View vs List View */}
       {viewMode === "kanban" ? (
@@ -1323,7 +1293,7 @@ export default function TasksView({
                         {col.title}
                       </span>
                       <span
-                        className={`zentra-pill-badge !px-2 !py-0.5 !text-[11px] ${
+                        className={`zentra-pill-badge !px-2 !py-1 !text-[11px] ${
                           isSearching && matchCount > 0
                             ? "!bg-accent-faint !text-accent"
                             : ""
@@ -1335,7 +1305,7 @@ export default function TasksView({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       {col.id === "done" &&
                         columnTasks.some(isTaskEligibleForInvoicing) && (
                           <button
@@ -1381,7 +1351,7 @@ export default function TasksView({
 
                   {/* Batch Invoice Selection Toolbar in Done Column */}
                   {col.id === "done" && isBatchInvoicingMode && (
-                    <div className="mb-2.5 p-2 rounded-xl bg-accent/8 border border-accent/25 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="mb-3 p-2 rounded-xl bg-accent/8 border border-accent/25 flex items-center justify-between gap-2 text-[11px]">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1410,7 +1380,7 @@ export default function TasksView({
                         type="button"
                         disabled={selectedBatchTaskIds.length === 0}
                         onClick={handleSubmitBatchInvoice}
-                        className="!h-6 !px-2.5 !text-[10.5px] gap-1"
+                        className="!h-6 !px-3 !text-[10.5px] gap-1"
                       >
                         <Receipt className="w-3 h-3" />
                         <span>
@@ -1421,7 +1391,7 @@ export default function TasksView({
                   )}
 
                   {/* Mini Diagonal-Striped Column Strip */}
-                  <div className="w-full h-[8px] rounded-full bg-surface-neutral-100 p-[1.5px] flex items-center">
+                  <div className="w-full h-[8px] rounded-full bg-surface-neutral-100 flex items-center overflow-hidden">
                     <div
                       style={{
                         width: `${
@@ -1444,7 +1414,7 @@ export default function TasksView({
                         size="small"
                         disabled={!isElectron || isLoading || saving}
                         onClick={() => openAddTaskModal(col.id)}
-                        className="flex items-center gap-1.5"
+                        className="flex items-center gap-2"
                       >
                         <i
                           className="fa-solid fa-plus text-xs"
@@ -1626,8 +1596,8 @@ export default function TasksView({
 
                           <div className="relative z-[1]">
                             {/* Top Tag Strip */}
-                            <div className="flex items-center justify-between gap-1.5 mb-2">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 {col.id === "done" &&
                                   isBatchInvoicingMode &&
                                   isUnbilledDone && (
@@ -1652,7 +1622,7 @@ export default function TasksView({
                                 <TaskPriorityBadge priority={task.priority} />
 
                                 {matched && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-accent-soft text-accent uppercase tracking-wider">
+                                  <span className="text-[9px] font-bold px-2 py-1 rounded-full bg-accent-soft text-accent uppercase tracking-wider">
                                     Match
                                   </span>
                                 )}
@@ -1679,14 +1649,16 @@ export default function TasksView({
                             </p>
 
                             {/* Inline Zentra Diagonal-Striped Progress Bar */}
-                            <div className="mt-3 pt-2.5 border-t border-line-neutral-100">
-                              <div className="flex items-center justify-between text-[11px] text-content-neutral-500 mb-1.5">
+                            <div className="mt-3 pt-3 border-t border-line-neutral-100">
+                              <div className="flex items-center justify-between text-[11px] text-content-neutral-500 mb-1">
                                 <span className="flex items-center gap-1 font-medium">
                                   <CheckSquare className="w-3 h-3 text-content-neutral-400" />
                                   <span>
                                     {task.subtasks.length > 0
                                       ? `Subtasks (${completedSubtasks}/${task.subtasks.length})`
-                                      : "Progress not measured"}
+                                      : task.status === "done"
+                                        ? "Completed"
+                                        : "No subtasks"}
                                   </span>
                                 </span>
                                 <span className="font-semibold tabular-nums text-content-neutral-900">
@@ -1695,7 +1667,7 @@ export default function TasksView({
                                     : `${taskProgressPct}%`}
                                 </span>
                               </div>
-                              <div className="w-full h-[14px] rounded-[5px] bg-surface p-[2px] border border-line-neutral-200/60 flex items-center">
+                              <div className="w-full h-[14px] rounded-[5px] bg-surface border border-line-neutral-200/60 flex items-center overflow-hidden">
                                 <div
                                   className={`h-full rounded-[3px] ${colStripeClass} transition-all duration-300`}
                                   style={{
@@ -1715,7 +1687,7 @@ export default function TasksView({
                               />
                             )}
                             {/* Bottom Row: Due Date, Subtle Invoice Indicator, and Direct Outsource / Delivery Actions */}
-                            <div className="mt-3 pt-2.5 border-t border-line-neutral-100 flex items-center justify-between gap-2 flex-wrap">
+                            <div className="mt-3 pt-3 border-t border-line-neutral-100 flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-[11px] text-content-neutral-500 flex items-center gap-1 truncate">
                                   <Calendar className="w-3 h-3 text-content-neutral-400 shrink-0" />
@@ -1854,7 +1826,7 @@ export default function TasksView({
                               : "hover:bg-surface-neutral-50/80"
                       }`}
                     >
-                      <td className="py-3.5 px-4 font-medium text-content-neutral-900 max-w-xs">
+                      <td className="py-3 px-4 font-medium text-content-neutral-900 max-w-xs">
                         <div className="flex items-center gap-2">
                           {selectingTasks && (
                             <input
@@ -1888,12 +1860,12 @@ export default function TasksView({
                             : task.description}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         <span className="task-category-tag">
                           {task.category}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         <span
                           className={`ui-status-pill capitalize ${
                             task.status === "done"
@@ -1908,16 +1880,16 @@ export default function TasksView({
                           {task.status.replace("-", " ")}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-4">
                         <TaskPriorityBadge
                           priority={task.priority}
                           showLabel
                         />
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-content-neutral-500">
+                      <td className="py-3 px-4 text-xs text-content-neutral-500">
                         {task.dueDate || "No due date"}
                       </td>
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3 px-4 text-right">
                         <TaskRowActions
                           task={task}
                           variant="list"
@@ -1943,33 +1915,28 @@ export default function TasksView({
           id="task-calendar-section"
           className="motion-page space-y-4"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-xl bg-accent-soft/60 dark:bg-accent-soft/20 text-accent border border-accent/30 flex items-center justify-center shrink-0 shadow-2xs">
-                  <Calendar className="w-4 h-4 text-accent" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-accent-soft/60 dark:bg-accent-soft/20 text-accent border border-accent/30 flex items-center justify-center shrink-0 shadow-2xs">
+                <Calendar className="w-4 h-4 text-accent" />
+              </span>
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                <h2 className="text-lg font-newspaper font-semibold text-content-neutral-900">
+                  Calendar &amp; Schedule
+                </h2>
+                <span className="inline-flex items-center gap-2 px-2 py-1 text-[11px] font-semibold rounded-full bg-accent/10 text-accent border border-accent/20">
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                  Live Sync
                 </span>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xl font-newspaper font-semibold text-content-neutral-900 dark:text-content-neutral-100">
-                    Calendar &amp; Schedule
-                  </h2>
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-accent/10 text-accent border border-accent/20">
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                    Live Sync
-                  </span>
-                </div>
               </div>
-              <p className="text-xs text-content-neutral-500 dark:text-content-neutral-400 mt-1 pl-10.5">
-                Deliverable deadlines, client milestones, and scheduled work
-                events linked with your tasks.
-              </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="secondary"
+                size="small"
                 onClick={() => openEventModal(localDateKey(new Date()))}
-                className="gap-1.5"
+                className="gap-2"
               >
                 <Calendar className="w-3.5 h-3.5" />
                 <span>Schedule Event</span>
@@ -2055,1042 +2022,50 @@ export default function TasksView({
       {/* UNIFIED CREATE NEW TASK OR EVENT MODAL */}
       <MotionPresence>
         {isAddModalOpen && (
-          <Dialog onClose={() => closeAddTaskModal()} width={700}>
-            <div className="app-dialog-header">
-              <div>
-                <h2 className="text-xl font-newspaper font-semibold text-content-neutral-900">
-                  {newDraft.newRecordType === "task"
-                    ? "Create New Deliverable"
-                    : "Schedule Calendar Event"}
-                </h2>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
-                  {newDraft.newRecordType === "task"
-                    ? "Add a task with scheduled date, time, and optional subcontractor outsourcing."
-                    : "Schedule a local calendar event with date, start/end time, and client link."}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {draftStore.available && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={handleRestoreTaskDraft}
-                    className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
-                    title="Restore previously typed task draft"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-            <form onSubmit={handleCreateTask} className="app-dialog-form">
-              <div className="app-dialog-body">
-                {/* Record Type Selector (Select Task or Event inside the creation modal) */}
-                <div>
-                  <span className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5">
-                    Select Type (Task or Event)
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5 p-1 rounded-xl bg-surface-neutral-100 border border-line-neutral-200/80">
-                    {(
-                      [
-                        { id: "task", label: "Task Deliverable", Icon: CheckSquare },
-                        { id: "event", label: "Calendar Event", Icon: Calendar },
-                      ] as const
-                    ).map(({ id, label, Icon }) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => patchDraft({ newRecordType: id })}
-                        className={`py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                          newDraft.newRecordType === id
-                            ? "bg-accent text-white shadow-xs"
-                            : "text-content-neutral-700 hover:text-content-neutral-900"
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Title */}
-                <div>
-                  <label
-                    htmlFor="new-task-title"
-                    className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                  >
-                    {newDraft.newRecordType === "task"
-                      ? "Task Title"
-                      : "Event Title"}{" "}
-                    <span className="text-content-rose-500 font-bold">*</span>
-                  </label>
-                  <input
-                    id="new-task-title"
-                    type="text"
-                    required
-                    value={newDraft.newTitle}
-                    onChange={(e) => patchDraft({ newTitle: e.target.value })}
-                    placeholder={
-                      newDraft.newRecordType === "task"
-                        ? "e.g. Production Database Migration"
-                        : "e.g. Client Sprint Review & AI Architecture Demo"
-                    }
-                    className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all"
-                  />
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label
-                    htmlFor="tasks-view-description"
-                    className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                  >
-                    Description
-                  </label>
-                  <textarea
-                    id="tasks-view-description"
-                    rows={3}
-                    value={newDraft.newDescription}
-                    onChange={(e) =>
-                      patchDraft({ newDescription: e.target.value })
-                    }
-                    placeholder="Detailed requirements, acceptance criteria, or external links..."
-                    className="ui-field ui-textarea w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all resize-none"
-                  />
-                </div>
-
-                {/* Date & Time Row (Available for BOTH Task and Event) */}
-                <div className="p-3.5 rounded-xl bg-surface-neutral-50/80 border border-line-neutral-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-content-neutral-700 uppercase tracking-wider">
-                      Scheduled Date &amp; Time
-                    </span>
-                    <label className="inline-flex items-center gap-2 text-xs font-medium text-content-neutral-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newDraft.newIsAllDay}
-                        onChange={(e) =>
-                          patchDraft({ newIsAllDay: e.target.checked })
-                        }
-                        className="w-3.5 h-3.5 rounded text-accent focus:ring-accent"
-                      />
-                      <span>All-day (no specific time)</span>
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label
-                        htmlFor="new-task-date"
-                        className="block text-[11px] font-semibold text-content-neutral-600 mb-1"
-                      >
-                        {newDraft.newRecordType === "task"
-                          ? "Due Date"
-                          : "Event Date"}
-                      </label>
-                      <input
-                        id="new-task-date"
-                        type="date"
-                        value={newDraft.newDueDate}
-                        onChange={(e) =>
-                          patchDraft({ newDueDate: e.target.value })
-                        }
-                        className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all cursor-pointer"
-                      />
-                    </div>
-
-                    {!newDraft.newIsAllDay && (
-                      <>
-                        <div>
-                          <label
-                            htmlFor="tasks-view-start-time"
-                            className="block text-[11px] font-semibold text-content-neutral-600 mb-1"
-                          >
-                            Start Time
-                          </label>
-                          <TimePickerInput
-                            id="tasks-view-start-time"
-                            aria-label="Start time"
-                            value={newDraft.newStartTime}
-                            onChange={(e) =>
-                              patchDraft({ newStartTime: e.target.value })
-                            }
-                            className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all"
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="tasks-view-end-time"
-                            className="block text-[11px] font-semibold text-content-neutral-600 mb-1"
-                          >
-                            End Time
-                          </label>
-                          <TimePickerInput
-                            id="tasks-view-end-time"
-                            aria-label="End time"
-                            value={newDraft.newEndTime}
-                            onChange={(e) =>
-                              patchDraft({ newEndTime: e.target.value })
-                            }
-                            className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:border-accent transition-all"
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {newDraft.newRecordType === "task" ? (
-                  <>
-                    {/* Status & Priority Row */}
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label
-                          htmlFor="tasks-view-initial-column-status"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Initial Column / Status
-                        </label>
-                        <select
-                          id="tasks-view-initial-column-status"
-                          value={newDraft.newStatus}
-                          onChange={(e) =>
-                            patchDraft({
-                              newStatus: e.target.value as TaskStatus,
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          {columnDefinitions.map((col) => (
-                            <option key={col.id} value={col.id}>
-                              {col.title}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="tasks-view-priority"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Priority
-                        </label>
-                        <select
-                          id="tasks-view-priority"
-                          value={newDraft.newPriority}
-                          onChange={(e) =>
-                            patchDraft({
-                              newPriority: e.target.value as TaskPriority,
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          {TASK_PRIORITY_VALUES.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Category & Client Row */}
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label
-                          htmlFor="tasks-view-category"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Category
-                        </label>
-                        <select
-                          id="tasks-view-category"
-                          value={newDraft.newCategory}
-                          onChange={(e) =>
-                            patchDraft({
-                              newCategory: e.target.value as TaskCategory,
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          {TASK_CATEGORY_VALUES.map((category) => (
-                            <option key={category} value={category}>
-                              {category}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="tasks-view-client-association"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Client Association
-                        </label>
-                        <select
-                          id="tasks-view-client-association"
-                          value={newDraft.newClientName}
-                          onChange={(e) =>
-                            patchDraft({ newClientName: e.target.value })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          <option value="">No client / Internal</option>
-                          {clients.map((client) => (
-                            <option key={client.id} value={client.id}>
-                              {client.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Subcontractor Outsourcing Section */}
-                    <div className="pt-3 border-t border-line-neutral-100">
-                      <label className="flex items-center gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newDraft.newIsOutsourced}
-                          onChange={(e) =>
-                            patchDraft({ newIsOutsourced: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded text-accent focus:ring-accent border-line-neutral-300"
-                        />
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-content-neutral-900">
-                          <GitFork className="w-3.5 h-3.5 text-accent" />
-                          <span>Outsource this task to an external vendor</span>
-                        </div>
-                      </label>
-
-                      {newDraft.newIsOutsourced && (
-                        <div className="motion-page mt-3.5 p-3.5 bg-surface-tinted rounded-xl border border-line-purple-200/60 grid grid-cols-2 gap-3.5">
-                          <div>
-                            <label
-                              htmlFor="tasks-view-subcontractor-vendor"
-                              className="block text-xs font-medium text-content-neutral-700 mb-1"
-                            >
-                              Subcontractor Vendor
-                            </label>
-                            <select
-                              id="tasks-view-subcontractor-vendor"
-                              value={newDraft.newOutsourcedVendor}
-                              onChange={(e) =>
-                                patchDraft({
-                                  newOutsourcedVendor: e.target.value,
-                                })
-                              }
-                              className="ui-field w-full px-3 border border-line-neutral-200 font-medium focus:outline-none focus:border-accent"
-                            >
-                              <option value="">Select a vendor</option>
-                              {vendors.map((vendor) => (
-                                <option key={vendor.id} value={vendor.name}>
-                                  {vendor.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="tasks-view-estimated-budget"
-                              className="block text-xs font-medium text-content-neutral-700 mb-1"
-                            >
-                              Estimated Budget (
-                              {clients.find(
-                                (client) => client.id === newDraft.newClientName,
-                              )?.currency ||
-                                settings?.defaultCurrency ||
-                                activeCurrency ||
-                                "LKR"}
-                              )
-                            </label>
-                            <input
-                              id="tasks-view-estimated-budget"
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={newDraft.newOutsourceBudget}
-                              onChange={(e) =>
-                                patchDraft({
-                                  newOutsourceBudget: e.target.value,
-                                })
-                              }
-                              placeholder="0"
-                              className="ui-field w-full px-3 border border-line-neutral-200 font-medium focus:outline-none focus:border-accent"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  /* Event-specific fields inside the Unified Creation Modal */
-                  <>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label
-                          htmlFor="tasks-view-event-type"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Event Type
-                        </label>
-                        <select
-                          id="tasks-view-event-type"
-                          value={newDraft.newEventCategory}
-                          onChange={(e) =>
-                            patchDraft({
-                              newEventCategory: e.target.value as EventCategory,
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          {EVENT_CATEGORY_OPTIONS.map((opt) => (
-                            <option key={opt.id} value={opt.id}>
-                              {opt.icon} {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="tasks-view-client-association-2"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Client Association
-                        </label>
-                        <select
-                          id="tasks-view-client-association-2"
-                          value={newDraft.newClientName}
-                          onChange={(e) =>
-                            patchDraft({ newClientName: e.target.value })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          <option value="">No client / Internal</option>
-                          {clients.map((client) => (
-                            <option key={client.id} value={client.id}>
-                              {client.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label
-                          htmlFor="tasks-view-badge-color"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Badge Color
-                        </label>
-                        <select
-                          id="tasks-view-badge-color"
-                          value={newDraft.newEventColor}
-                          onChange={(e) =>
-                            patchDraft({
-                              newEventColor: e.target.value as EventColor,
-                            })
-                          }
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent cursor-pointer"
-                        >
-                          {EVENT_COLOR_OPTIONS.map((opt) => (
-                            <option key={opt.id} value={opt.id}>
-                              {opt.selectLabel}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="tasks-view-location-meeting-link"
-                          className="block text-xs font-semibold text-content-neutral-700 uppercase tracking-wider mb-1.5"
-                        >
-                          Location / Meeting Link
-                        </label>
-                        <input
-                          id="tasks-view-location-meeting-link"
-                          type="text"
-                          value={newDraft.newEventLocation}
-                          onChange={(e) =>
-                            patchDraft({ newEventLocation: e.target.value })
-                          }
-                          placeholder="e.g. Google Meet, Zoom, or Office"
-                          className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:border-accent"
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => closeAddTaskModal()}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={saving}
-                  className="flex items-center gap-1.5"
-                >
-                  <i className="fa-solid fa-plus text-xs" aria-hidden="true" />
-                  <span>
-                    {newDraft.newRecordType === "task"
-                      ? "Create Deliverable"
-                      : "Schedule Event"}
-                  </span>
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <TaskFormModal
+            draft={newDraft}
+            patchDraft={patchDraft}
+            draftAvailable={draftStore.available}
+            onRestoreDraft={handleRestoreTaskDraft}
+            clients={clients}
+            vendors={vendors}
+            defaultCurrency={settings?.defaultCurrency}
+            activeCurrency={activeCurrency}
+            saving={saving}
+            onSubmit={handleCreateTask}
+            onClose={() => closeAddTaskModal()}
+          />
         )}
       </MotionPresence>
 
       {/* TASK DETAIL & SUBTASK CHECKLIST DRAWER/MODAL */}
       <MotionPresence>
         {selectedTaskForDetail && (
-          <Dialog onClose={() => setSelectedTaskForDetail(null)} width={820}>
-            <div className="app-dialog-header">
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="task-category-tag">
-                    {selectedTaskForDetail.category}
-                  </span>
-                  <TaskPriorityBadge
-                    priority={selectedTaskForDetail.priority}
-                    showLabel
-                  />
-                  {selectedTaskForDetail.clientName && (
-                    <span className="text-xs text-content-neutral-400">
-                      Client: {selectedTaskForDetail.clientName}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-semibold text-content-neutral-900 leading-snug">
-                    {selectedTaskForDetail.title}
-                  </h2>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isTaskEligibleForInvoicing(selectedTaskForDetail) && (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={() => {
-                          const target = selectedTaskForDetail;
-                          setSelectedTaskForDetail(null);
-                          handleBillSingleTask(target);
-                        }}
-                        className="shrink-0 text-xs text-accent border-accent/30 hover:bg-accent/10 flex items-center gap-1.5 font-semibold"
-                        title="Bill Task — Create an invoice directly from this task"
-                      >
-                        <Receipt className="w-3.5 h-3.5" />
-                        <span>Bill Task</span>
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      onClick={() =>
-                        setTaskForSubmitWork(selectedTaskForDetail)
-                      }
-                      className="shrink-0 text-xs text-content-emerald-700 dark:text-content-emerald-400 hover:bg-surface-emerald-50 dark:hover:bg-emerald-950/40 flex items-center gap-1.5 font-medium border border-line-emerald-200/80"
-                      title={
-                        selectedTaskForDetail.status === "done"
-                          ? "View deliverable handover details"
-                          : "Submit work and mark deliverable Done"
-                      }
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-content-emerald-600" />
-                      <span>
-                        {selectedTaskForDetail.status === "done"
-                          ? "Handover Details"
-                          : "Submit Work"}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              {/* Body */}
-              <div className="app-dialog-section p-6 space-y-6 max-h-[75vh] overflow-y-auto">
-                {/* Description */}
-                <div>
-                  <h4 className="text-xs font-semibold text-content-neutral-400 uppercase tracking-wider mb-2">
-                    Description
-                  </h4>
-                  <label className="block text-sm">
-                    Title
-                    <input
-                      key={`${selectedTaskForDetail.id}-title`}
-                      aria-label="Task title"
-                      className="ui-field w-full"
-                      defaultValue={selectedTaskForDetail.title}
-                      disabled={saving}
-                      onBlur={(e) => {
-                        if (
-                          e.target.value.trim() &&
-                          e.target.value !== selectedTaskForDetail.title
-                        )
-                          void saveTask(selectedTaskForDetail.id, {
-                            title: e.target.value,
-                          });
-                      }}
-                    />
-                  </label>
-                  <textarea
-                    key={`${selectedTaskForDetail.id}-description`}
-                    aria-label="Task description"
-                    className="ui-field ui-textarea w-full mt-3"
-                    defaultValue={selectedTaskForDetail.description}
-                    disabled={saving}
-                    onBlur={(e) => {
-                      if (e.target.value !== selectedTaskForDetail.description)
-                        void saveTask(selectedTaskForDetail.id, {
-                          description: e.target.value,
-                        });
-                    }}
-                  />
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {isElectron && detailGroup.length > 1 && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          disabled={saving || detailPosition < 1}
-                          onClick={() =>
-                            void reorderOnBoard(
-                              selectedTaskForDetail.id,
-                              detailGroup[detailPosition - 1].id,
-                              "before",
-                            )
-                          }
-                        >
-                          Move up in priority
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          disabled={
-                            saving || detailPosition >= detailGroup.length - 1
-                          }
-                          onClick={() =>
-                            void reorderOnBoard(
-                              selectedTaskForDetail.id,
-                              detailGroup[detailPosition + 1].id,
-                              "after",
-                            )
-                          }
-                        >
-                          Move down in priority
-                        </Button>
-                      </>
-                    )}
-                    {selectedTaskForDetail.status === "done" && (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={() =>
-                          void sendCompletionDraft(selectedTaskForDetail)
-                        }
-                      >
-                        Completion SMS draft
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex gap-4 mt-3 text-sm">
-                    {selectedTaskForDetail.invoiceId && (
-                      <Link
-                        href={
-                          selectedTaskInvoice
-                            ? `/invoices?record=${encodeURIComponent(selectedTaskInvoice.id)}`
-                            : "/invoices?trash=1"
-                        }
-                      >
-                        {selectedTaskInvoice
-                          ? `Open ${selectedTaskInvoice.code}`
-                          : "Open Invoice Trash"}
-                      </Link>
-                    )}
-                    {selectedTaskForDetail.clientId && (
-                      <Link
-                        href={`/clients?client=${encodeURIComponent(selectedTaskForDetail.clientId)}`}
-                      >
-                        Open client
-                      </Link>
-                    )}
-                    {(() => {
-                      const resolved = resolveDeliveryUrl(
-                        selectedTaskForDetail,
-                        { invoices, clients },
-                      );
-                      if (!resolved.hasLink) return null;
-                      return (
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          type="button"
-                          onClick={(e) =>
-                            openExternalLink(resolved.formattedUrl, e)
-                          }
-                          className="inline-flex items-center gap-1.5 text-xs text-accent font-semibold"
-                          title={`${resolved.label}: ${resolved.url}`}
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>{resolved.label}</span>
-                        </Button>
-                      );
-                    })()}
-                  </div>
-                  <TaskTiming task={selectedTaskForDetail} />
-                </div>
-
-                {/* Subtasks Checklist */}
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <h4 className="text-xs font-semibold text-content-neutral-400 uppercase tracking-wider">
-                      Checklist & Subtasks
-                    </h4>
-                    <span className="text-xs text-content-neutral-500 font-medium">
-                      {
-                        selectedTaskForDetail.subtasks.filter(
-                          (s) => s.completed,
-                        ).length
-                      }{" "}
-                      of {selectedTaskForDetail.subtasks.length} done
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {selectedTaskForDetail.subtasks.map((st) => (
-                      <div
-                        key={st.id}
-                        onClick={() =>
-                          handleToggleSubtask(selectedTaskForDetail.id, st.id)
-                        }
-                        className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
-                          st.completed
-                            ? "bg-surface-emerald-50/50 border-line-emerald-200/60 text-content-neutral-500 line-through"
-                            : "bg-surface border-line-neutral-200/90 text-content-neutral-900 hover:bg-surface-neutral-50"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={st.completed}
-                          onChange={() => {}}
-                          disabled={saving}
-                          className="w-4 h-4 rounded text-content-emerald-600 focus:ring-line-emerald-500"
-                        />
-                        <span className="text-sm font-normal flex-1">
-                          {st.title}
-                        </span>
-                        <Button
-                          size="icon"
-                          disabled={saving}
-                          data-trash-popup="Delete Subtask"
-                          aria-label={`Delete subtask ${st.title}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void saveTask(selectedTaskForDetail.id, {
-                              subtasks: selectedTaskForDetail.subtasks.filter(
-                                (item) => item.id !== st.id,
-                              ),
-                            });
-                          }}
-                        >
-                          <i className="fa-solid fa-trash" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                  <form
-                    className="flex gap-2 mt-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (subtaskTitle.trim()) {
-                        void saveTask(selectedTaskForDetail.id, {
-                          subtasks: [
-                            ...selectedTaskForDetail.subtasks,
-                            {
-                              id: crypto.randomUUID(),
-                              title: subtaskTitle.trim(),
-                              completed: false,
-                            },
-                          ],
-                        }).then((saved) => {
-                          if (saved) setSubtaskTitle("");
-                        });
-                      }
-                    }}
-                  >
-                    <input
-                      aria-label="New subtask"
-                      className="ui-field flex-1"
-                      value={subtaskTitle}
-                      onChange={(e) => setSubtaskTitle(e.target.value)}
-                      placeholder="Add a subtask"
-                    />
-                    <Button
-                      type="submit"
-                      disabled={saving || !subtaskTitle.trim()}
-                    >
-                      Add
-                    </Button>
-                  </form>
-                </div>
-
-                {/* Subcontractor Outsourcing Box */}
-                <div className="p-4 rounded-xl bg-accent-pale border border-line-purple-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-surface-purple-100 flex items-center justify-center shrink-0 text-accent">
-                      <GitFork className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h5 className="text-sm font-semibold text-content-neutral-900">
-                        {selectedTaskForDetail.isOutsourced
-                          ? `Outsourced to ${selectedTaskForDetail.outsourcedVendor || "Vendor"}`
-                          : "Outsource this Task"}
-                      </h5>
-                      <p className="text-xs text-content-neutral-600 mt-0.5">
-                        {selectedTaskForDetail.isOutsourced
-                          ? `Budget: ${selectedTaskForDetail.currency || activeCurrency || "LKR"} ${selectedTaskForDetail.outsourceBudget?.toLocaleString() || "Not set"}. Open Outsourcing to agree the contractor fee.`
-                          : "Delegate this task to an external specialist or engineering agency."}
-                      </p>
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    onClick={() => handleOutsourceTask(selectedTaskForDetail)}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>
-                      {selectedTaskForDetail.isOutsourced
-                        ? "Open Outsourcing"
-                        : "Outsource Task"}
-                    </span>
-                  </Button>
-                </div>
-
-                {/* Status, Priority, Category, Due Date & Time Editable Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-3 border-t border-line-neutral-100 text-xs">
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      Status
-                    </span>
-                    <select
-                      aria-label="Task status"
-                      value={selectedTaskForDetail.status}
-                      disabled={saving}
-                      onChange={async (e) => {
-                        const newStatus = e.target.value as TaskStatus;
-                        if (
-                          newStatus === "done" &&
-                          selectedTaskForDetail.status !== "done"
-                        ) {
-                          setTaskForSubmitWork(selectedTaskForDetail);
-                        } else {
-                          const saved = await saveTask(
-                            selectedTaskForDetail.id,
-                            { status: newStatus },
-                          );
-                          if (saved) {
-                            showToast(
-                              `Updated task status to ${newStatus.replace("-", " ")}`,
-                            );
-                          }
-                        }
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                    >
-                      <option value="todo">To Do</option>
-                      <option value="in-progress">In Progress</option>
-                      <option value="review">Review</option>
-                      <option value="done">Done</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      Priority
-                    </span>
-                    <select
-                      aria-label="Task priority"
-                      value={selectedTaskForDetail.priority}
-                      disabled={saving}
-                      onChange={async (e) => {
-                        const nextPriority = e.target.value as TaskPriority;
-                        const saved = await saveTask(selectedTaskForDetail.id, {
-                          priority: nextPriority,
-                        });
-                        if (saved) {
-                          showToast(`Updated priority to ${nextPriority}`);
-                        }
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                    >
-                      {TASK_PRIORITY_VALUES.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      Category
-                    </span>
-                    <select
-                      aria-label="Task category"
-                      value={selectedTaskForDetail.category}
-                      disabled={saving}
-                      onChange={async (e) => {
-                        const nextCategory = e.target.value as TaskCategory;
-                        const saved = await saveTask(selectedTaskForDetail.id, {
-                          category: nextCategory,
-                        });
-                        if (saved) {
-                          showToast(`Updated category to ${nextCategory}`);
-                        }
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                    >
-                      {TASK_CATEGORY_VALUES.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <span className="text-content-neutral-400 block mb-1">
-                      Due Date
-                    </span>
-                    <input
-                      type="date"
-                      aria-label="Task due date"
-                      value={
-                        selectedTaskForDetail.dueDate
-                          ? selectedTaskForDetail.dueDate.split("T")[0]
-                          : ""
-                      }
-                      disabled={saving}
-                      onChange={async (e) => {
-                        const nextDate = e.target.value;
-                        const saved = await saveTask(selectedTaskForDetail.id, {
-                          dueDate: nextDate,
-                        });
-                        if (saved) {
-                          showToast(`Updated due date to ${nextDate}`);
-                        }
-                      }}
-                      className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800 cursor-pointer"
-                    />
-                  </div>
-
-                  {(
-                    [
-                      {
-                        field: "startTime",
-                        label: "Start Time",
-                        ariaLabel: "Task start time",
-                      },
-                      {
-                        field: "endTime",
-                        label: "End Time",
-                        ariaLabel: "Task end time",
-                      },
-                    ] as const
-                  ).map(({ field, label, ariaLabel }) => {
-                    const slot = getTaskTimeSlot(selectedTaskForDetail.id);
-                    const startVal =
-                      slot !== null
-                        ? slot.startTime
-                        : (selectedTaskForDetail.startTime ?? null);
-                    const endVal =
-                      slot !== null
-                        ? slot.endTime
-                        : (selectedTaskForDetail.endTime ?? null);
-                    const currentVal = field === "startTime" ? startVal : endVal;
-                    return (
-                      <div key={field}>
-                        <span className="text-content-neutral-400 block mb-1">
-                          {label}
-                        </span>
-                        <TimePickerInput
-                          aria-label={ariaLabel}
-                          value={currentVal ?? ""}
-                          disabled={saving}
-                          onChange={(e) => {
-                            const nextValue = e.target.value || null;
-                            saveTaskTimeSlot(
-                              selectedTaskForDetail.id,
-                              field === "startTime"
-                                ? { startTime: nextValue, endTime: endVal }
-                                : {
-                                    startTime: startVal ?? "09:00",
-                                    endTime: nextValue,
-                                  },
-                            );
-                            setTimeSlotVersion((v) => v + 1);
-                          }}
-                          className="ui-field w-full px-2 border border-line-neutral-200 font-medium text-content-neutral-800"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Footer with Delete Action */}
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="danger"
-                disabled={saving}
-                onClick={() => handleDeleteTask(selectedTaskForDetail.id)}
-              >
-                <i className="fa-solid fa-trash" aria-hidden="true" />
-                <span>Delete Task</span>
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    openEventModal(
-                      selectedTaskForDetail.dueDate || localDateKey(new Date()),
-                      selectedTaskForDetail.id,
-                    )
-                  }
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Schedule Event</span>
-                </Button>
-
-                <Button
-                  variant="primary"
-                  onClick={() => setSelectedTaskForDetail(null)}
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          </Dialog>
+          <TaskDetailModal
+            task={selectedTaskForDetail}
+            selectedTaskInvoice={selectedTaskInvoice}
+            invoices={invoices}
+            clients={clients}
+            activeCurrency={activeCurrency}
+            isElectron={isElectron}
+            saving={saving}
+            detailGroup={detailGroup}
+            detailPosition={detailPosition}
+            subtaskTitle={subtaskTitle}
+            setSubtaskTitle={setSubtaskTitle}
+            onTimeSlotChanged={() => setTimeSlotVersion((v) => v + 1)}
+            saveTask={saveTask}
+            reorderOnBoard={reorderOnBoard}
+            onSendCompletionDraft={sendCompletionDraft}
+            onToggleSubtask={handleToggleSubtask}
+            onOutsourceTask={handleOutsourceTask}
+            onBillSingleTask={handleBillSingleTask}
+            onSubmitWork={setTaskForSubmitWork}
+            onDeleteTask={handleDeleteTask}
+            onScheduleEvent={openEventModal}
+            onShowToast={showToast}
+            onClose={() => setSelectedTaskForDetail(null)}
+          />
         )}
       </MotionPresence>
 

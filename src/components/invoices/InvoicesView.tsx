@@ -12,30 +12,23 @@ import {
   InvoiceStatusMenu,
   type InvoiceMenu,
 } from "./InvoiceMenus";
-import { PaymentFields } from "./PaymentFields";
 import { DEFAULT_INVOICE_DUE_DAYS } from "@/lib/invoice-terms";
 import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
   ReportingGuard,
-  ReportedMoney,
 } from "@/context/ReportingContext";
 
-import { PhoneField } from "@/components/ui/PhoneField";
-import {
-  InvoiceStatusBulk,
-  workflowStages,
-} from "./InvoiceStatusBulk";
+import { InvoiceStatusBulk } from "./InvoiceStatusBulk";
 
 import { buildSampleInvoice } from "./sample-invoice";
-import {
-  InvoiceDeliveryAndNotesSection,
-  InvoiceLineItemsEditor,
-} from "./InvoiceFormSections";
-import { CURRENCY_OPTIONS } from "@/lib/options";
 import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
-import { Dialog } from "@/components/ui/Dialog";
+import { ExportReportDialog } from "@/components/ui/ExportReportDialog";
+import { ConfirmTrashDialog } from "@/components/ui/ConfirmTrashDialog";
+import { RecordPaymentModal } from "./RecordPaymentModal";
+import { InvoiceEditorModal } from "./InvoiceEditorModal";
+import { InvoicesTable } from "./InvoicesTable";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
 import { recentMonths, isPastDue, localDateKey } from "@/lib/visual-metrics";
@@ -43,10 +36,8 @@ import { buildDuplicateInvoiceDraft } from "@/lib/invoice-duplicate";
 
 import {
   Button,
-  ExportOptionCard,
   PageHeader,
   SegmentedControl,
-  EmptyState,
 } from "@/components/ui/Workspace";
 
 import {
@@ -59,32 +50,19 @@ import {
   type ToastOptions,
   type ToastVariant,
 } from "@/context/ToastContext";
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import { listRowTransition } from "@/lib/motion";
+import { AnimatePresence, useReducedMotion } from "motion/react";
 import React, { useState, useEffect, useRef, useId, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Plus,
-  Receipt,
-  MoreHorizontal,
-  CheckCircle2,
-  Pencil,
   X,
   AlertCircle,
-  FileText,
-  ExternalLink,
-  CreditCard,
   Search,
   ChevronDown,
-  RotateCcw,
   Upload,
   Download,
-  Eye,
   AlertTriangle,
   FileSpreadsheet,
-  ListChecks,
-  Sparkles,
-  Loader2,
 } from "@/components/icons";
 import { useAiCapture } from "@/context/AiCaptureContext";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
@@ -109,12 +87,9 @@ import {
 } from "@/lib/data/DataProvider";
 import {
   formatCents,
-  formatDateDisplay,
   parseAmountToCents,
 } from "@/lib/format";
-import { resolveDeliveryUrl, openExternalLink } from "@/lib/deliveryUrl";
 import {
-  CLIENT_CATEGORY_OPTIONS,
   type InvoiceWithClient,
   type InvoiceStatus,
   type InvoiceWorkflowStage,
@@ -2125,16 +2100,6 @@ export default function InvoicesView() {
     if (!file) return;
     void stageBrowserFile(file);
   };
-  const handleSlipDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDraggingSlip(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file) {
-      showToast("Drop a PDF, PNG, JPG, or WEBP receipt file.", "error");
-      return;
-    }
-    void stageBrowserFile(file);
-  };
 
   // Submit Payment
   const handlePaymentSubmit = async (e: React.FormEvent) => {
@@ -2329,7 +2294,7 @@ export default function InvoicesView() {
             ]}
           />
           {viewMode === "invoices" && activeClientFilterObj && (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-accent-faint dark:bg-accent-soft border border-border-accent dark:border-border-accent text-accent dark:text-accent text-xs font-semibold rounded-full">
               <span>Client: {activeClientFilterObj.name}</span>
               <Button
                 variant="ghost"
@@ -2347,7 +2312,7 @@ export default function InvoicesView() {
         {viewMode === "invoices" && (
           <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
             <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -2355,13 +2320,13 @@ export default function InvoicesView() {
                 aria-label="Search invoices and clients"
                 placeholder="Search invoices, clients..."
                 className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-                style={{ paddingLeft: "38px" }}
+                style={{ paddingLeft: "var(--space-10)" }}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-1"
                   aria-label="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -2399,7 +2364,7 @@ export default function InvoicesView() {
                 <ChevronDown
                   aria-hidden="true"
                   className={`w-3.5 h-3.5 shrink-0 opacity-70 transition-transform duration-200 ${
-                    toolsMenuOpen ? "rotate-180" : ""
+                    toolsMenuOpen ? "" : ""
                   }`}
                 />
               </button>
@@ -2413,7 +2378,7 @@ export default function InvoicesView() {
                     align="right"
                     onClose={() => setToolsMenuOpen(null)}
                   >
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col gap-1">
                       <button
                         type="button"
                         role="menuitem"
@@ -2421,7 +2386,7 @@ export default function InvoicesView() {
                           setToolsMenuOpen(null);
                           setImportTrigger(toolsMenuOpen);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
                       >
                         <Download
                           className={`w-3.5 h-3.5 shrink-0 ${ACCENT_ICON_CLASS}`}
@@ -2436,7 +2401,7 @@ export default function InvoicesView() {
                           setToolsMenuOpen(null);
                           setIsExportDialogOpen(true);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
                       >
                         <Upload
                           className="w-3.5 h-3.5 shrink-0 opacity-75"
@@ -2451,7 +2416,7 @@ export default function InvoicesView() {
                           setToolsMenuOpen(null);
                           setShowOverdueSummary(true);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
+                        className="w-full flex items-center gap-3 px-3 py-2 rounded-[10px] text-[12.5px] font-medium text-left text-content-neutral-700 hover:bg-surface-neutral-100 hover:text-content-neutral-950 transition-colors cursor-pointer outline-none"
                       >
                         <FileSpreadsheet
                           className="w-3.5 h-3.5 shrink-0 opacity-75"
@@ -2621,7 +2586,7 @@ export default function InvoicesView() {
                         </div>
                         <div>
                           <div className="summary-value">{money(pastDue)}</div>
-                          <p className="summary-caption mt-0.5">
+                          <p className="summary-caption mt-1">
                             {overdue.length} past-due invoice
                             {overdue.length === 1 ? "" : "s"}
                           </p>
@@ -2648,7 +2613,7 @@ export default function InvoicesView() {
 
           <div className="ui-card record-list-card">
             <div className="record-list-heading">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-3">
                 <h3 className="text-[16px] font-medium tracking-[-0.02em] text-content-neutral-950">
                   Invoices
                 </h3>
@@ -2759,408 +2724,39 @@ export default function InvoicesView() {
               </div>
             </div>
 
-            <div className="record-table-scroll">
-              {invoicePageCount > 1 && (
-                <nav
-                  aria-label="Invoice pages"
-                  className="flex items-center justify-between gap-3 p-3 text-sm"
-                >
-                  <button
-                    type="button"
-                    className="ui-button ui-button--secondary"
-                    disabled={visibleInvoicePage === 1}
-                    onClick={() => setInvoicePage(visibleInvoicePage - 1)}
-                  >
-                    Previous
-                  </button>
-                  <span>
-                    Page {visibleInvoicePage} of {invoicePageCount} ·{" "}
-                    {filteredInvoices.length} invoices
-                  </span>
-                  <button
-                    type="button"
-                    className="ui-button ui-button--secondary"
-                    disabled={visibleInvoicePage === invoicePageCount}
-                    onClick={() => setInvoicePage(visibleInvoicePage + 1)}
-                  >
-                    Next
-                  </button>
-                </nav>
-              )}
-              <table className="record-table invoice-register">
-                <caption className="sr-only">
-                  Invoices, collections and payment status
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="record-selection">
-                      <input
-                        type="checkbox"
-                        checked={isAllSelected}
-                        onChange={handleSelectAll}
-                        aria-label="Select invoices on this page"
-                        disabled={!visibleInvoices.length}
-                        ref={(el) => {
-                          if (el)
-                            el.indeterminate =
-                              !isAllSelected &&
-                              visibleInvoices.some((i) =>
-                                selectedSet.has(i.id),
-                              );
-                        }}
-                      />
-                    </th>
-                    <th scope="col">Client / Invoice</th>
-                    <th scope="col">Work</th>
-                    <th scope="col">Collection</th>
-                    <th scope="col">Due date</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredInvoices.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="p-0 text-center">
-                        <EmptyState
-                          title={
-                            allInvoices.length === 0
-                              ? "No invoices yet"
-                              : "No invoices found"
-                          }
-                          description={
-                            allInvoices.length === 0
-                              ? "Create your first invoice to generate itemized PDFs and track payments."
-                              : "No invoices matched the selected filter."
-                          }
-                          icon={<Receipt />}
-                        >
-                          {allInvoices.length === 0 && (
-                            <div className="flex items-center gap-2.5 mt-4">
-                              <Button
-                                variant="primary"
-                                onClick={handleOpenAddModal}
-                              >
-                                <Plus className="w-4 h-4" />
-                                <span>New Invoice</span>
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                onClick={() =>
-                                  setPreviewInvoice(getSampleInvoice())
-                                }
-                              >
-                                <Eye
-                                  className={`w-4 h-4 ${ACCENT_ICON_CLASS}`}
-                                />
-                                <span>Preview Template Design</span>
-                              </Button>
-                            </div>
-                          )}
-                        </EmptyState>
-                      </td>
-                    </tr>
-                  ) : loadingInvoiceRows ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-sm">
-                        {currentPage?.error ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              retryInvoicePage((value) => value + 1)
-                            }
-                          >
-                            Could not load invoice details. Retry
-                          </button>
-                        ) : (
-                          <span role="status">Loading invoices…</span>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    visibleInvoices.map((inv, idx) => {
-                      const isSelected = selectedSet.has(inv.id);
-                      const isHighlighted = highlightedInvoiceId === inv.id;
-                      const paidCents =
-                        inv.paidCents ??
-                        (inv.status === "PAID" ? inv.amountCents : 0);
-                      const balanceDueCents = Math.max(
-                        0,
-                        inv.amountCents - paidCents,
-                      );
-                      const paidPct =
-                        inv.amountCents > 0
-                          ? Math.min(
-                              100,
-                              Math.round((paidCents / inv.amountCents) * 100),
-                            )
-                          : inv.status === "PAID"
-                            ? 100
-                            : 0;
-                      return (
-                        <m.tr
-                          key={inv.id}
-                          initial={{ opacity: 0, y: 5 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={listRowTransition(
-                            idx,
-                            Boolean(reducedMotion),
-                          )}
-                          data-selected={isSelected || isHighlighted}
-                        >
-                          <td className="record-selection">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => handleToggleSelect(inv.id)}
-                              aria-label={`Select invoice ${inv.code}`}
-                            />
-                          </td>
-                          <td className="invoice-register-client">
-                            <div className="record-identity">
-                              <div className="record-avatar">
-                                <Receipt className="w-4 h-4" />
-                              </div>
-                              <div className="min-w-0">
-                                {inv.clientId ? (
-                                  <button
-                                    type="button"
-                                    className="record-title record-title-link"
-                                    onClick={() =>
-                                      router.push(
-                                        `/clients?client=${inv.clientId}`,
-                                      )
-                                    }
-                                  >
-                                    {inv.clientName}
-                                  </button>
-                                ) : (
-                                  <p className="record-title">
-                                    {inv.clientName}
-                                  </p>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewInvoice(inv)}
-                                  className="record-meta hover:!text-accent-deep-solid dark:hover:!text-accent hover:underline font-mono cursor-pointer text-left inline-flex items-center gap-1.5"
-                                  title={`View invoice design ${inv.code}`}
-                                >
-                                  <span>{inv.code}</span>
-                                  {!inv.clientId &&
-                                  !isDeletedClientSnapshot(inv.clientSnapshot)
-                                    ? " · Temporary"
-                                    : ""}
-                                </button>
-                                {inv.workflowStage && (
-                                  <p className="record-meta">
-                                    {workflowStages[inv.workflowStage]}
-                                  </p>
-                                )}
-                                {(() => {
-                                  const resolved = resolveDeliveryUrl(inv, {
-                                    clients,
-                                  });
-                                  return resolved.hasLink ? (
-                                    <button
-                                      type="button"
-                                      className="record-link"
-                                      onClick={(e) =>
-                                        openExternalLink(
-                                          resolved.formattedUrl,
-                                          e,
-                                        )
-                                      }
-                                      title={`${resolved.label}: ${resolved.url}`}
-                                    >
-                                      {resolved.label}
-                                      <ExternalLink className="w-3 h-3" />
-                                    </button>
-                                  ) : null;
-                                })()}
-                              </div>
-                            </div>
-                            {trackingOffers.some(
-                              (offer) => offer.invoiceId === inv.id,
-                            ) && (
-                              <button
-                                type="button"
-                                className="mt-1 text-xs font-medium text-accent"
-                                onClick={() =>
-                                  window.dispatchEvent(
-                                    new CustomEvent(
-                                      "billflow:review-tracking",
-                                      { detail: inv.id },
-                                    ),
-                                  )
-                                }
-                              >
-                                Review task tracking
-                              </button>
-                            )}
-                          </td>
-                          <td className="invoice-register-work">
-                            <p
-                              className="record-secondary record-scope-text"
-                              title={
-                                inv.items
-                                  ?.map((item) => item.description)
-                                  .join(" · ") ||
-                                inv.title ||
-                                undefined
-                              }
-                            >
-                              {inv.items?.length
-                                ? inv.items[0].description
-                                : inv.title || "Freelance services"}
-                            </p>
-                            <p className="record-meta">
-                              {inv.items && inv.items.length > 1
-                                ? `+ ${inv.items.length - 1} more ${inv.items.length === 2 ? "deliverable" : "deliverables"}`
-                                : inv.items?.[0]?.quantity &&
-                                    inv.items[0].quantity > 1
-                                  ? `Quantity ${inv.items[0].quantity}`
-                                  : "1 deliverable"}
-                            </p>
-                          </td>
-                          <td className="invoice-register-collection">
-                            <div className="record-collection-heading">
-                              <strong className="record-amount">
-                                <ReportedMoney
-                                  cents={inv.amountCents}
-                                  currency={inv.currency}
-                                />
-                              </strong>
-                              <span className="record-meta">
-                                {paidPct}% paid
-                              </span>
-                            </div>
-                            <div
-                              className="record-collection-track"
-                              role="progressbar"
-                              aria-label={`${inv.code} collected`}
-                              aria-valuemin={0}
-                              aria-valuemax={100}
-                              aria-valuenow={paidPct}
-                            >
-                              <div style={{ width: `${paidPct}%` }} />
-                            </div>
-                            <p className="record-meta tabular-nums">
-                              {paidCents > 0
-                                ? `${formatCents(paidCents, inv.currency)} received`
-                                : "No payments recorded"}
-                            </p>
-                            {balanceDueCents > 0 && paidCents > 0 && (
-                              <p className="record-meta tabular-nums">
-                                {formatCents(balanceDueCents, inv.currency)}{" "}
-                                remaining
-                              </p>
-                            )}
-                          </td>
-                          <td className="record-date">
-                            {formatDateDisplay(inv.dueDate)}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="record-status"
-                              data-status={inv.status.toLowerCase()}
-                              onKeyDown={openMenuOnArrow}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setStatusMenu(
-                                  statusMenu?.invoice.id === inv.id
-                                    ? null
-                                    : {
-                                        invoice: inv,
-                                        trigger: e.currentTarget,
-                                      },
-                                );
-                              }}
-                              aria-haspopup="menu"
-                              aria-expanded={statusMenu?.invoice.id === inv.id}
-                              title="Change invoice status"
-                            >
-                              <span
-                                className="record-status-dot"
-                                aria-hidden="true"
-                              />
-                              <span>{INVOICE_STATUS_LABELS[inv.status]}</span>
-                              <ChevronDown className="w-3 h-3 opacity-50" />
-                            </button>
-                          </td>
-                          <td>
-                            <div className="record-actions">
-                              {inv.status !== "PAID" &&
-                                inv.status !== "DRAFT" && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => handleOpenPayment(inv)}
-                                    title={`Record payment for ${inv.code}`}
-                                  >
-                                    <CreditCard className="w-4 h-4" />
-                                  </Button>
-                                )}
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => {
-                                  setActionMenu(null);
-                                  setStatusMenu(null);
-                                  setPreviewInvoice(inv);
-                                }}
-                                title={`View invoice design ${inv.code}`}
-                              >
-                                <Eye
-                                  className={`w-4 h-4 ${ACCENT_ICON_CLASS}`}
-                                />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => {
-                                  setActionMenu(null);
-                                  setStatusMenu(null);
-                                  handleOpenPdf(inv);
-                                }}
-                                title={`Open PDF for ${inv.code}`}
-                              >
-                                <FileText className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onKeyDown={openMenuOnArrow}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActionMenu(
-                                    actionMenu?.invoice.id === inv.id
-                                      ? null
-                                      : {
-                                          invoice: inv,
-                                          trigger: e.currentTarget,
-                                        },
-                                  );
-                                }}
-                                aria-haspopup="menu"
-                                aria-expanded={
-                                  actionMenu?.invoice.id === inv.id
-                                }
-                                title={`Actions for ${inv.code}`}
-                              >
-                                <MoreHorizontal className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </td>
-                        </m.tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <InvoicesTable
+              allInvoiceCount={allInvoices.length}
+              filteredInvoiceCount={filteredInvoices.length}
+              visibleInvoices={visibleInvoices}
+              clients={clients}
+              trackingOffers={trackingOffers}
+              statusLabels={INVOICE_STATUS_LABELS}
+              isDeletedClientSnapshot={isDeletedClientSnapshot}
+              page={visibleInvoicePage}
+              pageCount={invoicePageCount}
+              onPageChange={setInvoicePage}
+              selectedSet={selectedSet}
+              isAllSelected={isAllSelected}
+              highlightedInvoiceId={highlightedInvoiceId}
+              loadingRows={loadingInvoiceRows}
+              hasLoadError={Boolean(currentPage?.error)}
+              onRetryRows={() => retryInvoicePage((value) => value + 1)}
+              reducedMotion={Boolean(reducedMotion)}
+              statusMenu={statusMenu}
+              setStatusMenu={setStatusMenu}
+              actionMenu={actionMenu}
+              setActionMenu={setActionMenu}
+              onSelectAll={handleSelectAll}
+              onToggleSelect={handleToggleSelect}
+              onOpenAddModal={handleOpenAddModal}
+              onPreviewSample={() => setPreviewInvoice(getSampleInvoice())}
+              onNavigateClient={(clientId) =>
+                router.push(`/clients?client=${clientId}`)
+              }
+              onPreviewInvoice={setPreviewInvoice}
+              onOpenPayment={handleOpenPayment}
+              onOpenPdf={handleOpenPdf}
+            />
           </div>
         </>
       )}
@@ -3168,396 +2764,116 @@ export default function InvoicesView() {
       {/* Add Invoice Modal with Itemized Services, Advance & PDF Export */}
       <MotionPresence>
         {showAddInvoiceModal && (
-          <Dialog onClose={closeAddInvoiceModal} width={820}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
-                  <Receipt className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    {newStatus === "DRAFT" ? "Invoice draft" : "New invoice"}
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Add services, set an advance, and create the invoice.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {draftStore.available && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={handleRestoreInvoiceDraft}
-                    className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
-                    title="Restore previously typed invoice draft"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-            <form
-              onChangeCapture={() => {
-                editedInvoiceFields.current = true;
-              }}
-              onSubmit={handleAddInvoiceSubmit}
-              className="app-dialog-form"
-            >
-              <div className="app-dialog-body">
-                {/* Client Selection */}
-                <div className="space-y-2">
-                  <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                    Client Selection
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant={
-                        clientMode === "existing" ? "primary" : "secondary"
-                      }
-                      onClick={() => setClientMode("existing")}
-                    >
-                      Existing client
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={clientMode === "new" ? "primary" : "secondary"}
-                      onClick={() => setClientMode("new")}
-                    >
-                      Add new client
-                    </Button>
-                  </div>
-                </div>
-
-                {clientMode === "new" ? (
-                  <div className="grid grid-cols-2 gap-3 p-3 bg-surface-neutral-50 rounded-xl border border-line-neutral-200/80">
-                    <label className="space-y-1">
-                      <span className="text-xs font-semibold text-content-neutral-700">
-                        Client name{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </span>
-                      <input
-                        aria-label="New client name"
-                        className="ui-field w-full px-3.5"
-                        required
-                        value={clientName}
-                        onChange={(e) => setClientName(e.target.value)}
-                        placeholder="e.g. Kandy Spice Co."
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-xs font-semibold text-content-neutral-700">
-                        Email{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </span>
-                      <input
-                        aria-label="New client email"
-                        className="ui-field w-full px-3.5"
-                        type="email"
-                        required
-                        value={clientEmail}
-                        onChange={(e) => setClientEmail(e.target.value)}
-                        placeholder="accounts@kandyspice.lk"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-xs font-semibold text-content-neutral-700">
-                        Contact person
-                      </span>
-                      <input
-                        aria-label="New client contact"
-                        className="ui-field w-full px-3.5"
-                        value={clientContact}
-                        onChange={(e) => setClientContact(e.target.value)}
-                        placeholder="e.g. Kavinda Fernando"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-xs font-semibold text-content-neutral-700">
-                        Category
-                      </span>
-                      <select
-                        aria-label="New client category"
-                        className="ui-field w-full px-3.5"
-                        value={clientCategory}
-                        onChange={(e) => setClientCategory(e.target.value)}
-                      >
-                        {CLIENT_CATEGORY_OPTIONS.map((value) => (
-                          <option key={value}>{value}</option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="col-span-2 flex items-center gap-2 pt-1 text-xs text-content-neutral-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={saveAsPermanentClient}
-                        onChange={(e) =>
-                          setSaveAsPermanentClient(e.target.checked)
-                        }
-                        className="w-4 h-4 rounded border-line-neutral-300 text-purple-600 focus:ring-purple-500/20 cursor-pointer accent-purple-600"
-                      />
-                      <span>
-                        Save to permanent clients directory (uncheck for
-                        temporary one-off client)
-                      </span>
-                    </label>
-                    <PhoneField
-                      label="Phone number"
-                      value={clientPhone}
-                      onChange={setClientPhone}
-                    />
-                    <PhoneField
-                      label="WhatsApp number"
-                      value={clientWhatsApp}
-                      onChange={setClientWhatsApp}
-                    />
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label
-                        htmlFor="invoices-view-target-client"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Target Client{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </label>
-                      <select
-                        id="invoices-view-target-client"
-                        required
-                        value={newClientId}
-                        onChange={(e) => {
-                          const cid = e.target.value;
-                          setNewClientId(cid);
-                          const chosen = clients.find((c) => c.id === cid);
-                          if (chosen) {
-                            setNewCurrency(chosen.currency);
-                            if (chosen.driveUrl)
-                              setNewDeliveryUrl(chosen.driveUrl);
-                          }
-                        }}
-                        className="ui-field w-full px-3.5 border border-line-neutral-200 text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-accent/40 cursor-pointer"
-                      >
-                        <option value="">Select a client...</option>
-                        {clients
-                          .filter((c) => !c.archivedAt)
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({c.currency})
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="invoices-view-invoice-code"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Invoice Code{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </label>
-                      <input
-                        id="invoices-view-invoice-code"
-                        type="text"
-                        required
-                        value={newCode}
-                        onChange={(e) => setNewCode(e.target.value)}
-                        placeholder="INV-2026-001"
-                        className="ui-field w-full px-3.5 border border-line-neutral-200 text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-accent/40 font-mono"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Currency & Dates */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="new-invoice-currency"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                    >
-                      Currency
-                    </label>
-                    <select
-                      id="new-invoice-currency"
-                      value={newCurrency}
-                      onChange={(e) =>
-                        setNewCurrency(e.target.value as Currency)
-                      }
-                      className="ui-field w-full px-3.5 border border-line-neutral-200 text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-accent/40 cursor-pointer"
-                    >
-                      {CURRENCY_OPTIONS.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.shortLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="invoices-view-due-date"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                    >
-                      Due Date
-                    </label>
-                    <input
-                      id="invoices-view-due-date"
-                      type="date"
-                      value={newDueDate}
-                      onChange={(e) => setNewDueDate(e.target.value)}
-                      className="ui-field w-full px-3.5 border border-line-neutral-200 text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-accent/40 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                <InvoiceLineItemsEditor
-                  items={newLineItems}
-                  currency={newCurrency}
-                  catalogItems={catalogItems}
-                  subtitle="Each item will become a tracked task upon advance payment."
-                  descriptionPlaceholder="Deliverable description (e.g. Business website development)"
-                  onUpdateItem={handleUpdateLineItem}
-                  onAddItem={handleAddLineItem}
-                  onRemoveItem={handleRemoveLineItem}
-                  onSelectCatalogItem={handleCatalogSelect}
-                  headerActions={
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      type="button"
-                      onClick={handleOpenImportTasksModal}
-                      className="text-xs gap-1.5 border-accent/30 text-accent hover:bg-accent/10"
-                      title="Import unbilled tasks from your Tasks board"
-                    >
-                      <ListChecks className="w-3.5 h-3.5" />
-                      <span>Import Tasks</span>
-                      {allUnbilledTasks.length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-bold tabular-nums">
-                          {allUnbilledTasks.length}
-                        </span>
-                      )}
-                    </Button>
-                  }
-                />
-
-                <InvoiceDeliveryAndNotesSection
-                  mode="create"
-                  currency={newCurrency}
-                  deliveryUrl={newDeliveryUrl}
-                  onDeliveryUrlChange={setNewDeliveryUrl}
-                  defaultDeliveryUrl={settings?.defaultDeliveryUrl}
-                  paymentUrl={newPaymentUrl}
-                  onPaymentUrlChange={setNewPaymentUrl}
-                  workflowStage={newWorkflowStage}
-                  onWorkflowStageChange={setNewWorkflowStage}
-                  discount={newDiscount}
-                  onDiscountChange={setNewDiscount}
-                  discountPlaceholder="e.g. 10000 (First-time client discount)"
-                  taxRate={newTaxRate}
-                  onTaxRateChange={setNewTaxRate}
-                  totals={newTotals}
-                  requireAdvance={requireAdvance}
-                  onRequireAdvanceChange={setRequireAdvance}
-                  advancePercent={advancePercent}
-                  onAdvancePercentChange={setAdvancePercent}
-                  notes={newNotes}
-                  onNotesChange={setNewNotes}
-                />
-
-                {/* Actions */}
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => closeAddInvoiceModal()}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => {
-                    const targetClient =
-                      clientMode === "existing"
-                        ? clients.find((c) => c.id === newClientId)
-                        : undefined;
-                    const issueDate = new Date();
-                    const defaultDueDate = new Date(issueDate);
-                    defaultDueDate.setDate(
-                      defaultDueDate.getDate() +
-                        (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
-                    );
-                    const draftPreview: InvoiceWithClient = {
-                      id: "draft-preview",
-                      code: newCode || "INV-DRAFT",
-                      clientName:
-                        targetClient?.name || clientName || "Client Name",
-                      clientEmail: targetClient?.email || clientEmail || "",
-                      clientContactPerson:
-                        targetClient?.contactPerson || clientContact,
-                      clientId: targetClient?.id ?? null,
-                      currency: newCurrency,
-                      status: newStatus,
-                      issueDate: localDateKey(issueDate),
-                      dueDate: newDueDate || localDateKey(defaultDueDate),
-                      amountCents: newTotals.amountCents,
-                      advanceCents: requireAdvance ? newTotals.advanceCents : 0,
-                      paidCents: 0,
-                      taxCents: newTotals.taxCents,
-                      discountCents: newTotals.discountCents,
-                      notes: newNotes,
-                      deliveryUrl:
-                        newDeliveryUrl || settings?.defaultDeliveryUrl,
-                      paymentUrl: newPaymentUrl || null,
-                      workflowStage: newWorkflowStage,
-                      items: newLineItems.map((li, idx) => ({
-                        id: li.id || `it-${idx}`,
-                        invoiceId: "draft-preview",
-                        description: li.description || "Service item",
-                        quantity: li.quantity || 1,
-                        unitPriceCents: parseAmountToCents(li.unitPrice),
-                        position: idx,
-                      })),
-                      payments: [],
-                      createdAt: new Date().toISOString(),
-                      updatedAt: new Date().toISOString(),
-                    };
-                    setPreviewInvoice(draftPreview);
-                  }}
-                  className="gap-1.5"
-                >
-                  <Eye className={`w-3.5 h-3.5 ${ACCENT_ICON_CLASS}`} />
-                  <span>Preview Design</span>
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingNew}
-                >
-                  {isSubmittingNew
-                    ? "Saving…"
-                    : newStatus === "DRAFT"
-                      ? "Save draft"
-                      : "Create Invoice"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <InvoiceEditorModal
+            mode="create"
+            code={newCode}
+            setCode={setNewCode}
+            status={newStatus}
+            clientMode={clientMode}
+            setClientMode={setClientMode}
+            clientId={newClientId}
+            setClientId={setNewClientId}
+            clientName={clientName}
+            setClientName={setClientName}
+            clientEmail={clientEmail}
+            setClientEmail={setClientEmail}
+            clientContact={clientContact}
+            setClientContact={setClientContact}
+            clientCategory={clientCategory}
+            setClientCategory={setClientCategory}
+            clientPhone={clientPhone}
+            setClientPhone={setClientPhone}
+            clientWhatsApp={clientWhatsApp}
+            setClientWhatsApp={setClientWhatsApp}
+            saveAsPermanentClient={saveAsPermanentClient}
+            setSaveAsPermanentClient={setSaveAsPermanentClient}
+            clients={clients}
+            currency={newCurrency}
+            setCurrency={setNewCurrency}
+            dueDate={newDueDate}
+            setDueDate={setNewDueDate}
+            lineItems={newLineItems}
+            catalogItems={catalogItems}
+            onUpdateItem={handleUpdateLineItem}
+            onAddItem={handleAddLineItem}
+            onRemoveItem={handleRemoveLineItem}
+            onSelectCatalogItem={handleCatalogSelect}
+            unbilledTasksCount={allUnbilledTasks.length}
+            onOpenImportTasks={handleOpenImportTasksModal}
+            deliveryUrl={newDeliveryUrl}
+            setDeliveryUrl={setNewDeliveryUrl}
+            defaultDeliveryUrl={settings?.defaultDeliveryUrl}
+            paymentUrl={newPaymentUrl}
+            setPaymentUrl={setNewPaymentUrl}
+            workflowStage={newWorkflowStage}
+            setWorkflowStage={setNewWorkflowStage}
+            discount={newDiscount}
+            setDiscount={setNewDiscount}
+            taxRate={newTaxRate}
+            setTaxRate={setNewTaxRate}
+            totals={newTotals}
+            requireAdvance={requireAdvance}
+            setRequireAdvance={setRequireAdvance}
+            advancePercent={advancePercent}
+            setAdvancePercent={setAdvancePercent}
+            notes={newNotes}
+            setNotes={setNewNotes}
+            draftAvailable={draftStore.available}
+            onRestoreDraft={handleRestoreInvoiceDraft}
+            onFormChangeCapture={() => {
+              editedInvoiceFields.current = true;
+            }}
+            onPreviewDesign={() => {
+              const targetClient =
+                clientMode === "existing"
+                  ? clients.find((c) => c.id === newClientId)
+                  : undefined;
+              const issueDate = new Date();
+              const defaultDueDate = new Date(issueDate);
+              defaultDueDate.setDate(
+                defaultDueDate.getDate() +
+                  (settings?.defaultDueDays ?? DEFAULT_INVOICE_DUE_DAYS),
+              );
+              const draftPreview: InvoiceWithClient = {
+                id: "draft-preview",
+                code: newCode || "INV-DRAFT",
+                clientName:
+                  targetClient?.name || clientName || "Client Name",
+                clientEmail: targetClient?.email || clientEmail || "",
+                clientContactPerson:
+                  targetClient?.contactPerson || clientContact,
+                clientId: targetClient?.id ?? null,
+                currency: newCurrency,
+                status: newStatus,
+                issueDate: localDateKey(issueDate),
+                dueDate: newDueDate || localDateKey(defaultDueDate),
+                amountCents: newTotals.amountCents,
+                advanceCents: requireAdvance ? newTotals.advanceCents : 0,
+                paidCents: 0,
+                taxCents: newTotals.taxCents,
+                discountCents: newTotals.discountCents,
+                notes: newNotes,
+                deliveryUrl: newDeliveryUrl || settings?.defaultDeliveryUrl,
+                paymentUrl: newPaymentUrl || null,
+                workflowStage: newWorkflowStage,
+                items: newLineItems.map((li, idx) => ({
+                  id: li.id || `it-${idx}`,
+                  invoiceId: "draft-preview",
+                  description: li.description || "Service item",
+                  quantity: li.quantity || 1,
+                  unitPriceCents: parseAmountToCents(li.unitPrice),
+                  position: idx,
+                })),
+                payments: [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              setPreviewInvoice(draftPreview);
+            }}
+            isSubmitting={isSubmittingNew}
+            onSubmit={handleAddInvoiceSubmit}
+            onClose={closeAddInvoiceModal}
+          />
         )}
       </MotionPresence>
 
@@ -3590,295 +2906,52 @@ export default function InvoicesView() {
       {/* Record Payment Modal */}
       <MotionPresence>
         {showPaymentModal && paymentInvoice && (
-          <Dialog
+          <RecordPaymentModal
+            invoice={paymentInvoice}
+            paymentAmount={paymentAmount}
+            paymentShare={paymentShare}
+            paymentDate={paymentDate}
+            paymentReference={paymentReference}
+            selectedSlip={selectedSlip}
+            isDraggingSlip={isDraggingSlip}
+            isScanningSlip={isScanningSlip}
+            slipScanResult={slipScanResult}
+            slipScanError={slipScanError}
+            isElectron={isElectron}
+            isSubmitting={isSubmittingPayment}
+            slipFileInputRef={slipFileInputRef}
+            onPaymentAmountChange={(amount) => {
+              setPaymentAmount(amount);
+              setPaymentShare(
+                computePercentFromAmount(amount, paymentInvoice.amountCents),
+              );
+            }}
+            onPaymentShareChange={(percent) => {
+              setPaymentShare(percent);
+              const cents = paymentAmountForShare(
+                paymentInvoice.amountCents,
+                percent,
+              );
+              setPaymentAmount(cents ? (cents / 100).toFixed(2) : "");
+            }}
+            onPaymentDateChange={setPaymentDate}
+            onPaymentReferenceChange={setPaymentReference}
+            onDraggingSlipChange={setIsDraggingSlip}
+            onSlipFileDrop={stageBrowserFile}
+            onSlipInputChange={handleSlipInputChange}
+            onPickReceipt={handlePickReceipt}
+            onRescanSlip={runSlipOcrScan}
+            onClearSlip={() => {
+              setSelectedSlip(null);
+              setSlipScanResult(null);
+              setSlipScanError(null);
+            }}
+            onSubmit={handlePaymentSubmit}
             onClose={() => {
               setShowPaymentModal(false);
               setSelectedSlip(null);
             }}
-            width={560}
-          >
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-surface-emerald-100 text-content-emerald-800 flex items-center justify-center">
-                  <CreditCard className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    Record Payment
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    {paymentInvoice.code} · {paymentInvoice.clientName}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <form onSubmit={handlePaymentSubmit} className="app-dialog-form">
-              <div className="app-dialog-body">
-                <PaymentFields
-                  invoice={paymentInvoice}
-                  amount={paymentAmount}
-                  percent={paymentShare}
-                  onAmount={(amount) => {
-                    setPaymentAmount(amount);
-                    setPaymentShare(
-                      computePercentFromAmount(
-                        amount,
-                        paymentInvoice.amountCents,
-                      ),
-                    );
-                  }}
-                  onPercent={(percent) => {
-                    setPaymentShare(percent);
-                    const cents = paymentAmountForShare(
-                      paymentInvoice.amountCents,
-                      percent,
-                    );
-                    setPaymentAmount(cents ? (cents / 100).toFixed(2) : "");
-                  }}
-                />
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="invoices-view-payment-date"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
-                    >
-                      Payment Date{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <input
-                      id="invoices-view-payment-date"
-                      type="date"
-                      required
-                      value={paymentDate}
-                      onChange={(e) => setPaymentDate(e.target.value)}
-                      className="ui-field w-full px-3.5 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="invoices-view-reference-slip"
-                      className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500"
-                    >
-                      Reference / Slip #
-                    </label>
-                    <input
-                      id="invoices-view-reference-slip"
-                      type="text"
-                      value={paymentReference}
-                      onChange={(e) => setPaymentReference(e.target.value)}
-                      placeholder="e.g. SLIP-2026-001"
-                      className="ui-field w-full px-3.5"
-                    />
-                  </div>
-                </div>
-
-                {/* Payment Slip / Receipt Upload Zone */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
-                      Payment Slip / Receipt Proof{" "}
-                      <span className="text-content-neutral-400 font-normal lowercase">
-                        (optional)
-                      </span>
-                    </span>
-                    {selectedSlip && (
-                      <span className="text-[11px] font-medium text-content-emerald-600 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Ready to attach
-                      </span>
-                    )}
-                  </div>
-
-                  <input
-                    ref={slipFileInputRef}
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg,.webp"
-                    onChange={handleSlipInputChange}
-                    className="hidden"
-                  />
-
-                  {!selectedSlip ? (
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setIsDraggingSlip(true);
-                      }}
-                      onDragLeave={(e) => {
-                        e.preventDefault();
-                        setIsDraggingSlip(false);
-                      }}
-                      onDrop={handleSlipDrop}
-                      onClick={handlePickReceipt}
-                      className={`p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center gap-2 text-center ${
-                        isDraggingSlip
-                          ? "border-accent bg-accent/5 ring-2 ring-accent/20"
-                          : "border-line-neutral-200 hover:border-accent/50 bg-surface-neutral-50/50 hover:bg-surface-neutral-100/50"
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-full bg-surface-neutral-100 flex items-center justify-center text-content-neutral-500">
-                        <Upload className="w-4 h-4" />
-                      </div>
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-semibold text-content-neutral-800">
-                          Click, drag &amp; drop, or paste (Cmd/Ctrl+V) payment
-                          slip
-                        </p>
-                        <p className="text-[11px] text-content-neutral-400">
-                          Images auto-scan via local OCR to fill amount, date
-                          &amp; reference
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between p-3 rounded-xl border border-line-neutral-200 bg-surface-neutral-50/70">
-                        <div className="flex items-center gap-2.5 overflow-hidden">
-                          <div className="w-8 h-8 rounded-lg bg-surface-purple-100 text-content-purple-700 flex items-center justify-center shrink-0">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <div className="truncate">
-                            <p className="text-xs font-semibold text-content-neutral-900 truncate">
-                              {selectedSlip.name}
-                            </p>
-                            <p className="text-[11px] text-content-neutral-400">
-                              {(selectedSlip.size / 1024).toFixed(1)} KB
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isElectron &&
-                            !selectedSlip.name
-                              .toLowerCase()
-                              .endsWith(".pdf") && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="small"
-                                disabled={isScanningSlip}
-                                onClick={() =>
-                                  void runSlipOcrScan({
-                                    stagedToken: selectedSlip.path,
-                                    fileName: selectedSlip.name,
-                                  })
-                                }
-                                className="text-xs h-7 px-2 text-accent"
-                                title="Re-read amount, date, and reference with local OCR"
-                              >
-                                <Sparkles className="w-3 h-3" />
-                                <span>Re-scan</span>
-                              </Button>
-                            )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="small"
-                            onClick={handlePickReceipt}
-                            className="text-xs h-7 px-2"
-                          >
-                            Change
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setSelectedSlip(null);
-                              setSlipScanResult(null);
-                              setSlipScanError(null);
-                            }}
-                            className="w-7 h-7 text-content-neutral-400 hover:text-content-rose-600"
-                            aria-label="Remove attached file"
-                          >
-                            <X className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      {isScanningSlip && (
-                        <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border-accent bg-accent-faint/40 text-xs text-accent">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                          <span>
-                            Reading bank transfer slip with offline OCR…
-                          </span>
-                        </div>
-                      )}
-
-                      {!isScanningSlip && slipScanResult && (
-                        <div
-                          className={`rounded-xl border px-3 py-2 text-xs space-y-1 ${
-                            slipScanResult.mismatch
-                              ? "border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200"
-                              : "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 font-medium">
-                            <span className="flex items-center gap-1.5">
-                              {slipScanResult.mismatch ? (
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span>
-                                {slipScanResult.bankName
-                                  ? `${slipScanResult.bankName} · `
-                                  : ""}
-                                {slipScanResult.matchLabel ||
-                                  (slipScanResult.mismatch
-                                    ? "Amount / currency check warning"
-                                    : "Slip scanned & fields updated")}
-                              </span>
-                            </span>
-                            <span className="text-[10.5px] opacity-75 tabular-nums">
-                              {(slipScanResult.durationMs / 1000).toFixed(1)}s
-                            </span>
-                          </div>
-                          {slipScanResult.mismatch && (
-                            <p className="text-[11.5px]">
-                              {slipScanResult.mismatch.message}
-                            </p>
-                          )}
-                          {slipScanResult.warnings.map((w, idx) => (
-                            <p key={idx} className="text-[11px] opacity-85">
-                              {w}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-
-                      {!isScanningSlip && slipScanError && (
-                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 text-[11.5px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{slipScanError}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Actions */}
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => {
-                    setShowPaymentModal(false);
-                    setSelectedSlip(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingPayment}
-                >
-                  {isSubmittingPayment ? "Recording..." : "Record Payment"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          />
         )}
       </MotionPresence>
 
@@ -3910,265 +2983,97 @@ export default function InvoicesView() {
       {/* Edit Invoice Modal */}
       <MotionPresence>
         {editingInvoice && (
-          <Dialog onClose={() => setEditingInvoice(null)} width={820}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
-                  <Pencil className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    Edit Invoice
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Modify itemized deliverables, pricing, and terms for{" "}
-                    {editingInvoice.code}.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <form onSubmit={handleEditSubmit} className="app-dialog-form">
-              <div className="app-dialog-body">
-                <div className="app-dialog-section p-6 space-y-4 text-xs font-medium text-content-neutral-700 overflow-y-auto flex-1">
-                  {/* Invoice Code & Client & Currency */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div>
-                      <label
-                        htmlFor="invoices-view-invoice-code-2"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Invoice Code{" "}
-                        <span className="text-content-rose-500 font-bold">
-                          *
-                        </span>
-                      </label>
-                      <input
-                        id="invoices-view-invoice-code-2"
-                        type="text"
-                        required
-                        value={editCode}
-                        onChange={(e) => setEditCode(e.target.value)}
-                        className="ui-field w-full px-3.5 font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="invoices-view-client"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Client
-                      </label>
-                      <select
-                        id="invoices-view-client"
-                        value={editClientId}
-                        onChange={(e) => {
-                          const cid = e.target.value;
-                          setEditClientId(cid);
-                          const chosen = clients.find((c) => c.id === cid);
-                          if (chosen) {
-                            setEditCurrency(chosen.currency);
-                            if (chosen.driveUrl)
-                              setEditDeliveryUrl(chosen.driveUrl);
-                          }
-                        }}
-                        className="ui-field w-full px-3.5 cursor-pointer"
-                      >
-                        <option value="">
-                          {editingInvoice &&
-                          isDeletedClientSnapshot(editingInvoice.clientSnapshot)
-                            ? `${editingInvoice.clientName} (Deleted Client)`
-                            : "(Temporary / Unlinked Client)"}
-                        </option>
-                        {clients
-                          .filter((c) => !c.archivedAt || c.id === editClientId)
-                          .map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({c.currency})
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="edit-invoice-currency"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Currency
-                      </label>
-                      <select
-                        id="edit-invoice-currency"
-                        value={editCurrency}
-                        onChange={(e) =>
-                          setEditCurrency(e.target.value as Currency)
-                        }
-                        className="ui-field w-full px-3.5 cursor-pointer"
-                      >
-                        {CURRENCY_OPTIONS.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.shortLabel}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Due Date & Status */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label
-                        htmlFor="invoices-view-due-date-2"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Due Date
-                      </label>
-                      <input
-                        id="invoices-view-due-date-2"
-                        type="date"
-                        value={editDueDate}
-                        onChange={(e) => setEditDueDate(e.target.value)}
-                        className="ui-field w-full px-3.5 cursor-pointer"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="invoices-view-status"
-                        className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5"
-                      >
-                        Status
-                      </label>
-                      <select
-                        id="invoices-view-status"
-                        value={editStatus}
-                        onChange={(e) =>
-                          setEditStatus(e.target.value as InvoiceStatus)
-                        }
-                        className="ui-field w-full px-3.5 cursor-pointer"
-                      >
-                        <option value="DRAFT">Draft</option>
-                        <option value="UNPAID">Unpaid</option>
-                        <option value="ADVANCE_PAID">Advance Paid</option>
-                        <option value="PAID">Paid</option>
-                        <option value="OVERDUE">Overdue</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <InvoiceLineItemsEditor
-                    items={editLineItems}
-                    currency={editCurrency}
-                    catalogItems={catalogItems}
-                    subtitle="Modify line items, quantities, or prices."
-                    descriptionPlaceholder="Deliverable description"
-                    onUpdateItem={handleUpdateEditLineItem}
-                    onAddItem={handleAddEditLineItem}
-                    onRemoveItem={handleRemoveEditLineItem}
-                    onSelectCatalogItem={handleEditCatalogSelect}
-                  />
-
-                  <InvoiceDeliveryAndNotesSection
-                    mode="edit"
-                    currency={editCurrency}
-                    deliveryUrl={editDeliveryUrl}
-                    onDeliveryUrlChange={setEditDeliveryUrl}
-                    defaultDeliveryUrl={settings?.defaultDeliveryUrl}
-                    paymentUrl={editPaymentUrl}
-                    onPaymentUrlChange={setEditPaymentUrl}
-                    workflowStage={editWorkflowStage}
-                    onWorkflowStageChange={setEditWorkflowStage}
-                    discount={editDiscount}
-                    onDiscountChange={setEditDiscount}
-                    taxRate={editTaxRate}
-                    onTaxRateChange={setEditTaxRate}
-                    totals={editTotals}
-                    requireAdvance={editRequireAdvance}
-                    onRequireAdvanceChange={setEditRequireAdvance}
-                    advancePercent={editAdvancePercent}
-                    onAdvancePercentChange={setEditAdvancePercent}
-                    notes={editNotes}
-                    onNotesChange={setEditNotes}
-                  />
-                </div>
-              </div>
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  onClick={() => setEditingInvoice(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isSubmittingEdit}
-                >
-                  {isSubmittingEdit ? "Updating..." : "Save Changes"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <InvoiceEditorModal
+            mode="edit"
+            invoice={editingInvoice}
+            deletedClientSnapshot={isDeletedClientSnapshot(
+              editingInvoice.clientSnapshot,
+            )}
+            code={editCode}
+            setCode={setEditCode}
+            status={editStatus}
+            setStatus={setEditStatus}
+            clientId={editClientId}
+            setClientId={setEditClientId}
+            clients={clients}
+            currency={editCurrency}
+            setCurrency={setEditCurrency}
+            dueDate={editDueDate}
+            setDueDate={setEditDueDate}
+            lineItems={editLineItems}
+            catalogItems={catalogItems}
+            onUpdateItem={handleUpdateEditLineItem}
+            onAddItem={handleAddEditLineItem}
+            onRemoveItem={handleRemoveEditLineItem}
+            onSelectCatalogItem={handleEditCatalogSelect}
+            deliveryUrl={editDeliveryUrl}
+            setDeliveryUrl={setEditDeliveryUrl}
+            defaultDeliveryUrl={settings?.defaultDeliveryUrl}
+            paymentUrl={editPaymentUrl}
+            setPaymentUrl={setEditPaymentUrl}
+            workflowStage={editWorkflowStage}
+            setWorkflowStage={setEditWorkflowStage}
+            discount={editDiscount}
+            setDiscount={setEditDiscount}
+            taxRate={editTaxRate}
+            setTaxRate={setEditTaxRate}
+            totals={editTotals}
+            requireAdvance={editRequireAdvance}
+            setRequireAdvance={setEditRequireAdvance}
+            advancePercent={editAdvancePercent}
+            setAdvancePercent={setEditAdvancePercent}
+            notes={editNotes}
+            setNotes={setEditNotes}
+            isSubmitting={isSubmittingEdit}
+            onSubmit={handleEditSubmit}
+            onClose={() => setEditingInvoice(null)}
+          />
         )}
       </MotionPresence>
 
       <MotionPresence>
         {trashTargets.length > 0 && (
-          <Dialog onClose={() => setTrashTargets([])} width={460} compact>
-            <div className="app-dialog-body app-dialog-confirmation">
-              <h3 className="text-base font-semibold text-content-neutral-900">
-                {isElectron ? "Move invoices to Trash?" : "Delete invoice?"}
-              </h3>
-              <p className="text-sm text-content-neutral-600 mt-2">
-                {isElectron
-                  ? `${trashTargets.length} selected, including ${trashTargets.filter((id) => !visibleInvoices.some((row) => row.id === id)).length} on other pages. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Trash at any time.`
-                  : "This removes the invoice from the browser preview."}
-              </p>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                disabled={movingToTrash}
-                onClick={() => setTrashTargets([])}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                disabled={movingToTrash}
-                onClick={() => void confirmDelete()}
-              >
-                {isElectron ? "Move to Trash" : "Delete"}
-              </Button>
-            </div>
-          </Dialog>
+          <ConfirmTrashDialog
+            onClose={() => setTrashTargets([])}
+            onConfirm={confirmDelete}
+            title={isElectron ? "Move invoices to Trash?" : "Delete invoice?"}
+            description={
+              isElectron
+                ? `${trashTargets.length} selected, including ${trashTargets.filter((id) => !visibleInvoices.some((row) => row.id === id)).length} on other pages. Moved invoices will be hidden from the register and financial totals. You can restore or permanently delete them from Trash at any time.`
+                : "This removes the invoice from the browser preview."
+            }
+            isElectron={isElectron}
+            isBusy={movingToTrash}
+            showIcon={false}
+          />
         )}
       </MotionPresence>
 
       {/* Overdue Invoices Summary & Collections Modal */}
-      {showOverdueSummary && (
-        <OverdueSummaryDialog
-          isOpen={showOverdueSummary}
-          onClose={() => setShowOverdueSummary(false)}
-          invoices={allInvoices}
-          primaryCurrency={primaryCurrency}
-          freelancerName={settings?.businessName || ""}
-          paymentInstructions={settings?.paymentDetails}
-          onFilterToOverdue={() => setActiveTab("Overdue")}
-          onInspectInvoice={(inv) => {
-            void (async () => {
-              const detail = (
-                await window.billflow?.invoices.details([inv.id])
-              )?.[0];
-              if (detail) setInspectingInvoice(detail);
-            })().catch(() =>
-              showToast("Could not load invoice details.", "error"),
-            );
-          }}
-          showToast={showToast}
-        />
-      )}
+      <MotionPresence>
+        {showOverdueSummary && (
+          <OverdueSummaryDialog
+            isOpen={showOverdueSummary}
+            onClose={() => setShowOverdueSummary(false)}
+            invoices={allInvoices}
+            primaryCurrency={primaryCurrency}
+            freelancerName={settings?.businessName || ""}
+            paymentInstructions={settings?.paymentDetails}
+            onFilterToOverdue={() => setActiveTab("Overdue")}
+            onInspectInvoice={(inv) => {
+              void (async () => {
+                const detail = (
+                  await window.billflow?.invoices.details([inv.id])
+                )?.[0];
+                if (detail) setInspectingInvoice(detail);
+              })().catch(() =>
+                showToast("Could not load invoice details.", "error"),
+              );
+            }}
+            showToast={showToast}
+          />
+        )}
+      </MotionPresence>
 
       {/* Floating Status Menu */}
       <AnimatePresence initial={false}>
@@ -4241,68 +3146,55 @@ export default function InvoicesView() {
       </MotionPresence>
       <MotionPresence>
         {isExportDialogOpen && (
-          <Dialog
-            onClose={() => setIsExportDialogOpen(false)}
+          <ExportReportDialog
             width={420}
-            compact
-          >
-            <div className="app-dialog-header">
-              <div>
-                <h2 className="text-[17px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  {activeTab === "Overdue"
-                    ? "Export Overdue Report"
-                    : "Export Invoices"}
-                </h2>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
-                  {activeTab === "Overdue"
-                    ? "Choose a format for your overdue aging summary"
-                    : `${filteredInvoices.length} ${
-                        filteredInvoices.length === 1 ? "invoice" : "invoices"
-                      } in current view (${activeTab})`}
-                </p>
-              </div>
-            </div>
-
-            <div className="app-dialog-body space-y-2.5">
-              <ExportOptionCard
-                tone="accent"
-                title="Export as CSV (.csv)"
-                description="Standard RFC 4180 spreadsheet format for bookkeeping"
-                icon={<Upload className="w-4.5 h-4.5" strokeWidth={1.9} />}
-                onClick={() => {
+            title={
+              activeTab === "Overdue"
+                ? "Export Overdue Report"
+                : "Export Invoices"
+            }
+            subtitle={
+              activeTab === "Overdue"
+                ? "Choose a format for your overdue aging summary"
+                : `${filteredInvoices.length} ${
+                    filteredInvoices.length === 1 ? "invoice" : "invoices"
+                  } in current view (${activeTab})`
+            }
+            onClose={() => setIsExportDialogOpen(false)}
+            options={[
+              {
+                id: "csv",
+                tone: "accent",
+                title: "Export as CSV (.csv)",
+                description:
+                  "Standard RFC 4180 spreadsheet format for bookkeeping",
+                icon: <Upload className="w-4.5 h-4.5" strokeWidth={1.9} />,
+                onClick: () => {
                   handleExportInvoicesCsv(
                     activeTab === "Overdue" ? "overdue" : "current",
                     "csv",
                   );
                   setIsExportDialogOpen(false);
-                }}
-              />
-              <ExportOptionCard
-                title="Export as Excel (.xls)"
-                description="Formatted Microsoft Excel workbook with summary totals"
-                icon={
+                },
+              },
+              {
+                id: "excel",
+                title: "Export as Excel (.xls)",
+                description:
+                  "Formatted Microsoft Excel workbook with summary totals",
+                icon: (
                   <FileSpreadsheet className="w-4.5 h-4.5" strokeWidth={1.9} />
-                }
-                onClick={() => {
+                ),
+                onClick: () => {
                   handleExportInvoicesCsv(
                     activeTab === "Overdue" ? "overdue" : "current",
                     "excel",
                   );
                   setIsExportDialogOpen(false);
-                }}
-              />
-            </div>
-
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setIsExportDialogOpen(false)}
-              >
-                Close
-              </Button>
-            </div>
-          </Dialog>
+                },
+              },
+            ]}
+          />
         )}
       </MotionPresence>
     </div>

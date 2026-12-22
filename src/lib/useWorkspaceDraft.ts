@@ -54,5 +54,20 @@ export function useWorkspaceDraft<K extends keyof typeof draftSchemas>(
     }
   }
 
-  return { available, setAvailable, read, save, clear };
+  async function closeWithDraft(
+    shouldSave: boolean,
+    value: z.input<Schema>,
+    onClosed: () => void,
+    onSaved?: () => void,
+  ) {
+    if (shouldSave) {
+      const ok = await save(value);
+      if (!ok) return false;
+      onSaved?.();
+    }
+    onClosed();
+    return true;
+  }
+
+  return { available, setAvailable, read, save, clear, closeWithDraft };
 }

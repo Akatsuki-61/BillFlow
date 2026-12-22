@@ -12,9 +12,11 @@ import { CURRENCY_OPTIONS } from "@/lib/options";
 import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { MotionPresence } from "@/components/ui/MotionSurface";
 import { useToast } from "@/context/ToastContext";
+import { ConfirmTrashDialog } from "@/components/ui/ConfirmTrashDialog";
+import { FilterPillGroup } from "@/components/ui/FilterPillGroup";
 import { Dialog } from "@/components/ui/Dialog";
 import { AnimatePresence, m } from "motion/react";
-import { SPRING_NAV_GLIDE, SPRING_LIQUID_BUTTON } from "@/lib/motion";
+import { SPRING_LIQUID_BUTTON } from "@/lib/motion";
 
 import { formatCents } from "@/lib/format";
 import { DataBreakdown } from "@/components/ui/DataGraphic";
@@ -104,11 +106,11 @@ function CatalogItemModal({
   const isEdit = mode === "edit";
   const idPrefix = isEdit ? "catalog-view" : "catalog-view-new";
   const fieldCls =
-    "w-full px-3.5 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600";
+    "w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600";
   const selectCls =
     "w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer";
   const labelCls =
-    "block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5";
+    "block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1";
 
   return (
     <Dialog key={`catalog-${mode}`} onClose={onClose} width={620}>
@@ -117,7 +119,7 @@ function CatalogItemModal({
           <h3 className="text-lg font-semibold text-content-neutral-900">
             {isEdit ? "Edit Catalog Item" : "New Catalog Item"}
           </h3>
-          <p className="text-xs text-content-neutral-400 mt-0.5">
+          <p className="text-xs text-content-neutral-400 mt-1">
             {isEdit
               ? "Update item specifications, price, currency, or description."
               : "Define a standardized product, service, or pricing unit."}
@@ -130,7 +132,7 @@ function CatalogItemModal({
               variant="secondary"
               size="small"
               onClick={onRestoreDraft}
-              className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
+              className="text-xs gap-2 font-medium border-accent/40 text-accent hover:bg-accent/10"
               title="Restore previously typed item draft"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -273,7 +275,7 @@ function CatalogItemModal({
               value={form.description}
               onChange={(e) => onChange({ description: e.target.value })}
               placeholder="Describe the scope, deliverables, or specifications of this item..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600"
+              className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600"
             />
           </div>
         </div>
@@ -771,7 +773,7 @@ export default function CatalogView() {
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
         {/* Search Input */}
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -805,34 +807,17 @@ export default function CatalogView() {
         </div>
 
         {/* Category Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 shrink-0">
-          {categoryList.map((category) => {
-            const isActive = selectedCategory === category;
-            return (
-              <button
-                key={category}
-                type="button"
-                onClick={() => setSelectedCategory(category)}
-                aria-pressed={isActive}
-                className="ui-filter-pill"
-              >
-                {isActive && (
-                  <m.span
-                    layoutId="catalog-category-pill"
-                    transition={SPRING_NAV_GLIDE}
-                    className="ui-filter-pill-active"
-                  />
-                )}
-                <span className="relative z-10">
-                  {category}{" "}
-                  <span className="opacity-80 font-normal">
-                    ({categoryCounts[category]})
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <FilterPillGroup
+          id="catalog-category-filter"
+          ariaLabel="Catalog category filter"
+          value={selectedCategory}
+          onChange={setSelectedCategory}
+          options={categoryList.map((category) => ({
+            value: category,
+            label: category,
+            count: categoryCounts[category],
+          }))}
+        />
       </div>
 
       <section aria-label="Catalog deliverables" className="catalog-card-grid">
@@ -950,32 +935,20 @@ export default function CatalogView() {
 
         {/* Delete Item Confirmation Modal */}
         {deletingItem && (
-          <Dialog
+          <ConfirmTrashDialog
             key="catalog-delete"
-            onClose={() => {
-              if (!saving) setDeletingItem(null);
-            }}
-            width={560}
-          >
-            <div className="app-dialog-header">
-              <div className="w-10 h-10 rounded-full bg-surface-rose-100 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5 text-red-600 dark:text-red-400" />
-              </div>
-              <div>
-                <h3 className="text-base font-semibold text-content-neutral-900">
-                  {isElectron
-                    ? "Move Catalog Item to Trash?"
-                    : "Delete Catalog Item?"}
-                </h3>
-                <p className="text-xs text-content-neutral-500">
-                  {isElectron
-                    ? "You can restore or permanently delete this item from Trash at any time."
-                    : "This action will permanently remove this item from your catalog."}
-                </p>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              <p className="text-sm text-content-neutral-600 mt-2">
+            onClose={() => setDeletingItem(null)}
+            onConfirm={handleConfirmDelete}
+            width={520}
+            title={
+              isElectron
+                ? "Move Catalog Item to Trash?"
+                : "Delete Catalog Item?"
+            }
+            confirmLabel={isElectron ? "Move to Trash" : "Delete Item"}
+            isBusy={saving}
+            description={
+              <p>
                 {isElectron ? "Move " : "Are you sure you want to delete "}
                 <strong className="text-content-neutral-900">
                   {deletingItem.title}
@@ -984,28 +957,12 @@ export default function CatalogView() {
                 <strong className="text-content-neutral-900">
                   {deletingItem.price} {deletingItem.unit}
                 </strong>
-                {isElectron ? " to Trash?" : "?"}
+                {isElectron
+                  ? " to Trash? You can restore or permanently delete this item from Trash at any time."
+                  : "? This action will permanently remove this item from your catalog."}
               </p>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={saving}
-                onClick={() => setDeletingItem(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                type="button"
-                disabled={saving}
-                onClick={handleConfirmDelete}
-              >
-                {isElectron ? "Move to Trash" : "Delete Item"}
-              </Button>
-            </div>
-          </Dialog>
+            }
+          />
         )}
 
         {/* New Item Modal */}
@@ -1034,7 +991,7 @@ export default function CatalogView() {
                 <h3 className="text-lg font-semibold text-content-neutral-900">
                   Create Invoice from Catalog Item
                 </h3>
-                <p className="text-xs text-content-neutral-400 mt-0.5">
+                <p className="text-xs text-content-neutral-400 mt-1">
                   Generate a draft invoice linked to this standardized
                   service/product.
                 </p>
@@ -1046,7 +1003,7 @@ export default function CatalogView() {
             >
               <div className="app-dialog-body">
                 {/* Item Summary Info Box */}
-                <div className="p-3.5 bg-surface-neutral-50 rounded-xl border border-line-neutral-200/80 flex items-start gap-3">
+                <div className="p-4 bg-surface-neutral-50 rounded-xl border border-line-neutral-200/80 flex items-start gap-3">
                   <div className="w-9 h-9 rounded-lg bg-surface border border-line-neutral-200 flex items-center justify-center shrink-0">
                     {renderIcon(quickInvoiceItem.iconType)}
                   </div>
@@ -1054,7 +1011,7 @@ export default function CatalogView() {
                     <div className="text-sm font-bold text-content-neutral-900 truncate">
                       {quickInvoiceItem.title}
                     </div>
-                    <div className="text-xs text-content-neutral-500 flex items-center gap-2 mt-0.5">
+                    <div className="text-xs text-content-neutral-500 flex items-center gap-2 mt-1">
                       <span>SKU: {quickInvoiceItem.sku}</span>
                       <span>•</span>
                       <span className="font-medium text-content-neutral-700">
@@ -1071,7 +1028,7 @@ export default function CatalogView() {
 
                 {/* Client Selection */}
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1">
                     <label htmlFor="catalog-invoice-client" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500">
                       Billed Client{" "}
                       <span className="text-content-rose-500 font-bold">*</span>
@@ -1093,7 +1050,7 @@ export default function CatalogView() {
                       required
                       value={invoiceClientId}
                       onChange={(e) => setInvoiceClientId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
+                      className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 bg-surface focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
                     >
                       {clients.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -1108,7 +1065,7 @@ export default function CatalogView() {
                 {/* Price and Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="catalog-view-invoice-amount" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-invoice-amount" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1">
                       Invoice Amount
                     </label>
                     <input id="catalog-view-invoice-amount"
@@ -1118,12 +1075,12 @@ export default function CatalogView() {
                       value={invoiceAmount}
                       onChange={(e) => setInvoiceAmount(e.target.value)}
                       placeholder="0.00"
-                      className="w-full px-3.5 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600"
+                      className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="catalog-view-currency-3" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                    <label htmlFor="catalog-view-currency-3" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1">
                       Currency
                     </label>
                     <select id="catalog-view-currency-3"
@@ -1142,14 +1099,14 @@ export default function CatalogView() {
 
                 {/* Due Date */}
                 <div>
-                  <label htmlFor="catalog-view-due-date" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1.5">
+                  <label htmlFor="catalog-view-due-date" className="block text-[11px] font-bold uppercase tracking-wider text-content-neutral-500 mb-1">
                     Due Date
                   </label>
                   <input id="catalog-view-due-date"
                     type="date"
                     value={invoiceDueDate}
                     onChange={(e) => setInvoiceDueDate(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl border border-line-neutral-200 text-sm text-content-neutral-900 focus:outline-none focus:ring-2 focus:ring-line-purple-500/20 focus:border-line-purple-600 cursor-pointer"
                   />
                 </div>
               </div>

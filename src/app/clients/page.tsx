@@ -2,18 +2,18 @@
 import { localDateKey } from "@/lib/visual-metrics";
 import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import { useReportingData, ReportingGuard } from "@/context/ReportingContext";
-
-import Image from "next/image";
-import { ImageUpload } from "@/components/ui/ImageUpload";
-import { PhoneField } from "@/components/ui/PhoneField";
-
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
-import { CURRENCY_OPTIONS } from "@/lib/options";
 import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { clientBalanceInCurrency } from "@/lib/client-balances";
 import { getClientEmailError, validateClientEmail } from "@/lib/client-email";
 
-import { Dialog } from "@/components/ui/Dialog";
+import {
+  ClientFormModal,
+  type ClientFormState,
+} from "@/components/clients/ClientFormModal";
+import { ClientHistoryModal } from "@/components/clients/ClientHistoryModal";
+import { QuickBillModal } from "@/components/clients/QuickBillModal";
+import { ConfirmTrashDialog } from "@/components/ui/ConfirmTrashDialog";
 
 import { DataBreakdown } from "@/components/ui/DataGraphic";
 
@@ -36,29 +36,23 @@ import {
   ExternalLink,
   X,
   Trash2,
-  Building,
   Plus,
-  ArrowRight,
   Receipt,
   Edit3,
   Search,
-  RotateCcw,
   TrendingUp,
 } from "@/components/icons";
 import dynamic from "next/dynamic";
 import { useClients, useInvoices, useActiveCurrency, useDesktop, useSettings } from "@/lib/data/DataProvider";
 import {
   formatCents,
-  formatDateDisplay,
   parseAmountToCents,
-  getCurrencySymbol,
 } from "@/lib/format";
 import { openExternalLink } from "@/lib/deliveryUrl";
-import {
-  CLIENT_CATEGORY_OPTIONS,
-  type ClientWithStats,
-  type Currency,
-  type InvoiceWithClient,
+import type {
+  ClientWithStats,
+  Currency,
+  InvoiceWithClient,
 } from "@/types/billing";
 
 const ProjectMarginDrawer = dynamic(
@@ -68,21 +62,6 @@ const ProjectMarginDrawer = dynamic(
     ),
   { ssr: false, loading: () => null },
 );
-
-interface ClientFormState {
-  name: string;
-  category: string;
-  contactPerson: string;
-  contactRole: string;
-  email: string;
-  phone: string;
-  whatsappPhone: string;
-  billingAddress: string;
-  relationshipNotes: string;
-  photoData: string | null;
-  currency: Currency;
-  driveUrl: string;
-}
 
 const emptyClientForm = (currency: Currency): ClientFormState => ({
   name: "",
@@ -98,333 +77,6 @@ const emptyClientForm = (currency: Currency): ClientFormState => ({
   currency,
   driveUrl: "",
 });
-
-function ClientFormModal({
-  mode,
-  data,
-  errors,
-  submitting,
-  onChange,
-  onClearEmailError,
-  onSubmit,
-  onClose,
-  draftAvailable,
-  onRestoreDraft,
-}: {
-  mode: "create" | "edit";
-  data: ClientFormState;
-  errors: Record<string, string>;
-  submitting: boolean;
-  onChange: (patch: Partial<ClientFormState>) => void;
-  onClearEmailError: () => void;
-  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
-  onClose: () => void;
-  draftAvailable?: boolean;
-  onRestoreDraft?: () => void;
-}) {
-  const isEdit = mode === "edit";
-  const prefix = isEdit ? "edit-client" : "add-client";
-  const contactIdSuffix = isEdit ? "-2" : "";
-
-  return (
-    <Dialog onClose={onClose} width={620}>
-      <div className="app-dialog-header">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-accent-faint text-accent flex items-center justify-center">
-            <Building className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-base font-semibold text-content-neutral-900">
-              {isEdit ? "Edit Client Profile" : "Add New Client"}
-            </h3>
-            <p className="text-xs text-content-neutral-400">
-              {isEdit
-                ? "Update relationship details and default delivery location"
-                : "Create a new client profile in your local directory."}
-            </p>
-          </div>
-        </div>
-        {!isEdit && draftAvailable && onRestoreDraft && (
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              onClick={onRestoreDraft}
-              className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
-              title="Restore previously typed client draft"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restore</span>
-            </Button>
-          </div>
-        )}
-      </div>
-      <form onSubmit={onSubmit} noValidate className="app-dialog-form">
-        <div className="app-dialog-body">
-          <div>
-            <label
-              htmlFor={`${prefix}-name`}
-              className="block mb-1.5 text-content-neutral-700 font-semibold"
-            >
-              {isEdit ? "Client Name" : "Client / Company Name"}{" "}
-              <span className="text-content-rose-500 font-bold">*</span>
-            </label>
-            <input
-              type="text"
-              id={`${prefix}-name`}
-              name="name"
-              aria-invalid={Boolean(errors.name)}
-              aria-describedby={errors.name ? `${prefix}-name-error` : undefined}
-              required
-              value={data.name}
-              onChange={(e) => onChange({ name: e.target.value })}
-              placeholder="e.g. Serendib Exports (Pvt) Ltd"
-              className={`ui-field w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 ${
-                errors.name
-                  ? "border-line-rose-400 bg-surface-rose-50/20"
-                  : "border-line-neutral-200"
-              }`}
-            />
-            {errors.name && (
-              <span
-                id={`${prefix}-name-error`}
-                className="text-content-rose-600 text-[11px] mt-1 block"
-              >
-                {errors.name}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label
-                htmlFor={`${prefix}-category`}
-                className="block mb-1.5 text-content-neutral-700 font-semibold"
-              >
-                Category
-              </label>
-              <select
-                id={`${prefix}-category`}
-                value={data.category}
-                onChange={(e) => onChange({ category: e.target.value })}
-                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-              >
-                {isEdit &&
-                  !CLIENT_CATEGORY_OPTIONS.includes(
-                    data.category as (typeof CLIENT_CATEGORY_OPTIONS)[number],
-                  ) &&
-                  data.category && (
-                    <option value={data.category}>{data.category}</option>
-                  )}
-                {CLIENT_CATEGORY_OPTIONS.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor={`${prefix}-currency`}
-                className="block mb-1.5 text-content-neutral-700 font-semibold"
-              >
-                Billing Currency{" "}
-                <span className="text-content-rose-500 font-bold">*</span>
-              </label>
-              <select
-                id={`${prefix}-currency`}
-                name={isEdit ? "currency" : undefined}
-                value={data.currency}
-                onChange={(e) =>
-                  onChange({ currency: e.target.value as Currency })
-                }
-                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-              >
-                {CURRENCY_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.fullLabel}
-                  </option>
-                ))}
-              </select>
-              {isEdit && (
-                <p className="text-[11px] text-content-neutral-400 mt-1">
-                  Default currency for new invoices. Existing invoices keep
-                  their issued currency.
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label
-                htmlFor={`clients-content-contact-person${contactIdSuffix}`}
-                className="block mb-1.5 text-content-neutral-700 font-semibold"
-              >
-                Contact Person
-              </label>
-              <input
-                id={`clients-content-contact-person${contactIdSuffix}`}
-                type="text"
-                value={data.contactPerson}
-                onChange={(e) => onChange({ contactPerson: e.target.value })}
-                placeholder="e.g. Dilshan Perera"
-                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor={`clients-content-contact-role${contactIdSuffix}`}
-                className="block mb-1.5 text-content-neutral-700 font-semibold"
-              >
-                Contact Role
-              </label>
-              <input
-                id={`clients-content-contact-role${contactIdSuffix}`}
-                type="text"
-                value={data.contactRole}
-                onChange={(e) => onChange({ contactRole: e.target.value })}
-                placeholder="e.g. Managing Director"
-                className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3.5">
-            <div>
-              <label
-                htmlFor={`${prefix}-email`}
-                className="block mb-1.5 text-content-neutral-700 font-semibold"
-              >
-                Email Address{" "}
-                <span className="text-content-rose-500 font-bold">*</span>
-              </label>
-              <input
-                type="email"
-                id={`${prefix}-email`}
-                name="email"
-                aria-invalid={Boolean(errors.email)}
-                aria-describedby={
-                  errors.email ? `${prefix}-email-error` : undefined
-                }
-                required
-                value={data.email}
-                onChange={(e) => {
-                  const email = e.target.value;
-                  onChange({ email });
-                  if (errors.email && !validateClientEmail(email)) {
-                    onClearEmailError();
-                  }
-                }}
-                placeholder="dilshan@serendibexports.lk"
-                className="ui-field w-full px-3 py-2.5 rounded-xl border border-line-neutral-200 text-sm focus:outline-none focus:ring-2 focus:ring-accent/40 aria-invalid:border-line-rose-400! aria-invalid:bg-surface-rose-50/20!"
-              />
-              {errors.email && (
-                <span
-                  id={`${prefix}-email-error`}
-                  className="text-content-rose-600 text-[11px] mt-1 block"
-                >
-                  {errors.email}
-                </span>
-              )}
-            </div>
-
-            <PhoneField
-              label="Phone number"
-              value={data.phone}
-              onChange={(phone) => onChange({ phone })}
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <PhoneField
-              label="WhatsApp number"
-              value={data.whatsappPhone}
-              onChange={(whatsappPhone) => onChange({ whatsappPhone })}
-            />
-            <ImageUpload
-              label="Client photo"
-              value={data.photoData}
-              onChange={(photoData) => onChange({ photoData })}
-            />
-            <label className="space-y-1 text-xs">
-              <span>Billing address</span>
-              <textarea
-                className="ui-field w-full"
-                rows={2}
-                maxLength={1000}
-                placeholder="e.g. No. 42, Galle Road, Colombo 03"
-                value={data.billingAddress}
-                onChange={(e) => onChange({ billingAddress: e.target.value })}
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span>Relationship notes</span>
-              <textarea
-                className="ui-field w-full"
-                rows={2}
-                maxLength={4000}
-                value={data.relationshipNotes}
-                onChange={(e) =>
-                  onChange({ relationshipNotes: e.target.value })
-                }
-              />
-            </label>
-          </div>
-
-          <div>
-            <label
-              htmlFor={
-                isEdit
-                  ? "client-delivery-location"
-                  : "clients-content-google-drive-folder-link"
-              }
-              className="block mb-1.5 text-content-neutral-700 font-semibold"
-            >
-              {isEdit
-                ? "Default Delivery Location / Drive Folder Link"
-                : "Google Drive Folder Link"}
-            </label>
-            <input
-              id={
-                isEdit
-                  ? "client-delivery-location"
-                  : "clients-content-google-drive-folder-link"
-              }
-              type="url"
-              value={data.driveUrl}
-              onChange={(e) => onChange({ driveUrl: e.target.value })}
-              placeholder="https://drive.google.com/drive/folders/..."
-              className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-            />
-            {isEdit && (
-              <p className="text-[11px] text-content-neutral-400 mt-1">
-                Updates default delivery location for future invoices. Existing
-                invoices preserve their historical delivery link and issued
-                snapshot.
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="app-dialog-footer">
-          <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" disabled={submitting}>
-            {submitting
-              ? "Saving..."
-              : isEdit
-                ? "Update Client Profile"
-                : "Save Client"}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 
 function ClientsContent() {
   const reporting = useReportingData();
@@ -592,6 +244,7 @@ function ClientsContent() {
     "Professional Services & Development Sprint",
   );
   const [quickBillAmount, setQuickBillAmount] = useState("1500");
+  const [quickBillRequireAdvance, setQuickBillRequireAdvance] = useState(true);
   const [isSubmittingQuickBill, setIsSubmittingQuickBill] = useState(false);
 
   const showToast = (
@@ -793,10 +446,15 @@ function ClientsContent() {
       const dueDateObj = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
       const dueDate = localDateKey(dueDateObj);
 
+      const advanceCents = quickBillRequireAdvance
+        ? Math.round(amountCents * 0.5)
+        : 0;
+
       const created = await createInvoice({
         clientId: selectedClientForBill.id,
         title: quickBillTitle.trim() || "Quick Bill Deliverable",
         amountCents,
+        advanceCents,
         currency: selectedClientForBill.currency,
         issueDate,
         dueDate,
@@ -840,7 +498,7 @@ function ClientsContent() {
     <div className="workspace-page motion-page">
       {/* Zentra Header Section */}
       <PageHeader title="Clients">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => router.push("/invoices?new=1")}
@@ -929,7 +587,7 @@ function ClientsContent() {
                   total={clients.length}
                   rows={[
                     {
-                      label: `With invoices in ${activeCurrency}`,
+                      label: "With active invoices",
                       value: active,
                       display: `${active} client${active === 1 ? "" : "s"}`,
                     },
@@ -979,7 +637,7 @@ function ClientsContent() {
       {/* Search & Directory Summary */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-content-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             aria-label="Search clients"
@@ -987,13 +645,13 @@ function ClientsContent() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search clients by name, email, contact..."
             className="ui-field ui-search-input w-full pl-9 pr-8 text-xs !rounded-full"
-            style={{ paddingLeft: "38px" }}
+            style={{ paddingLeft: "var(--space-10)" }}
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-1"
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -1110,7 +768,7 @@ function ClientsContent() {
                 {/* Top Bar: Avatar, Title, Category, Menu */}
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-center gap-4 min-w-0">
                       {/* Initials Avatar */}
                       <div className="w-11 h-11 rounded-full bg-accent-faint dark:bg-accent-soft border border-border-accent/80 dark:border-border-accent/60 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105">
                         <span className="text-[15px] font-bold text-accent dark:text-accent">
@@ -1122,8 +780,8 @@ function ClientsContent() {
                         <h2 className="text-[17px] font-medium text-content-neutral-950 tracking-[-0.02em] leading-snug truncate">
                           {client.name}
                         </h2>
-                        <div className="flex items-center gap-1.5 text-[11.5px] text-content-neutral-500 mt-0.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-neutral-100 text-content-neutral-600 font-medium">
+                        <div className="flex items-center gap-2 text-[11.5px] text-content-neutral-500 mt-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-surface-neutral-100 text-content-neutral-600 font-medium">
                             <FolderClosed className="w-3 h-3 text-content-neutral-400 shrink-0" />
                             <span>{client.category}</span>
                           </span>
@@ -1258,8 +916,8 @@ function ClientsContent() {
                   </div>
 
                   {/* Zentra Diagonal-Striped Collection Progress Bar */}
-                  <div className="mt-4 pt-3.5 border-t border-line-neutral-100">
-                    <div className="flex items-center justify-between text-[11.5px] mb-1.5">
+                  <div className="mt-4 pt-4 border-t border-line-neutral-100">
+                    <div className="flex items-center justify-between text-[11.5px] mb-1">
                       <span className="text-content-neutral-400 font-medium">
                         Collection progress
                       </span>
@@ -1269,7 +927,7 @@ function ClientsContent() {
                           : `${clientPaidPct}% settled`}
                       </span>
                     </div>
-                    <div className="w-full h-[18px] rounded-[6px] bg-surface-neutral-100 p-[2.5px] flex items-center overflow-hidden">
+                    <div className="w-full h-[18px] rounded-[6px] bg-surface-neutral-100 p-0 flex items-center overflow-hidden">
                       <div
                         style={{
                           clipPath: `inset(0 ${Math.max(0, 100 - (clientPaidPct ?? 0))}% 0 0 round 4px)`,
@@ -1280,7 +938,7 @@ function ClientsContent() {
                   </div>
 
                   {/* Financial Metrics Strip */}
-                  <div className="mt-3.5 grid grid-cols-3 gap-2 p-3 rounded-[16px] bg-surface-neutral-50 border border-line-neutral-100 text-left">
+                  <div className="mt-4 grid grid-cols-3 gap-2 p-3 rounded-[16px] bg-surface-neutral-50 border border-line-neutral-100 text-left">
                     <div>
                       <span className="text-[10px] uppercase font-semibold tracking-wider text-content-neutral-400 block leading-tight">
                         Billed
@@ -1319,7 +977,7 @@ function ClientsContent() {
                   </div>
 
                   {/* Contact Info & Delivery Link Row */}
-                  <div className="mt-3.5 space-y-1.5 text-xs text-content-neutral-600">
+                  <div className="mt-4 space-y-1 text-xs text-content-neutral-600">
                     <div className="flex items-center gap-2 truncate">
                       <User className="w-3.5 h-3.5 text-content-neutral-400 shrink-0" />
                       <span className="truncate">
@@ -1341,13 +999,13 @@ function ClientsContent() {
                 </div>
 
                 {/* Bottom Action Footer */}
-                <div className="mt-4 pt-3.5 border-t border-line-neutral-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-4 pt-4 border-t border-line-neutral-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="ui-status-pill ui-status-pill--neutral">
                     {client.invoicesCount}{" "}
                     {client.invoicesCount === 1 ? "invoice" : "invoices"}
                   </span>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     {client.driveUrl && (
                       <Button
                         variant="secondary"
@@ -1375,6 +1033,7 @@ function ClientsContent() {
                       onClick={() => {
                         setSelectedClientForBill(client);
                         setQuickBillAmount("1500");
+                        setQuickBillRequireAdvance(true);
                       }}
                     >
                       <Zap variant="solid" className="w-3.5 h-3.5" />
@@ -1433,396 +1092,53 @@ function ClientsContent() {
       {/* Client Ledger / Invoices Modal */}
       <MotionPresence>
         {selectedClientForHistory && (
-          <Dialog onClose={() => setSelectedClientForHistory(null)} width={820}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-surface border border-line-neutral-200 flex items-center justify-center font-bold text-accent">
-                  {selectedClientForHistory.photoData ? (
-                    <Image
-                      unoptimized
-                      src={selectedClientForHistory.photoData}
-                      alt=""
-                      width={40}
-                      height={40}
-                      className="size-10 rounded-full object-cover"
-                    />
-                  ) : (
-                    selectedClientForHistory.name.charAt(0).toUpperCase()
-                  )}
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    {selectedClientForHistory.name}
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Client Ledger & Transaction History
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              <div className="app-dialog-section p-6 space-y-5">
-                {/* 3 Metric Cards */}
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="p-3 bg-surface-neutral-50 rounded-xl border border-line-neutral-100">
-                    <span className="text-[10px] text-content-neutral-400 font-bold uppercase tracking-wider block">
-                      TOTAL BILLED
-                    </span>
-                    <span className="text-base font-bold text-content-neutral-900 mt-1 block">
-                      {formatClientBalance(selectedClientForHistory, "billed")}
-                    </span>
-                  </div>
-                  <div className="p-3 bg-surface-emerald-50/50 rounded-xl border border-line-emerald-100">
-                    <span className="text-[10px] text-content-emerald-600 font-bold uppercase tracking-wider block">
-                      TOTAL PAID
-                    </span>
-                    <span className="text-base font-bold text-content-emerald-700 mt-1 block">
-                      {formatClientBalance(selectedClientForHistory, "paid")}
-                    </span>
-                  </div>
-                  <div className="p-3 bg-surface-rose-50/50 rounded-xl border border-line-rose-100">
-                    <span className="text-[10px] text-content-rose-600 font-bold uppercase tracking-wider block">
-                      OUTSTANDING
-                    </span>
-                    <span className="text-base font-bold text-content-rose-700 mt-1 block font-mono">
-                      {formatClientBalance(
-                        selectedClientForHistory,
-                        "outstanding",
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Contact Information & Drive */}
-                <div className="text-xs text-content-neutral-600 space-y-1 bg-surface-neutral-50/50 p-3.5 rounded-xl border border-line-neutral-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div>
-                      <strong>Contact:</strong>{" "}
-                      {selectedClientForHistory.contactPerson}
-                      {selectedClientForHistory.contactRole
-                        ? ` · ${selectedClientForHistory.contactRole}`
-                        : ""}
-                    </div>
-                    <div>
-                      <strong>Email:</strong> {selectedClientForHistory.email}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <p>
-                      <strong>Average payment time</strong>{" "}
-                      {selectedClientForHistory.averagePaymentDays == null
-                        ? "—"
-                        : `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(selectedClientForHistory.averagePaymentDays)} days`}
-                    </p>
-                    {selectedClientForHistory.phone && (
-                      <p>
-                        <strong>Phone</strong> {selectedClientForHistory.phone}
-                      </p>
-                    )}
-                    {selectedClientForHistory.whatsappPhone && (
-                      <p>
-                        <strong>WhatsApp</strong>{" "}
-                        {selectedClientForHistory.whatsappPhone}
-                      </p>
-                    )}
-                    {selectedClientForHistory.billingAddress && (
-                      <p className="whitespace-pre-line">
-                        <strong>Billing address</strong>{" "}
-                        {selectedClientForHistory.billingAddress}
-                      </p>
-                    )}
-                    {selectedClientForHistory.relationshipNotes && (
-                      <p className="whitespace-pre-line">
-                        <strong>Relationship notes</strong>{" "}
-                        {selectedClientForHistory.relationshipNotes}
-                      </p>
-                    )}
-                  </div>
-                  {selectedClientForHistory.driveUrl && (
-                    <button
-                      type="button"
-                      onClick={(e) =>
-                        openExternalLink(selectedClientForHistory.driveUrl, e)
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs text-accent font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Drive Folder</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Invoices List Table */}
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
-                    <h4 className="text-xs font-semibold text-content-neutral-900 uppercase tracking-wider whitespace-nowrap">
-                      Invoices & Payment Records
-                    </h4>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isElectron && (
-                        <Button
-                          variant="secondary"
-                          size="small"
-                          disabled={exportingStatement}
-                          onClick={() =>
-                            void exportClientStatement(
-                              selectedClientForHistory.id,
-                            )
-                          }
-                        >
-                          Export Statement PDF
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={() => {
-                          router.push(
-                            `/invoices?new=1&client=${selectedClientForHistory.id}`,
-                          );
-                        }}
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>New Invoice</span>
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={() => {
-                          router.push(
-                            `/invoices?client=${selectedClientForHistory.id}`,
-                          );
-                        }}
-                      >
-                        <span>View all</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="border border-line-neutral-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-surface-neutral-50 border-b border-line-neutral-200 text-content-neutral-600 sticky top-0">
-                        <tr>
-                          <th className="py-2.5 px-4 font-semibold">
-                            Invoice Code
-                          </th>
-                          <th className="py-2.5 px-4 font-semibold">
-                            Issue Date
-                          </th>
-                          <th className="py-2.5 px-4 font-semibold">Amount</th>
-                          <th className="py-2.5 px-4 font-semibold">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line-neutral-100">
-                        {clientLedgerInvoices.length > 0 ? (
-                          clientLedgerInvoices.map((inv) => (
-                            <tr
-                              key={inv.id}
-                              onClick={() =>
-                                router.push(`/invoices?invoice=${inv.id}`)
-                              }
-                              className="hover:bg-surface-purple-50/40 transition-colors cursor-pointer"
-                            >
-                              <td className="py-3 px-4 font-mono font-medium text-content-neutral-900">
-                                {inv.code}
-                              </td>
-                              <td className="py-3 px-4 text-content-neutral-500">
-                                {formatDateDisplay(inv.issueDate)}
-                              </td>
-                              <td className="py-3 px-4 font-semibold text-content-neutral-900">
-                                {formatCents(inv.amountCents, inv.currency)}
-                              </td>
-                              <td className="py-3 px-4">
-                                <span
-                                  className={`ui-status-pill ${
-                                    inv.status === "PAID"
-                                      ? "ui-status-pill--emerald"
-                                      : inv.status === "OVERDUE"
-                                        ? "ui-status-pill--rose"
-                                        : inv.status === "ADVANCE_PAID"
-                                          ? "ui-status-pill--amber"
-                                          : inv.status === "DRAFT"
-                                            ? "ui-status-pill--neutral"
-                                            : "ui-status-pill--blue"
-                                  }`}
-                                >
-                                  {inv.status.replace("_", " ")}
-                                </span>
-                              </td>
-                            </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td
-                              colSpan={4}
-                              className="py-6 text-center text-content-neutral-400"
-                            >
-                              No invoices generated for this client yet.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="primary"
-                onClick={() => setSelectedClientForHistory(null)}
-              >
-                Close Ledger
-              </Button>
-            </div>
-          </Dialog>
+          <ClientHistoryModal
+            client={selectedClientForHistory}
+            invoices={clientLedgerInvoices}
+            isElectron={isElectron}
+            exportingStatement={exportingStatement}
+            formatBalance={formatClientBalance}
+            onExportStatement={exportClientStatement}
+            onNavigate={(href) => router.push(href)}
+            onClose={() => setSelectedClientForHistory(null)}
+          />
         )}
       </MotionPresence>
 
       {/* Instant Quick Bill Modal */}
       <MotionPresence>
         {selectedClientForBill && (
-          <Dialog onClose={() => setSelectedClientForBill(null)} width={620}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-soft text-accent flex items-center justify-center">
-                  <Zap variant="solid" className="w-4 h-4 text-accent" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    Instant Quick Bill
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    Issuing to: {selectedClientForBill.name}
-                  </p>
-                </div>
-              </div>
-            </div>
-            <div className="app-dialog-body">
-              <div className="app-dialog-section p-6 space-y-4 text-xs font-medium text-content-neutral-700">
-                <div>
-                  <label htmlFor="clients-content-service-deliverable-title" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                    Service Deliverable Title
-                  </label>
-                  <input id="clients-content-service-deliverable-title"
-                    type="text"
-                    value={quickBillTitle}
-                    onChange={(e) => setQuickBillTitle(e.target.value)}
-                    className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="clients-content-amount" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Amount ({selectedClientForBill.currency})
-                    </label>
-                    <input id="clients-content-amount"
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={quickBillAmount}
-                      onChange={(e) => setQuickBillAmount(e.target.value)}
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="clients-content-payment-terms" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Payment Terms
-                    </label>
-                    <input id="clients-content-payment-terms"
-                      type="text"
-                      readOnly
-                      value="Net 7 Days (Default)"
-                      className="ui-field w-full px-3 border border-line-neutral-200 text-content-neutral-600"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3.5 bg-surface-purple-50/60 rounded-xl border border-line-purple-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      id="deposit"
-                      defaultChecked
-                      className="w-4 h-4 text-accent rounded-sm focus:ring-accent"
-                    />
-                    <label
-                      htmlFor="deposit"
-                      className="text-xs font-medium text-content-neutral-700"
-                    >
-                      Require 50% Upfront Deposit
-                    </label>
-                  </div>
-                  <span className="text-xs font-semibold text-accent">
-                    Deposit: {getCurrencySymbol(selectedClientForBill.currency)}
-                    {((parseFloat(quickBillAmount) || 0) * 0.5).toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="pt-4 flex items-center justify-end gap-3 border-t border-line-neutral-100">
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() => setSelectedClientForBill(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="primary"
-                    type="button"
-                    disabled={isSubmittingQuickBill}
-                    onClick={handleQuickBillSubmit}
-                  >
-                    {isSubmittingQuickBill
-                      ? "Creating..."
-                      : "Generate & Save Invoice"}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </Dialog>
+          <QuickBillModal
+            client={selectedClientForBill}
+            title={quickBillTitle}
+            setTitle={setQuickBillTitle}
+            amount={quickBillAmount}
+            setAmount={setQuickBillAmount}
+            requireAdvance={quickBillRequireAdvance}
+            setRequireAdvance={setQuickBillRequireAdvance}
+            submitting={isSubmittingQuickBill}
+            onSubmit={handleQuickBillSubmit}
+            onClose={() => setSelectedClientForBill(null)}
+          />
         )}
       </MotionPresence>
 
       <MotionPresence>
         {clientToDelete && (
-          <Dialog
-            onClose={() => {
-              if (!isDeletingClient) setClientToDelete(null);
-            }}
-            width={460}
-            compact
-          >
-            <div className="app-dialog-body app-dialog-confirmation">
-              <h3 className="text-base font-semibold text-content-neutral-900">
-                Move &ldquo;{clientToDelete.name}&rdquo; to Trash?
-              </h3>
-              <p className="text-sm text-content-neutral-600 mt-2">
-                {clientToDelete.invoicesCount > 0
-                  ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Moving them to Trash hides them from your directory while keeping all existing invoice details unchanged. You can restore or permanently delete them from Trash at any time.`
-                  : "This moves the client to Trash. You can restore them or permanently delete them at any time."}
-              </p>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                disabled={isDeletingClient}
-                onClick={() => setClientToDelete(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                disabled={isDeletingClient}
-                onClick={() => void confirmDeleteClient()}
-              >
-                {isDeletingClient ? "Moving..." : "Move to Trash"}
-              </Button>
-            </div>
-          </Dialog>
+          <ConfirmTrashDialog
+            onClose={() => setClientToDelete(null)}
+            onConfirm={confirmDeleteClient}
+            title={`Move “${clientToDelete.name}” to Trash?`}
+            description={
+              clientToDelete.invoicesCount > 0
+                ? `This client has ${clientToDelete.invoicesCount} linked ${clientToDelete.invoicesCount === 1 ? "invoice" : "invoices"}. Moving them to Trash hides them from your directory while keeping all existing invoice details unchanged. You can restore or permanently delete them from Trash at any time.`
+                : "This moves the client to Trash. You can restore them or permanently delete them at any time."
+            }
+            confirmLabel="Move to Trash"
+            busyLabel="Moving..."
+            isBusy={isDeletingClient}
+            showIcon={false}
+          />
         )}
       </MotionPresence>
 

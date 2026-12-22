@@ -3,29 +3,26 @@ import { useWorkspaceDraft } from "@/lib/useWorkspaceDraft";
 import {
   useReportingData,
   ReportingGuard,
-  ReportedMoney,
 } from "@/context/ReportingContext";
 
 import { useWorkspaceCommand } from "@/lib/use-workspace-command";
-import { CURRENCY_CODES } from "@/lib/options";
 import { useTrashWithUndo } from "@/lib/use-trash-with-undo";
 import { downloadBlobFile } from "@/lib/utils";
-import { Dialog } from "@/components/ui/Dialog";
+import { ConfirmTrashDialog } from "@/components/ui/ConfirmTrashDialog";
+import { ExportReportDialog } from "@/components/ui/ExportReportDialog";
+import { ExpenseFormModal } from "@/components/expenses/ExpenseFormModal";
+import { ExpensesTable } from "@/components/expenses/ExpensesTable";
 
 import { DataBreakdown, MonthlyBars } from "@/components/ui/DataGraphic";
 import { recentMonths, localDateKey } from "@/lib/visual-metrics";
 
 import {
   Button,
-  ExportOptionCard,
   PageHeader,
-  Switch,
-  EmptyState,
 } from "@/components/ui/Workspace";
 
 import { MotionPresence } from "@/components/ui/MotionSurface";
-import { m } from "motion/react";
-import { SPRING_NAV_GLIDE, listRowTransition } from "@/lib/motion";
+import { useReducedMotion } from "motion/react";
 import { useToast } from "@/context/ToastContext";
 
 import React, { useState, useMemo, useEffect, useRef, Suspense } from "react";
@@ -38,23 +35,13 @@ import {
   Code2,
   Utensils,
   Package,
-  Paperclip,
-  ChevronLeft,
-  ChevronRight,
   X,
   DollarSign,
   Cpu,
   Server,
   Search,
-  Receipt,
-  Pencil,
-  Trash2,
-  RotateCcw,
   Upload,
-  Sparkles,
   Loader2,
-  CheckCircle2,
-  AlertTriangle,
 } from "@/components/icons";
 import { preprocessScreenshotForOcr } from "@/lib/image-preprocess";
 import type { AiExpenseReceiptScanResult } from "@/types/ai";
@@ -62,75 +49,16 @@ import { useExpenses, useInvoices, useActiveCurrency, useDesktop } from "@/lib/d
 import type { ExpenseItem } from "@/types/expenses";
 import type { Currency } from "@/types/billing";
 import type { ChosenAttachmentFile } from "@/types/workflow";
-import { formatCents, formatDateDisplay } from "@/lib/format";
+import { formatCents } from "@/lib/format";
 import { generateExpensesCsv, downloadCsvFile } from "@/lib/csv-export";
 import { createMinimalPdf, sanitizePdfText } from "@/lib/minimal-pdf";
+import {
+  AdobeBrandIcon,
+  AnthropicBrandIcon,
+  OpenAIBrandIcon,
+  VercelBrandIcon,
+} from "@/components/expenses/VendorBrandIcons";
 import { SelectDropdown, SelectOption } from "@/components/ui/SelectDropdown";
-
-function AdobeBrandIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={`${className} shrink-0`}
-    >
-      <path
-        d="M14.86 3H22v18l-7.14-18ZM9.14 3H2v18L9.14 3ZM12 9.66 16.57 21h-3.12l-1.38-3.6H8.95L12 9.66Z"
-        fill="#EB1000"
-      />
-    </svg>
-  );
-}
-
-function AnthropicBrandIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={`${className} shrink-0`}
-    >
-      <path
-        d="M13.827 3.52h3.603L24 20.48h-3.603l-6.57-16.96Zm-7.258 0h3.767L16.906 20.48h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522Zm4.132 10.595L8.453 7.687l-2.248 6.428h4.496Z"
-        fill="#D97757"
-      />
-    </svg>
-  );
-}
-
-function OpenAIBrandIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={`${className} shrink-0`}
-    >
-      <path
-        d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729Zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944Zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464ZM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872Zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667Zm2.0107-3.0231-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66ZM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3975.6813Zm1.0976-2.3654 2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"
-        fill="#10A37F"
-      />
-    </svg>
-  );
-}
-
-function VercelBrandIcon({
-  className = "w-3.5 h-3.5",
-}: {
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={`${className} shrink-0`}
-    >
-      <path d="M12 2 24 22.7846H0L12 2Z" fill="currentColor" />
-    </svg>
-  );
-}
 
 const EXPENSE_CATEGORIES = [
   "SOFTWARE",
@@ -208,6 +136,7 @@ export default function ExpensesPage() {
 }
 
 function ExpensesContent() {
+  const reducedMotion = useReducedMotion();
   const [selectedCategory, setSelectedCategory] =
     useState<string>("All Categories");
   const [searchQuery, setSearchQuery] = useState("");
@@ -861,13 +790,13 @@ function ExpensesContent() {
               }}
               placeholder="Search expenses..."
               className="ui-field ui-search-input pl-9 pr-8 text-xs font-medium w-40 sm:w-44 border border-line-neutral-200"
-              style={{ paddingLeft: "38px" }}
+              style={{ paddingLeft: "var(--space-10)" }}
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-0.5 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-content-neutral-400 hover:text-content-neutral-700 p-1 cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -1018,832 +947,185 @@ function ExpensesContent() {
       </ReportingGuard>
 
       {/* Expenses Table */}
-      <div className="ui-card !p-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="record-table w-full text-left border-collapse">
-            <thead>
-              <tr>
-                <th className="w-16"></th>
-                <th>Date</th>
-                <th>Merchant &amp; Description</th>
-                <th>Category</th>
-                <th>Amount</th>
-                <th className="text-center">Deductible</th>
-                <th className="text-center">Receipt</th>
-                <th className="w-24"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line-neutral-100 text-xs">
-              {searchedExpenses.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-0 text-center">
-                    <EmptyState
-                      title={
-                        expenses.length === 0
-                          ? "No expenses logged"
-                          : "No matching expenses"
-                      }
-                      description={
-                        expenses.length === 0
-                          ? "Track business, travel, software, and office expenses for tax deductions."
-                          : "Try clearing or adjusting your search query."
-                      }
-                      icon={<Receipt />}
-                    >
-                      {expenses.length === 0 ? (
-                        <Button
-                          variant="primary"
-                          onClick={openLogExpenseModal}
-                          className="mt-4"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>Log Expense</span>
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="secondary"
-                          onClick={() => setSearchQuery("")}
-                          className="mt-4"
-                        >
-                          Clear search
-                        </Button>
-                      )}
-                    </EmptyState>
-                  </td>
-                </tr>
-              ) : (
-                paginatedExpenses.map((item, idx) => {
-                  const hasReceipt = Boolean(
-                    item.attachments && item.attachments.length > 0,
-                  );
-                  const receiptName = hasReceipt
-                    ? item.attachments![0].originalName
-                    : null;
-
-                  return (
-                    <m.tr
-                      key={item.id}
-                      initial={{ opacity: 0, y: 5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={listRowTransition(idx)}
-                      className="hover:bg-surface-neutral-50/70 transition-colors group"
-                    >
-                      {/* Icon */}
-                      <td className="py-4 px-6">
-                        <div className="w-10 h-10 rounded-xl bg-surface-neutral-100/90 border border-line-neutral-200/60 flex items-center justify-center text-content-neutral-600 transition-all duration-300 group-hover:bg-accent-faint group-hover:border-border-accent group-hover:text-accent">
-                          {getCategoryIcon(item.category, item.merchant)}
-                        </div>
-                      </td>
-
-                      {/* Date */}
-                      <td className="py-4 px-4 text-content-neutral-600 font-medium whitespace-nowrap">
-                        {formatDateDisplay(item.incurredAt)}
-                      </td>
-
-                      {/* Merchant & Description */}
-                      <td className="py-4 px-4">
-                        <div className="font-semibold text-content-neutral-900 text-sm">
-                          {item.merchant}
-                        </div>
-                        <div className="text-content-neutral-400 text-xs mt-0.5 max-w-md truncate font-normal">
-                          {item.description || "Operational expense"}
-                        </div>
-                        {item.invoiceId && invoiceMap.get(item.invoiceId) && (
-                          <div className="mt-1">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-accent-faint/70 text-accent border border-border-accent/40">
-                              {invoiceMap.get(item.invoiceId)!.code}
-                              {invoiceMap.get(item.invoiceId)!.clientName
-                                ? ` · ${invoiceMap.get(item.invoiceId)!.clientName}`
-                                : ""}
-                            </span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Category */}
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider text-content-neutral-600 bg-surface-neutral-100 border border-line-neutral-200 uppercase">
-                          {item.category}
-                        </span>
-                      </td>
-
-                      {/* Amount */}
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span className="font-bold text-sm text-content-neutral-900 font-mono">
-                          <ReportedMoney
-                            cents={item.amountCents}
-                            currency={item.currency}
-                          />
-                        </span>
-                      </td>
-
-                      {/* Deductible Switch */}
-                      <td className="py-4 px-4 text-center">
-                        <Switch
-                          checked={item.deductible}
-                          onChange={() => toggleDeductible(item)}
-                          label={`Deductible expense from ${item.merchant}`}
-                        />
-                      </td>
-
-                      {/* Receipt */}
-                      <td
-                        className="py-4 px-6 text-center"
-                        onDragOver={(e) => {
-                          if (e.dataTransfer?.types?.includes("Files")) {
-                            e.preventDefault();
-                            setDragOverExpenseId(item.id);
-                          }
-                        }}
-                        onDragLeave={(e) => {
-                          if (
-                            !e.currentTarget.contains(
-                              e.relatedTarget as Node | null,
-                            )
-                          ) {
-                            setDragOverExpenseId((cur) =>
-                              cur === item.id ? null : cur,
-                            );
-                          }
-                        }}
-                        onDrop={async (e) => {
-                          e.preventDefault();
-                          setDragOverExpenseId(null);
-                          const file = e.dataTransfer.files?.[0];
-                          if (!file) return;
-                          try {
-                            const staged = await stageExpenseReceiptFile(file);
-                            if (!staged) return;
-                            await workflow.attachments.select(
-                              { type: "expense", id: item.id },
-                              crypto.randomUUID(),
-                              staged.path,
-                            );
-                            showToast(`Attached receipt ${staged.name}`);
-                          } catch (err) {
-                            showToast(
-                              err instanceof Error
-                                ? err.message
-                                : "Could not attach receipt file.",
-                              "error",
-                            );
-                          }
-                        }}
-                      >
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleAttachReceiptToRow(item)}
-                          className={
-                            dragOverExpenseId === item.id
-                              ? "ring-2 ring-accent bg-accent-faint/60"
-                              : ""
-                          }
-                          title={
-                            hasReceipt
-                              ? `View ${receiptName}`
-                              : "Click or drop PDF/image receipt"
-                          }
-                        >
-                          <Paperclip
-                            className={`w-4.5 h-4.5 ${hasReceipt ? "text-accent" : "text-content-neutral-400"}`}
-                          />
-                        </Button>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-4 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => openEditExpenseModal(item)}
-                            title="Edit expense"
-                            aria-label={`Edit expense for ${item.merchant}`}
-                          >
-                            <Pencil className="w-4 h-4 text-content-neutral-400 hover:text-content-neutral-900 transition-colors" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setDeletingExpense({
-                                id: item.id,
-                                merchant: item.merchant,
-                              })
-                            }
-                            title="Delete expense"
-                            aria-label={`Delete expense for ${item.merchant}`}
-                          >
-                            <Trash2 className="w-4 h-4 text-content-neutral-400 hover:text-red-600 transition-colors" />
-                          </Button>
-                        </div>
-                      </td>
-                    </m.tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Footer & Pagination */}
-        <div className="py-4 px-6 border-t border-line-neutral-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-content-neutral-400">
-          <div>
-            Showing{" "}
-            {searchedExpenses.length === 0
-              ? 0
-              : (safePage - 1) * itemsPerPage + 1}{" "}
-            to {Math.min(safePage * itemsPerPage, searchedExpenses.length)} of{" "}
-            {searchedExpenses.length} entries
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Button
-              aria-label="Previous page"
-              variant="ghost"
-              size="icon"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={safePage === 1}
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-
-            {Array.from(
-              {
-                length: totalPages,
-              },
-              (_, i) => i + 1,
-            ).map((pageNumber) => {
-              const isActive = safePage === pageNumber;
-              return (
-                <button
-                  key={pageNumber}
-                  onClick={() => setCurrentPage(pageNumber)}
-                  className={`relative w-7 h-7 rounded flex items-center justify-center text-xs font-semibold transition-colors cursor-pointer active:scale-[0.97] ${
-                    isActive
-                      ? "text-white"
-                      : "text-content-neutral-600 hover:bg-surface-neutral-100"
-                  }`}
-                >
-                  {isActive && (
-                    <m.span
-                      layoutId="expenses-page-pill"
-                      transition={SPRING_NAV_GLIDE}
-                      className="absolute inset-0 rounded bg-accent-deep-solid shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10">{pageNumber}</span>
-                </button>
-              );
-            })}
-
-            <Button
-              aria-label="Next page"
-              variant="ghost"
-              size="icon"
-              onClick={() =>
-                setCurrentPage((p) => Math.min(totalPages, p + 1))
-              }
-              disabled={safePage >= totalPages}
-            >
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      </div>
+      <ExpensesTable
+        totalExpenseCount={expenses.length}
+        searchedExpenseCount={searchedExpenses.length}
+        paginatedExpenses={paginatedExpenses}
+        invoiceMap={invoiceMap}
+        reducedMotion={Boolean(reducedMotion)}
+        dragOverExpenseId={dragOverExpenseId}
+        setDragOverExpenseId={setDragOverExpenseId}
+        getCategoryIcon={getCategoryIcon}
+        safePage={safePage}
+        totalPages={totalPages}
+        itemsPerPage={itemsPerPage}
+        onPageChange={setCurrentPage}
+        onOpenLogModal={openLogExpenseModal}
+        onClearSearch={() => setSearchQuery("")}
+        onToggleDeductible={toggleDeductible}
+        onDropReceiptToRow={async (item, file) => {
+          try {
+            const staged = await stageExpenseReceiptFile(file);
+            if (!staged) return;
+            await workflow.attachments.select(
+              { type: "expense", id: item.id },
+              crypto.randomUUID(),
+              staged.path,
+            );
+            showToast(`Attached receipt ${staged.name}`);
+          } catch (err) {
+            showToast(
+              err instanceof Error
+                ? err.message
+                : "Could not attach receipt file.",
+              "error",
+            );
+          }
+        }}
+        onAttachReceiptClick={handleAttachReceiptToRow}
+        onEditExpense={openEditExpenseModal}
+        onDeleteExpense={setDeletingExpense}
+      />
 
       {/* Log / Edit Expense Modal */}
       <MotionPresence>
         {isLogModalOpen && (
-          <Dialog onClose={() => closeLogExpenseModal()} width={620}>
-            <div className="app-dialog-header">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-accent-soft text-accent flex items-center justify-center">
-                  <DollarSign className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-content-neutral-900">
-                    {editingExpense
-                      ? "Edit Business Expense"
-                      : "Log Business Expense"}
-                  </h3>
-                  <p className="text-xs text-content-neutral-400">
-                    {editingExpense
-                      ? "Update details, amount, date, or deductibility."
-                      : "Track a business cost and keep its receipt."}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {!editingExpense && draftStore.available && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="small"
-                    onClick={handleRestoreExpenseDraft}
-                    className="text-xs gap-1.5 font-medium border-accent/40 text-accent hover:bg-accent/10"
-                    title="Restore previously typed expense draft"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-            <form onSubmit={handleSaveExpense} className="app-dialog-form">
-              <div className="app-dialog-body">
-              <fieldset className="min-w-0 space-y-5" disabled={isSavingExpense || Boolean(receiptRetryId)}>
-            {!editingExpense && (
-              <div className="space-y-2">
-                {/* Presets */}
-                <div>
-                  <span className="block text-[11px] font-semibold text-content-neutral-400 uppercase tracking-wider mb-2">
-                    Quick expense presets
-                  </span>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    {EXPENSE_PRESETS.map(
-                      ({ label, Icon, iconClassName, ...preset }) => (
-                        <Button
-                          key={label}
-                          variant="secondary"
-                          type="button"
-                          onClick={() => applyPreset(preset)}
-                          className="justify-start gap-2.5 px-3"
-                        >
-                          <Icon className={iconClassName} />
-                          <span>{label}</span>
-                        </Button>
-                      ),
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-                {/* Row 1: Merchant & Category */}
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="expenses-content-payee-merchant" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Payee / Merchant{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <input id="expenses-content-payee-merchant"
-                      type="text"
-                      required
-                      placeholder="e.g. Dialog Business / GitHub"
-                      value={formData.merchant}
-                      onChange={(e) =>
-                        setFormData({ ...formData, merchant: e.target.value })
-                      }
-                      className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="expenses-content-category" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Category
-                    </label>
-                    <select id="expenses-content-category"
-                      value={formData.category}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          category: e.target.value,
-                        })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      {EXPENSE_CATEGORIES.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Row 2: Amount & Date */}
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="expense-amount" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Amount{" "}
-                      <span className="text-content-rose-500 font-bold">*</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <select aria-label="Expense currency"
-                        value={formData.currency}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            currency: e.target.value as Currency,
-                          })
-                        }
-                        className="ui-field h-10 w-24 shrink-0 pl-2.5 pr-6 border border-line-neutral-200 font-mono font-medium focus:outline-none focus:ring-2 focus:ring-accent/40"
-                      >
-                        {CURRENCY_CODES.map((code) => (
-                          <option key={code} value={code}>
-                            {code}
-                          </option>
-                        ))}
-                      </select>
-                      <input id="expense-amount"
-                        type="number"
-                        step="0.01"
-                        required
-                        placeholder="0.00"
-                        value={formData.amount}
-                        onChange={(e) =>
-                          setFormData({ ...formData, amount: e.target.value })
-                        }
-                        className="ui-field h-10 w-full flex-1 px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40 font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="expenses-content-expense-date" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Expense Date
-                    </label>
-                    <input id="expenses-content-expense-date"
-                      type="date"
-                      value={formData.date}
-                      onChange={(e) =>
-                        setFormData({ ...formData, date: e.target.value })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40 cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 3: Description & Linked Invoice */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label htmlFor="expenses-content-expense-description" className="block mb-1.5 text-content-neutral-700 font-semibold">
-                      Expense Description
-                    </label>
-                    <input id="expenses-content-expense-description"
-                      type="text"
-                      placeholder="e.g. Monthly developer tools subscription"
-                      value={formData.description}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          description: e.target.value,
-                        })
-                      }
-                      className="ui-field w-full px-3.5 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="expense-linked-invoice"
-                      className="block mb-1.5 text-content-neutral-700 font-semibold"
-                    >
-                      Linked Invoice / Project (Optional)
-                    </label>
-                    <select
-                      id="expense-linked-invoice"
-                      value={formData.invoiceId}
-                      onChange={(e) =>
-                        setFormData({ ...formData, invoiceId: e.target.value })
-                      }
-                      className="ui-field w-full px-3 border border-line-neutral-200 focus:outline-none focus:ring-2 focus:ring-accent/40"
-                    >
-                      <option value="">Overhead (No linked invoice)</option>
-                      {allInvoices.map((inv) => (
-                        <option key={inv.id} value={inv.id}>
-                          {inv.code} · {inv.clientName}
-                          {inv.title ? ` (${inv.title})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="p-3.5 bg-surface-neutral-50 rounded-xl border border-line-neutral-100 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-content-neutral-800 block text-xs">
-                        Tax Deductible
-                      </span>
-                      <span className="text-content-neutral-400 text-[11px] font-normal">
-                        Include in business tax write-offs
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={formData.deductible}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          deductible: e.target.checked,
-                        })
-                      }
-                      className="w-4 h-4 text-accent rounded-sm focus:ring-accent"
-                    />
-                  </div>
-
-                  <div className="pt-2.5 border-t border-line-neutral-200/60 space-y-2">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-semibold text-content-neutral-800 block text-xs">
-                          Receipt Proof (Optional)
-                        </span>
-                        <span className="block text-content-neutral-400 text-[11px] font-normal leading-snug">
-                          Choose, drop or paste an image to fill in details offline.
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="small"
-                        className="shrink-0"
-                        onClick={async () => {
-                          if (!workflow.attachments.chooseFile) return;
-                          try {
-                            const chosen = await workflow.attachments.chooseFile();
-                            if (chosen) {
-                              setStagedReceipt(chosen);
-                              void runExpenseReceiptScan({
-                                stagedToken: chosen.path,
-                                fileName: chosen.name,
-                              });
-                            }
-                          } catch (err) {
-                            showToast(
-                              err instanceof Error
-                                ? err.message
-                                : "Could not select receipt.",
-                              "error",
-                            );
-                          }
-                        }}
-                      >
-                        Choose Receipt
-                      </Button>
-                    </div>
-
-                    <div
-                      onDragOver={(e) => {
-                        if (e.dataTransfer?.types?.includes("Files")) {
-                          e.preventDefault();
-                          setIsDraggingModalReceipt(true);
-                        }
-                      }}
-                      onDragLeave={(e) => {
-                        if (
-                          !e.currentTarget.contains(
-                            e.relatedTarget as Node | null,
-                          )
-                        ) {
-                          setIsDraggingModalReceipt(false);
-                        }
-                      }}
-                      onDrop={async (e) => {
-                        e.preventDefault();
-                        setIsDraggingModalReceipt(false);
-                        const file = e.dataTransfer.files?.[0];
-                        if (!file) return;
-                        await handleModalReceiptFileRef.current(file);
-                      }}
-                      className={`rounded-lg border border-dashed px-3 py-2.5 text-xs transition-colors flex items-center justify-between gap-2 ${
-                        isDraggingModalReceipt
-                          ? "border-accent bg-accent-faint/50 text-accent"
-                          : "border-line-neutral-200 bg-surface text-content-neutral-500"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                        <Upload className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {stagedReceipt
-                            ? `Ready to attach: ${stagedReceipt.name}`
-                            : editingExpense?.attachments?.length
-                              ? `${editingExpense.attachments.length} receipt attached (${editingExpense.attachments.map((a) => a.originalName).join(", ")})`
-                              : "Drop or paste receipt image here"}
-                        </span>
-                      </span>
-                      {stagedReceipt && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!stagedReceipt.name.toLowerCase().endsWith(".pdf") && (
-                            <button
-                              type="button"
-                              disabled={isScanningReceipt}
-                              onClick={() =>
-                                void runExpenseReceiptScan({
-                                  stagedToken: stagedReceipt.path,
-                                  fileName: stagedReceipt.name,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-accent hover:bg-accent-faint cursor-pointer"
-                            >
-                              <Sparkles className="w-3 h-3" />
-                              <span>Re-scan</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setStagedReceipt(null);
-                              setReceiptScanResult(null);
-                              setReceiptScanError(null);
-                            }}
-                            aria-label="Clear staged receipt"
-                            className="p-0.5 rounded hover:bg-surface-neutral-100 text-content-neutral-500 shrink-0 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {isScanningReceipt && (
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border-accent bg-accent-faint/40 text-xs text-accent">
-                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                        <span>Scanning receipt &amp; classifying category locally…</span>
-                      </div>
-                    )}
-
-                    {!isScanningReceipt && receiptScanResult && (
-                      <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 space-y-1">
-                        <div className="flex items-center justify-between gap-2 font-medium">
-                          <span className="flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              Auto-filled ·{" "}
-                              {receiptScanResult.categorySource === "neural"
-                                ? "MiniLM AI category"
-                                : "Merchant category"}
-                              : <strong>{receiptScanResult.category}</strong> (
-                              {Math.round(receiptScanResult.categoryConfidence * 100)}%)
-                            </span>
-                          </span>
-                          <span className="text-[10.5px] opacity-75 tabular-nums">
-                            {(receiptScanResult.durationMs / 1000).toFixed(1)}s
-                          </span>
-                        </div>
-                        {receiptScanResult.warnings.map((w, idx) => (
-                          <p key={idx} className="text-[11px] opacity-85">
-                            {w}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-
-                    {!isScanningReceipt && receiptScanError && (
-                      <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-3 py-2 text-[11.5px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{receiptScanError}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </fieldset>
-              </div>
-              {receiptRetryId && (
-                <p role="status" className="px-5 pb-3 text-sm text-content-amber-700">
-                  The expense was saved. Choose the receipt again to attach it.
-                </p>
-              )}
-              <div className="app-dialog-footer">
-                <Button
-                  variant="secondary"
-                  type="button"
-                  disabled={isSavingExpense}
-                  onClick={() => closeLogExpenseModal()}
-                >
-                  {receiptRetryId ? "Close" : "Cancel"}
-                </Button>
-                <Button variant="primary" type="submit" disabled={isSavingExpense}>
-                  {isSavingExpense ? "Saving…" : receiptRetryId ? "Retry Attachment" : editingExpense ? "Save Changes" : "Save Expense"}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
+          <ExpenseFormModal
+            editingExpense={editingExpense}
+            formData={formData}
+            setFormData={setFormData}
+            categories={EXPENSE_CATEGORIES}
+            presets={EXPENSE_PRESETS}
+            allInvoices={allInvoices}
+            draftAvailable={draftStore.available}
+            onRestoreDraft={handleRestoreExpenseDraft}
+            onApplyPreset={applyPreset}
+            stagedReceipt={stagedReceipt}
+            onClearReceipt={() => {
+              setStagedReceipt(null);
+              setReceiptScanResult(null);
+              setReceiptScanError(null);
+            }}
+            isDraggingReceipt={isDraggingModalReceipt}
+            onDraggingReceiptChange={setIsDraggingModalReceipt}
+            onChooseReceipt={async () => {
+              if (!workflow.attachments.chooseFile) return;
+              try {
+                const chosen = await workflow.attachments.chooseFile();
+                if (chosen) {
+                  setStagedReceipt(chosen);
+                  void runExpenseReceiptScan({
+                    stagedToken: chosen.path,
+                    fileName: chosen.name,
+                  });
+                }
+              } catch (err) {
+                showToast(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not select receipt.",
+                  "error",
+                );
+              }
+            }}
+            onDropReceiptFile={async (file) => {
+              await handleModalReceiptFileRef.current(file);
+            }}
+            onRescanReceipt={async () => {
+              if (!stagedReceipt) return;
+              void runExpenseReceiptScan({
+                stagedToken: stagedReceipt.path,
+                fileName: stagedReceipt.name,
+              });
+            }}
+            isScanningReceipt={isScanningReceipt}
+            receiptScanResult={receiptScanResult}
+            receiptScanError={receiptScanError}
+            isSavingExpense={isSavingExpense}
+            receiptRetryId={receiptRetryId}
+            onSubmit={handleSaveExpense}
+            onClose={() => closeLogExpenseModal()}
+          />
         )}
       </MotionPresence>
 
       {/* Unified Export Expenses Report Dialog (Export as PDF / Print / CSV) */}
       <MotionPresence>
         {isExportDialogOpen && (
-          <Dialog
+          <ExportReportDialog
+            title="Export Expenses Report"
+            subtitle={
+              <>
+                {searchedExpenses.length}{" "}
+                {searchedExpenses.length === 1 ? "expense" : "expenses"} in
+                current selection ({selectedCategory})
+              </>
+            }
             onClose={() => setIsExportDialogOpen(false)}
-            width={440}
-            compact
-          >
-            <div className="app-dialog-header">
-              <div>
-                <h2 className="text-[17px] font-medium tracking-[-0.02em] text-content-neutral-950">
-                  Export Expenses Report
-                </h2>
-                <p className="text-xs text-content-neutral-500 mt-0.5">
-                  {searchedExpenses.length}{" "}
-                  {searchedExpenses.length === 1 ? "expense" : "expenses"} in
-                  current selection ({selectedCategory})
-                </p>
-              </div>
-            </div>
-
-            <div className="app-dialog-body space-y-2.5">
-              <ExportOptionCard
-                tone="accent"
-                disabled={isExportingPdf}
-                title="Export as PDF"
-                description="Save a formatted vector PDF report to disk"
-                icon={
-                  isExportingPdf ? (
-                    <Loader2 className="w-4.5 h-4.5 animate-spin" />
-                  ) : (
-                    <FileText className="w-4.5 h-4.5" strokeWidth={1.9} />
-                  )
-                }
-                onClick={() => void handleExportPdfReport()}
-              />
-              <ExportOptionCard
-                title="Print"
-                description="Send the current expenses ledger to your printer"
-                icon={<Printer className="w-4.5 h-4.5" strokeWidth={1.9} />}
-                onClick={handlePrintReport}
-              />
-              <ExportOptionCard
-                title="Export as CSV"
-                description="Download spreadsheet data (.csv) for bookkeeping"
-                icon={
+            options={[
+              {
+                id: "pdf",
+                tone: "accent",
+                disabled: isExportingPdf,
+                title: "Export as PDF",
+                description: "Save a formatted vector PDF report to disk",
+                icon: isExportingPdf ? (
+                  <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                ) : (
+                  <FileText className="w-4.5 h-4.5" strokeWidth={1.9} />
+                ),
+                onClick: handleExportPdfReport,
+              },
+              {
+                id: "print",
+                title: "Print",
+                description: "Send the current expenses ledger to your printer",
+                icon: <Printer className="w-4.5 h-4.5" strokeWidth={1.9} />,
+                onClick: handlePrintReport,
+              },
+              {
+                id: "csv",
+                title: "Export as CSV",
+                description: "Download spreadsheet data (.csv) for bookkeeping",
+                icon: (
                   <FileSpreadsheet className="w-4.5 h-4.5" strokeWidth={1.9} />
-                }
-                onClick={handleExportCsvReport}
-              />
-            </div>
-
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                onClick={() => setIsExportDialogOpen(false)}
-              >
-                Close
-              </Button>
-            </div>
-          </Dialog>
+                ),
+                onClick: handleExportCsvReport,
+              },
+            ]}
+          />
         )}
       </MotionPresence>
 
       {/* Delete Expense Confirmation Modal */}
       <MotionPresence>
         {deletingExpense && (
-          <Dialog
-            onClose={() => {
-              if (!isDeletingExpense) setDeletingExpense(null);
-            }}
-            width={460}
-            compact
-          >
-            <div className="app-dialog-body app-dialog-confirmation">
-              <div className="w-12 h-12 rounded-xl bg-surface-rose-50 text-content-rose-600 flex items-center justify-center mx-auto mb-3.5">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-semibold text-content-neutral-900">
-                {isElectron ? "Move Expense to Trash?" : "Delete Expense?"}
-              </h3>
-              <p className="text-xs text-content-neutral-500 mt-1">
-                {isElectron ? (
-                  <>
-                    Move expense for{" "}
-                    <strong className="text-content-neutral-900">
-                      {deletingExpense.merchant}
-                    </strong>{" "}
-                    to Trash? You can restore or permanently delete it from Trash at any time.
-                  </>
-                ) : (
-                  <>
-                    Are you sure you want to delete expense for{" "}
-                    <strong className="text-content-neutral-900">
-                      {deletingExpense.merchant}
-                    </strong>
-                    ? This action cannot be undone.
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="app-dialog-footer">
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={isDeletingExpense}
-                onClick={() => setDeletingExpense(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                type="button"
-                disabled={isDeletingExpense}
-                onClick={handleConfirmDelete}
-              >
-                {isElectron ? "Move to Trash" : "Delete"}
-              </Button>
-            </div>
-          </Dialog>
+          <ConfirmTrashDialog
+            onClose={() => setDeletingExpense(null)}
+            onConfirm={handleConfirmDelete}
+            title={isElectron ? "Move Expense to Trash?" : "Delete Expense?"}
+            description={
+              isElectron ? (
+                <>
+                  Move expense for{" "}
+                  <strong className="text-content-neutral-900">
+                    {deletingExpense.merchant}
+                  </strong>{" "}
+                  to Trash? You can restore or permanently delete it from Trash at any time.
+                </>
+              ) : (
+                <>
+                  Are you sure you want to delete expense for{" "}
+                  <strong className="text-content-neutral-900">
+                    {deletingExpense.merchant}
+                  </strong>
+                  ? This action cannot be undone.
+                </>
+              )
+            }
+            isElectron={isElectron}
+            isBusy={isDeletingExpense}
+          />
         )}
       </MotionPresence>
     </div>

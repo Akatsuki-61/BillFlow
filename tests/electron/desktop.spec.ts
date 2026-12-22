@@ -431,10 +431,10 @@ test("installed payload contains only desktop runtime and target native modules"
   expect(files.some((file) => /\.(db|db-wal|db-shm)$/.test(file))).toBe(false);
   expect(files.some((file) => /^\/(out|dist-electron)\/.*\.map$/.test(file))).toBe(false);
   expect(files).toContain("/out/fonts/nunito.woff2");
-  expect(files).toContain("/out/fonts/elegant-sans-regular.ttf");
-  expect(files).toContain("/out/fonts/elegant-sans-medium.ttf");
-  expect(files).toContain("/out/fonts/elegant-sans-bold.ttf");
-  expect(files).toContain("/out/fonts/elegant-sans-condensed-bold.ttf");
+  expect(files).toContain("/out/fonts/elegant-sans-regular.woff2");
+  expect(files).toContain("/out/fonts/elegant-sans-medium.woff2");
+  expect(files).toContain("/out/fonts/elegant-sans-bold.woff2");
+  expect(files).toContain("/out/fonts/elegant-sans-condensed-bold.woff2");
   expect(files).toContain("/dist-electron/preload.js");
   expect(
     fs.existsSync(

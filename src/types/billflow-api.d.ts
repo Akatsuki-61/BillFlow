@@ -11,7 +11,6 @@ import type {
   NewInvoiceInput,
   InvoicePatchInput,
   InvoiceStatus,
-  DashboardSummary,
   CatalogItem,
   NewCatalogItemInput,
   CatalogItemPatchInput,
@@ -216,7 +215,6 @@ export interface BillFlowAPI extends WorkflowAPI {
     create: (input: NewClientInput) => Promise<ClientWithStats>;
     update: (id: string, patch: ClientPatchInput) => Promise<ClientWithStats>;
     remove: (id: string) => Promise<{ success: boolean }>;
-    listTrash: () => Promise<ClientWithStats[]>;
     trash: (ids: string[]) => Promise<{ success: boolean }>;
     restore: (ids: string[]) => Promise<{ success: boolean }>;
     purgeTrash: (
@@ -246,7 +244,6 @@ export interface BillFlowAPI extends WorkflowAPI {
       ids: string[],
       status: InvoiceStatus,
     ) => Promise<{ success: boolean }>;
-    listTrash: () => Promise<InvoiceWithClient[]>;
     trash: (ids: string[]) => Promise<{ success: boolean }>;
     restore: (ids: string[]) => Promise<{ success: boolean }>;
     purgeTrash: (
@@ -342,9 +339,6 @@ export interface BillFlowAPI extends WorkflowAPI {
     bulkImport: (
       items: NewCatalogItemInput[],
     ) => Promise<{ success: boolean; count: number }>;
-  };
-  dashboard: {
-    summary: () => Promise<DashboardSummary>;
   };
   settings: {
     preflight?: (

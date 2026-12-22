@@ -1,7 +1,5 @@
 "use client";
-import { invoiceDescriptions } from "@/lib/invoice-summary";
 import { hasActiveModal } from "@/lib/overlay-focus";
-
 import React, {
   useState,
   useRef,
@@ -11,32 +9,16 @@ import React, {
   useCallback,
 } from "react";
 import Link from "next/link";
-import { AnimatePresence, m } from "motion/react";
-import { MotionPresence, MotionSurface } from "@/components/ui/MotionSurface";
-import {
-  SPRING_NAV_GLIDE,
-  SPRING_LIQUID_BUTTON,
-  POPOVER_INITIAL_SCALE,
-} from "@/lib/motion";
+import { m } from "motion/react";
+import { MotionPresence } from "@/components/ui/MotionSurface";
+import { SPRING_NAV_GLIDE } from "@/lib/motion";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Search,
   Bell,
-  Settings,
-  HelpCircle,
-  Sun,
-  Moon,
-  Monitor,
-  ArrowUpRight,
-  X,
   Lock,
-  UsersRound,
-  Compass,
-  Keyboard,
   Sparkles,
-  Check,
-  CheckCheck,
   Trash2,
 } from "@/components/icons";
 
@@ -44,10 +26,13 @@ import { useAiCapture } from "@/context/AiCaptureContext";
 
 import { isNavActive } from "@/lib/navigation";
 import { canPinToDashboard } from "@/lib/widgets/widgetDefinitions";
-import { useData } from "@/lib/data/DataProvider";
+import { useInvoices, useTasks, useWorkOrders } from "@/lib/data/DataProvider";
 import { useReportingData } from "@/context/ReportingContext";
 import { useTheme } from "@/context/ThemeContext";
-import { useWidgetContext } from "@/context/WidgetContext";
+import { useWidgetContext, useWidgetDrag } from "@/context/WidgetContext";
+import { SidebarNotificationsPopover } from "@/components/layout/SidebarNotificationsPopover";
+import { SidebarProfilePopover } from "@/components/layout/SidebarProfilePopover";
+import { SidebarSearchPopover } from "@/components/layout/SidebarSearchPopover";
 import { useProfiles } from "@/context/ProfileContext";
 import { formatShortcut, useIsMac } from "@/lib/platform-shortcuts";
 import {
@@ -58,13 +43,10 @@ import { localDateKey } from "@/lib/visual-metrics";
 import {
   appendNotificationInbox,
   buildWorkspaceNotifications,
-  clearNotificationInbox,
   getNotificationInbox,
   getNotificationPreferences,
   getReadNotificationIds,
   getSentOsNotificationIds,
-  markAllNotificationsRead,
-  markNotificationRead,
   markOsNotificationsSent,
   NOTIFICATIONS_UPDATED_EVENT,
   type NotificationInboxItem,
@@ -135,117 +117,14 @@ const settingsCommands = [
   },
 ];
 
-type SearchResult = {
-  title: string;
-  kind: string;
-  href: string;
-  keywords?: string;
-  shortcut?: number;
-};
-
 const recordLink = (route: string, key: string, id: string) =>
   `${route}?${key}=${encodeURIComponent(id)}`;
 
-function NotificationItemRow({
-  title,
-  detail,
-  href,
-  isRead,
-  badge,
-  meta,
-  metaClassName = "text-xs font-medium tabular-nums text-content-neutral-900 shrink-0 text-right",
-  detailClassName = "text-[11.5px] text-content-neutral-600 truncate",
-  markReadLabel,
-  onNavigate,
-  onMarkRead,
-}: {
-  title: string;
-  detail: string;
-  href?: string;
-  isRead: boolean;
-  badge?: React.ReactNode;
-  meta?: string;
-  metaClassName?: string;
-  detailClassName?: string;
-  markReadLabel: string;
-  onNavigate: () => void;
-  onMarkRead: () => void;
-}) {
-  const body = (
-    <div className="min-w-0 flex-1 text-left">
-      <div className="flex items-center gap-1.5">
-        {!isRead && (
-          <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-          />
-        )}
-        <p className="text-[12.5px] font-medium text-content-neutral-900 truncate">
-          {title}
-        </p>
-        {badge}
-      </div>
-      <p className={detailClassName}>{detail}</p>
-    </div>
-  );
-
-  return (
-    <div
-      className={`w-full rounded-[12px] p-2.5 transition-colors ${
-        isRead
-          ? "bg-surface-neutral-50/50 opacity-65"
-          : "bg-surface-neutral-50 hover:bg-surface-neutral-100"
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        {href ? (
-          <Link
-            href={href}
-            onClick={onNavigate}
-            className="min-w-0 flex-1 text-left"
-          >
-            {body}
-          </Link>
-        ) : (
-          body
-        )}
-        {meta && <span className={metaClassName}>{meta}</span>}
-      </div>
-      {!isRead && (
-        <div className="mt-1.5 flex justify-end">
-          <button
-            type="button"
-            title="Mark as read"
-            aria-label={markReadLabel}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onMarkRead();
-            }}
-            className="px-2 py-0.5 rounded-[7px] border border-line-neutral-200 bg-surface hover:bg-surface-neutral-100 text-[11px] font-medium text-content-neutral-700 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Check className="w-3 h-3" />
-            <span>Mark as read</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const {
-    invoices,
-    clients,
-    tasks,
-    catalogItems,
-    expenses,
-    vendors,
-    workOrders,
-    isLoading: isDataLoading,
-  } = useData();
+  const { invoices, isLoading: isDataLoading } = useInvoices();
+  const { tasks } = useTasks();
+  const { workOrders } = useWorkOrders();
   const { preference, setPreference } = useTheme();
   const { isOpen: aiCaptureOpen, toggleDrawer: toggleAiCapture } =
     useAiCapture();
@@ -262,20 +141,17 @@ export default function Sidebar() {
   } = useProfiles();
   const activeProfileStyle =
     PROFILE_ACCENT_STYLES[activeProfile.accent] ?? PROFILE_ACCENT_STYLES.blue;
+  const { pinToDashboard } = useWidgetContext();
   const {
-    pinToDashboard,
     draggedWidgetId,
     isDragging,
     dragSource,
     isHomeDropOver,
     setIsHomeDropOver,
     endWidgetDrag,
-  } = useWidgetContext();
+  } = useWidgetDrag();
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeResult, setActiveResult] = useState(0);
   const [activityDay, setActivityDay] = useState(localDateKey);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -323,14 +199,10 @@ export default function Sidebar() {
   const searchRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const sheenId = useId();
   const isMac = useIsMac();
 
   const openSearch = useCallback(() => {
-    setSearchFocused(true);
-    setSearchQuery("");
-    setActiveResult(0);
     setSearchOpen(true);
     setNotificationsOpen(false);
     setProfileOpen(false);
@@ -338,7 +210,6 @@ export default function Sidebar() {
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
-    setSearchFocused(false);
   }, []);
 
   const toggleSearch = useCallback(() => {
@@ -368,13 +239,6 @@ export default function Sidebar() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [closeSearch]);
-
-  useEffect(() => {
-    if (searchOpen) {
-      const timer = setTimeout(() => searchInputRef.current?.focus(), 40);
-      return () => clearTimeout(timer);
-    }
-  }, [searchOpen]);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -524,157 +388,6 @@ export default function Sidebar() {
     unreadAlerts,
   ]);
 
-  const searchIndex = useMemo<SearchResult[]>(() => {
-    if (!searchOpen) return [];
-    return [
-      ...creationCommands,
-      ...mainNavItems.map((page) => ({
-        title: page.name,
-        kind: "Page",
-        href: page.href,
-      })),
-      { title: "Settings", kind: "Page", href: "/settings" },
-      { title: "Support", kind: "Page", href: "/support" },
-      ...settingsCommands.map(({ title, tab, keywords }) => ({
-        title,
-        keywords,
-        kind: "Settings",
-        href: `/settings?section=${tab}`,
-      })),
-      ...invoices.map((i) => ({
-        title: `${i.code} · ${i.clientName}`,
-        kind: "Invoice",
-        href: recordLink("/invoices", "record", i.id),
-        keywords: [
-          i.title,
-          i.clientEmail,
-          i.status,
-          i.currency,
-          ...invoiceDescriptions(i),
-        ].join(" "),
-      })),
-      ...clients.map((c) => ({
-        title: c.name,
-        kind: "Client",
-        href: recordLink("/clients", "record", c.id),
-        keywords: [
-          c.category,
-          c.email,
-          c.contactPerson,
-          c.phone,
-          c.whatsappPhone,
-          c.relationshipNotes,
-          c.billingAddress,
-        ].join(" "),
-      })),
-      ...tasks.map((task) => ({
-        title: task.title,
-        kind: "Task",
-        href: recordLink("/tasks", "task", task.id),
-        keywords: [
-          task.description,
-          task.clientName,
-          task.status,
-          task.category,
-        ].join(" "),
-      })),
-      ...expenses.map((expense) => ({
-        title: expense.merchant || expense.description || "Expense",
-        kind: "Expense",
-        href: recordLink("/expenses", "expense", expense.id),
-        keywords: [
-          expense.description,
-          expense.category,
-          expense.currency,
-        ].join(" "),
-      })),
-      ...catalogItems.map((item) => ({
-        title: item.title,
-        kind: "Catalog item",
-        href: recordLink("/catalog", "item", item.id),
-        keywords: [item.sku, item.category, item.description].join(" "),
-      })),
-      ...vendors.map((vendor) => ({
-        title: vendor.name,
-        kind: "Vendor",
-        href: recordLink("/outsourcing", "vendor", vendor.id),
-        keywords: [vendor.service, vendor.email, vendor.phone].join(" "),
-      })),
-      ...workOrders.map((order) => ({
-        title: `VND-INV-${order.id.slice(-8).toUpperCase()} · ${order.taskTitle || order.scope}`,
-        kind: "Work order",
-        href: recordLink("/outsourcing", "order", order.id),
-        keywords: [
-          order.vendorName,
-          order.scope,
-          order.invoiceCode,
-          order.clientName,
-        ].join(" "),
-      })),
-    ];
-  }, [
-    searchOpen,
-    invoices,
-    clients,
-    tasks,
-    expenses,
-    catalogItems,
-    vendors,
-    workOrders,
-  ]);
-  const searchResults = useMemo(() => {
-    if (!searchOpen) return [];
-    const query = searchQuery.trim().toLowerCase();
-    if (!query)
-      return searchIndex.filter(
-        (entry) => entry.kind === "Create" || entry.kind === "Page",
-      );
-    const tokens = query.split(/\s+/);
-    return searchIndex
-      .filter((entry) => {
-        const text =
-          `${entry.title} ${entry.kind} ${entry.keywords || ""}`.toLowerCase();
-        return tokens.every((token) => text.includes(token));
-      })
-      .sort(
-        (a, b) =>
-          Number(b.title.toLowerCase().includes(query)) -
-          Number(a.title.toLowerCase().includes(query)),
-      )
-      .slice(0, 60);
-  }, [searchOpen, searchIndex, searchQuery]);
-  const selectedResult = Math.min(activeResult, searchResults.length - 1);
-  const activateResult = (entry: SearchResult) => {
-    closeSearch();
-    router.push(entry.href);
-  };
-  const onSearchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.altKey && /^Digit[1-7]$/.test(event.code)) {
-      event.preventDefault();
-      activateResult(creationCommands[Number(event.code.slice(-1)) - 1]);
-      return;
-    }
-    if (event.key === "Enter" && selectedResult >= 0) {
-      event.preventDefault();
-      activateResult(searchResults[selectedResult]);
-    } else if (
-      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-      searchResults.length
-    ) {
-      event.preventDefault();
-      const next =
-        (selectedResult +
-          (event.key === "ArrowDown" ? 1 : -1) +
-          searchResults.length) %
-        searchResults.length;
-      setActiveResult(next);
-      document
-        .getElementById(`${sheenId}-search-${next}`)
-        ?.scrollIntoView({ block: "nearest" });
-    }
-  };
-
   const dragClass = isGateOpen ? "app-no-drag" : "app-drag-region";
   const trashActive = isNavActive(pathname, "/trash");
 
@@ -687,7 +400,7 @@ export default function Sidebar() {
           <div className={`flex items-center justify-self-start ${dragClass}`}>
             <Link
               href="/"
-              className="flex items-center gap-2.5 shrink-0 group focus:outline-none app-no-drag cursor-pointer"
+              className="flex items-center gap-3 shrink-0 group focus:outline-none app-no-drag cursor-pointer"
             >
               <div className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 pointer-events-none">
                 <Image
@@ -795,7 +508,7 @@ export default function Sidebar() {
           </nav>
 
           {/* Right: Delicate 42px Hairline Utility Circles (Smart Capture, Trash, Search, Bell, Profile) */}
-          <div className="flex items-center justify-self-end gap-2.5 shrink-0 app-no-drag">
+          <div className="flex items-center justify-self-end gap-3 shrink-0 app-no-drag">
             {/* Smart Invoice Capture Drawer Trigger */}
             <button
               type="button"
@@ -854,124 +567,16 @@ export default function Sidebar() {
 
               <MotionPresence>
                 {searchOpen && (
-                  <MotionSurface
+                  <SidebarSearchPopover
                     key="search"
-                    kind="menu"
-                    id="search-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[360px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3 z-50"
-                  >
-                    <div className="relative flex items-center">
-                      {!searchFocused && searchQuery.length === 0 && (
-                        <Search
-                          aria-hidden="true"
-                          className="w-4 h-4 text-content-neutral-400 absolute left-3.5 pointer-events-none"
-                        />
-                      )}
-                      <input
-                        ref={searchInputRef}
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => {
-                          setSearchQuery(e.target.value);
-                          setActiveResult(0);
-                        }}
-                        onKeyDown={onSearchKey}
-                        role="combobox"
-                        aria-label="Search workspace records and actions"
-                        aria-expanded={searchOpen}
-                        aria-autocomplete="list"
-                        aria-controls={`${sheenId}-search-results`}
-                        aria-activedescendant={
-                          selectedResult >= 0
-                            ? `${sheenId}-search-${selectedResult}`
-                            : undefined
-                        }
-                        onFocus={() => setSearchFocused(true)}
-                        onBlur={() => setSearchFocused(false)}
-                        placeholder="Search records, settings and actions…"
-                        style={{
-                          paddingLeft:
-                            !searchFocused && searchQuery.length === 0
-                              ? "40px"
-                              : "14px",
-                          paddingRight:
-                            searchQuery.length > 0 ? "34px" : "14px",
-                        }}
-                        className="ui-field w-full h-9 !min-h-[36px] rounded-[11px] bg-surface-neutral-100 border border-transparent focus:border-line-neutral-300 focus:bg-surface text-[13px] text-content-neutral-900 outline-none"
-                      />
-                      <AnimatePresence initial={false}>
-                        {searchQuery && (
-                          <m.button
-                            key="clear-search"
-                            type="button"
-                            initial={{
-                              opacity: 0,
-                              scale: POPOVER_INITIAL_SCALE,
-                            }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: POPOVER_INITIAL_SCALE }}
-                            transition={SPRING_LIQUID_BUTTON}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setSearchQuery("");
-                              setActiveResult(0);
-                              setSearchFocused(true);
-                              searchInputRef.current?.focus();
-                            }}
-                            className="absolute right-2.5 text-content-neutral-400 hover:text-content-neutral-700 cursor-pointer"
-                            aria-label="Clear search"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </m.button>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    <div
-                      id={`${sheenId}-search-results`}
-                      role="listbox"
-                      aria-label="Workspace search results"
-                      className="mt-2.5 max-h-[325px] overflow-y-auto space-y-1 pr-0.5"
-                    >
-                      {searchResults.map((entry, index) => (
-                        <div
-                          id={`${sheenId}-search-${index}`}
-                          key={entry.href}
-                          role="option"
-                          aria-selected={selectedResult === index}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => activateResult(entry)}
-                          className={`cursor-pointer rounded-lg px-3 py-2 flex items-center gap-2 ${selectedResult === index ? "bg-accent-faint" : "hover:bg-surface-neutral-100"}`}
-                        >
-                          <span className="text-sm text-content-neutral-950 truncate flex-1">
-                            {entry.title}
-                          </span>
-                          <span className="text-xs text-content-neutral-600 shrink-0">
-                            {entry.kind}
-                          </span>
-                          {entry.shortcut && (
-                            <kbd className="text-xs text-content-neutral-600 shrink-0">
-                              {formatShortcut(`Alt+${entry.shortcut}`, isMac)}
-                            </kbd>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    {!searchResults.length && (
-                      <p
-                        role="status"
-                        className="px-3 py-4 text-sm text-content-neutral-600"
-                      >
-                        No matches found.
-                      </p>
-                    )}
-                    <p className="mt-2 border-t border-line-neutral-100 pt-2 text-xs text-content-neutral-600">
-                      <span className="text-accent">↑ ↓</span> Navigate ·{" "}
-                      <span className="text-accent">Enter</span> Open ·{" "}
-                      <span className="text-accent">Esc</span> Close
-                    </p>
-                  </MotionSurface>
+                    sheenId={sheenId}
+                    isMac={isMac}
+                    pages={mainNavItems}
+                    creationCommands={creationCommands}
+                    settingsCommands={settingsCommands}
+                    recordLink={recordLink}
+                    onClose={closeSearch}
+                  />
                 )}
               </MotionPresence>
             </div>
@@ -1000,145 +605,22 @@ export default function Sidebar() {
 
               <MotionPresence>
                 {notificationsOpen && (
-                  <MotionSurface
-                    key="notifications"
-                    kind="menu"
-                    id="notifications-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[360px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3.5 z-50"
-                  >
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line-neutral-100">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[14px] font-medium text-content-neutral-950">
-                          Activity
-                        </span>
-                        <span className="zentra-pill-badge !py-0.5 !px-2 !text-[11px]">
-                          {totalUnreadCount} unread
-                        </span>
-                      </div>
-                      {totalUnreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = markAllNotificationsRead(
-                              [
-                                ...activeAlerts.map((a) => a.id),
-                                ...inboxItems.map((i) => i.id),
-                              ],
-                              activeProfile?.id,
-                            );
-                            setReadNotificationIds(next);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline cursor-pointer"
-                        >
-                          <CheckCheck className="w-3.5 h-3.5" />
-                          <span>Mark all as read</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="pt-2.5 space-y-2 max-h-[380px] overflow-y-auto">
-                      {activeAlerts.map((alert) => (
-                        <NotificationItemRow
-                          key={alert.id}
-                          title={alert.title}
-                          detail={alert.detail}
-                          href={alert.href}
-                          isRead={readNotificationSet.has(alert.id)}
-                          meta={alert.amount}
-                          markReadLabel={`Mark ${alert.title} as read`}
-                          onNavigate={() => setNotificationsOpen(false)}
-                          onMarkRead={() =>
-                            setReadNotificationIds(
-                              markNotificationRead(alert.id, activeProfile?.id),
-                            )
-                          }
-                        />
-                      ))}
-
-                      {inboxItems.length > 0 && (
-                        <div
-                          className={
-                            activeAlerts.length > 0
-                              ? "pt-2 mt-2 border-t border-line-neutral-100 space-y-2"
-                              : "space-y-2"
-                          }
-                        >
-                          <div className="flex items-center justify-between px-0.5">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-content-neutral-500">
-                              Recent notifications
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                clearNotificationInbox(activeProfile?.id);
-                                setInboxItems([]);
-                              }}
-                              className="text-[11px] font-medium text-content-neutral-500 hover:text-content-neutral-900 cursor-pointer"
-                            >
-                              Clear
-                            </button>
-                          </div>
-                          {inboxItems.map((item) => {
-                            const ms = Date.parse(item.createdAt);
-                            const timeLabel = Number.isFinite(ms)
-                              ? new Date(ms).toLocaleTimeString([], {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : "";
-                            return (
-                              <NotificationItemRow
-                                key={item.id}
-                                title={item.title}
-                                detail={item.detail}
-                                href={item.href}
-                                isRead={readNotificationSet.has(item.id)}
-                                detailClassName="text-[11.5px] text-content-neutral-600 line-clamp-2"
-                                meta={timeLabel || undefined}
-                                metaClassName="text-[10.5px] tabular-nums text-content-neutral-400 shrink-0"
-                                markReadLabel={`Mark ${item.detail} as read`}
-                                badge={
-                                  <span
-                                    className={`ui-status-pill !py-0 !px-1.5 !text-[9.5px] ${
-                                      item.deliveredVia === "native"
-                                        ? "ui-status-pill--blue"
-                                        : "ui-status-pill--neutral"
-                                    }`}
-                                  >
-                                    {item.deliveredVia === "native"
-                                      ? "Native"
-                                      : "In-app"}
-                                  </span>
-                                }
-                                onNavigate={() => setNotificationsOpen(false)}
-                                onMarkRead={() =>
-                                  setReadNotificationIds(
-                                    markNotificationRead(
-                                      item.id,
-                                      activeProfile?.id,
-                                    ),
-                                  )
-                                }
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {activeAlerts.length === 0 && inboxItems.length === 0 && (
-                        <div className="py-6 text-center text-[12.5px] text-content-neutral-500">
-                          No workspace alerts.
-                        </div>
-                      )}
-                    </div>
-                  </MotionSurface>
+                  <SidebarNotificationsPopover
+                    profileId={activeProfile?.id}
+                    activeAlerts={activeAlerts}
+                    inboxItems={inboxItems}
+                    readNotificationSet={readNotificationSet}
+                    totalUnreadCount={totalUnreadCount}
+                    onClose={() => setNotificationsOpen(false)}
+                    onReadIdsChange={setReadNotificationIds}
+                    onClearInbox={() => setInboxItems([])}
+                  />
                 )}
               </MotionPresence>
             </div>
 
             {/* Active Profile Avatar Button (crisp 2px iridescent conic ring + white inner spacer) */}
-            <div className="relative ml-0.5" ref={profileRef}>
+            <div className="relative ml-1" ref={profileRef}>
               <button
                 type="button"
                 onClick={() => {
@@ -1155,9 +637,9 @@ export default function Sidebar() {
                     ? `0 0 0 3px ${activeProfileStyle.ring}`
                     : "0 2px 8px -2px rgba(0,0,0,0.12)",
                 }}
-                className="relative w-[42px] h-[42px] p-[2px] rounded-full profile-iridescent-ring flex items-center justify-center cursor-pointer group transition-[transform,box-shadow] duration-200 hover:scale-105"
+                className="relative w-[42px] h-[42px] p-1 rounded-full profile-iridescent-ring flex items-center justify-center cursor-pointer group transition-[transform,box-shadow] duration-200 hover:scale-105"
               >
-                <span className="relative w-full h-full rounded-full p-[1.5px] bg-canvas flex items-center justify-center">
+                <span className="relative w-full h-full rounded-full ring-2 ring-canvas bg-canvas flex items-center justify-center">
                   <ProfileAvatarTile
                     avatar={activeProfile.avatar}
                     photoData={activeProfile.photoData}
@@ -1180,171 +662,18 @@ export default function Sidebar() {
 
               <MotionPresence>
                 {profileOpen && (
-                  <MotionSurface
-                    key="profile"
-                    kind="menu"
-                    id="profile-popover"
-                    style={{ transformOrigin: "top right" }}
-                    className="workspace-popover absolute right-0 mt-2.5 w-[272px] rounded-[20px] bg-surface border border-line-neutral-200 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.14)] p-3 z-50"
-                  >
-                    <div className="px-2 py-2 border-b border-line-neutral-100 flex items-center gap-3">
-                      <ProfileAvatarTile
-                        avatar={activeProfile.avatar}
-                        photoData={activeProfile.photoData}
-                        accent={activeProfile.accent}
-                        size="sm"
-                        hasPassword={activeProfile.hasPassword}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13.5px] font-semibold text-content-neutral-950 truncate">
-                          {activeProfile.name}
-                        </div>
-                        <div className="text-[11.5px] text-content-neutral-500 truncate">
-                          {activeProfile.subtitle}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Quick Theme Switcher */}
-                    <div className="py-2.5 px-1 border-b border-line-neutral-100">
-                      <div className="px-1.5 mb-1.5 text-[11px] font-medium text-content-neutral-400">
-                        Appearance
-                      </div>
-                      <div
-                        className="ui-segmented ui-segmented--compact !grid grid-cols-3 w-full"
-                        role="group"
-                        aria-label="Appearance theme"
-                      >
-                        {(
-                          [
-                            { id: "light", label: "Light", icon: Sun },
-                            { id: "dark", label: "Dark", icon: Moon },
-                            { id: "system", label: "Auto", icon: Monitor },
-                          ] as const
-                        ).map((mode) => {
-                          const ModeIcon = mode.icon;
-                          const active = preference === mode.id;
-                          return (
-                            <button
-                              key={mode.id}
-                              type="button"
-                              aria-pressed={active}
-                              data-has-pill="true"
-                              onClick={(e) =>
-                                setPreference(mode.id, {
-                                  trigger: e.currentTarget,
-                                })
-                              }
-                              className="!px-2 !py-1.5 !min-h-[28px] !text-[11.5px] w-full"
-                            >
-                              {active && (
-                                <m.span
-                                  layoutId="profile-theme-pill"
-                                  transition={SPRING_NAV_GLIDE}
-                                  className="ui-segmented-pill"
-                                />
-                              )}
-                              <ModeIcon className="w-3.5 h-3.5 relative z-10" />
-                              <span className="relative z-10">
-                                {mode.label}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="pt-1.5 space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          openProfileGate("select");
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <UsersRound className="w-4 h-4 text-content-neutral-500" />
-                          Switch Profile
-                        </span>
-                        <span className="text-[11px] font-medium text-content-neutral-400">
-                          {profiles.length}/{maxProfiles}
-                        </span>
-                      </button>
-
-                      {activeProfile.hasPassword && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileOpen(false);
-                            lockCurrentProfile();
-                          }}
-                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Lock className="w-4 h-4 text-content-neutral-500" />
-                            Lock Profile
-                          </span>
-                        </button>
-                      )}
-
-                      {[
-                        { href: "/settings", label: "Settings", Icon: Settings },
-                        { href: "/trash", label: "Trash", Icon: Trash2 },
-                        {
-                          href: "/support",
-                          label: "Support & Docs",
-                          Icon: HelpCircle,
-                        },
-                      ].map(({ href, label, Icon }) => (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setProfileOpen(false)}
-                          className={`flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium ${
-                            isNavActive(pathname, href)
-                              ? "bg-surface-neutral-100 text-content-neutral-950"
-                              : "text-content-neutral-700 hover:bg-surface-neutral-100"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Icon className="w-4 h-4 text-content-neutral-500" />
-                            {label}
-                          </span>
-                          <ArrowUpRight className="w-3.5 h-3.5 text-content-neutral-400" />
-                        </Link>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          window.dispatchEvent(new CustomEvent("billflow:start-tour"));
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Compass className="w-4 h-4 text-content-neutral-500" />
-                          Interactive Tour
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileOpen(false);
-                          window.dispatchEvent(new CustomEvent("billflow:open-shortcuts"));
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-content-neutral-700 hover:bg-surface-neutral-100 text-left cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Keyboard className="w-4 h-4 text-content-neutral-500" />
-                          Keyboard Shortcuts
-                        </span>
-                        <kbd className="text-[11px] font-mono text-content-neutral-400">
-                          {formatShortcut("Cmd+/", isMac)}
-                        </kbd>
-                      </button>
-                    </div>
-                  </MotionSurface>
+                  <SidebarProfilePopover
+                    pathname={pathname}
+                    activeProfile={activeProfile}
+                    profilesCount={profiles.length}
+                    maxProfiles={maxProfiles}
+                    preference={preference}
+                    isMac={isMac}
+                    onSetPreference={setPreference}
+                    onClose={() => setProfileOpen(false)}
+                    onSwitchProfile={() => openProfileGate("select")}
+                    onLockProfile={lockCurrentProfile}
+                  />
                 )}
               </MotionPresence>
             </div>
