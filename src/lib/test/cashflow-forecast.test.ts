@@ -27,16 +27,19 @@ it("forecasts only dated open balances, including the last day of each window", 
       { ...order, payoutDueDate: "2026-11-30" },
       { ...order, payoutDueDate: "2027-02-13" },
       { ...order, payoutDueDate: null },
+      { ...order, currency: "GBP", payoutDueDate: null, dueDate: "2026-11-25" },
     ],
     now,
   );
   expect(month.totals).toEqual([
     ["EUR", { collections: 0, payouts: 1500 }],
+    ["GBP", { collections: 0, payouts: 1500 }],
     ["USD", { collections: 400, payouts: 0 }],
   ]);
   expect(days30.totals).toEqual(month.totals);
   expect(days90.totals).toEqual([
     ["EUR", { collections: 0, payouts: 3000 }],
+    ["GBP", { collections: 0, payouts: 1500 }],
     ["USD", { collections: 400, payouts: 0 }],
   ]);
 });

@@ -69,4 +69,26 @@ describe("minimal-pdf", () => {
     );
     expect(sanitizePdfText("Hello World", 20)).toBe("Hello World");
   });
+
+  it("preserves WinAnsi currency symbols (€ and £) with valid xref offsets", () => {
+    const doc = createMinimalPdf();
+    const page = doc.addPage();
+    page.drawText("Total: €120.00 / £95.50", {
+      x: 44,
+      y: 780,
+      size: 12,
+      color: [0.1, 0.1, 0.1],
+    });
+
+    const bytes = doc.save();
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain("/Encoding /WinAnsiEncoding");
+    expect(text).toContain("(Total: \\200120.00 / \\24395.50) Tj");
+    expect(sanitizePdfText("Fee €500 and £300", 30)).toBe("Fee €500 and £300");
+
+    const startxrefMatch = text.match(/startxref\n(\d+)\n%%EOF/);
+    expect(startxrefMatch).not.toBeNull();
+    const xrefOffset = Number(startxrefMatch![1]);
+    expect(text.slice(xrefOffset, xrefOffset + 4)).toBe("xref");
+  });
 });

@@ -76,7 +76,7 @@
   font-weight: 100 400;
   font-stretch: normal;
   font-display: swap;
-  src: url("/fonts/elegant-sans-regular.ttf") format("truetype");
+  src: url("/fonts/elegant-sans-regular.woff2") format("woff2");
 }
 @font-face {
   font-family: "Elegant Sans";
@@ -84,7 +84,7 @@
   font-weight: 500;
   font-stretch: normal;
   font-display: swap;
-  src: url("/fonts/elegant-sans-medium.ttf") format("truetype");
+  src: url("/fonts/elegant-sans-medium.woff2") format("woff2");
 }
 @font-face {
   font-family: "Elegant Sans";
@@ -92,7 +92,7 @@
   font-weight: 600 900;
   font-stretch: normal;
   font-display: swap;
-  src: url("/fonts/elegant-sans-bold.ttf") format("truetype");
+  src: url("/fonts/elegant-sans-bold.woff2") format("woff2");
 }
 @font-face {
   font-family: "Elegant Sans";
@@ -100,7 +100,7 @@
   font-weight: 600 900;
   font-stretch: condensed;
   font-display: swap;
-  src: url("/fonts/elegant-sans-condensed-bold.ttf") format("truetype");
+  src: url("/fonts/elegant-sans-condensed-bold.woff2") format("woff2");
 }
 
 :root[data-workspace-typeface="nunito"] {
@@ -133,14 +133,14 @@
 }
 
 :root[data-workspace-density="compact"] {
-  --workspace-row-block: 7px;
+  --workspace-row-block: var(--space-nested);
   --workspace-field-height: 34px;
-  --workspace-gap: 12px;
+  --workspace-gap: var(--space-nested);
 }
 :root[data-workspace-density="spacious"] {
-  --workspace-row-block: 16px;
+  --workspace-row-block: var(--space-section);
   --workspace-field-height: 44px;
-  --workspace-gap: 24px;
+  --workspace-gap: var(--space-section);
 }
 :root:is(
     [data-workspace-density="compact"],
@@ -153,14 +153,21 @@
     [data-workspace-density="compact"],
     [data-workspace-density="spacious"]
   )
-  :is(.workspace-page, .app-dialog-body) {
+  .workspace-page {
   gap: var(--workspace-gap);
 }
 :root:is(
     [data-workspace-density="compact"],
     [data-workspace-density="spacious"]
   )
-  :is(input.ui-field, select.ui-field, .ui-button) {
+  .app-dialog-body {
+  --dialog-section-gap: var(--workspace-gap);
+}
+:root:is(
+    [data-workspace-density="compact"],
+    [data-workspace-density="spacious"]
+  )
+  :is(input.ui-field, select.ui-field, .ui-button:not(.ui-button--small):not(.ui-button--icon)) {
   min-height: var(--workspace-field-height);
 }
 
@@ -168,13 +175,21 @@
   position: fixed;
   inset: var(--toast-top, auto) var(--toast-right, 24px)
     var(--toast-bottom, 24px) var(--toast-left, auto);
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
   z-index: 9999;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--space-nested);
   pointer-events: none;
   max-width: min(440px, calc(100vw - 32px));
+}
+.bf-toast-stack[popover]:not(:popover-open) {
+  display: none;
 }
 .bf-toast-stack > * {
   pointer-events: auto;
@@ -229,7 +244,7 @@
   display: inline-flex;
   flex-direction: column;
   align-items: inherit;
-  gap: 0.15rem;
+  gap: var(--space-tight);
   white-space: nowrap;
 }
 .reported-money small {

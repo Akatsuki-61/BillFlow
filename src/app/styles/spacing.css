@@ -1,0 +1,64 @@
+/* ==========================================================================
+   Global 4px Tokenized Spacing System & Gestalt Semantic Hierarchy
+   --------------------------------------------------------------------------
+   Every spacing value in BillFlow is an exact multiple of 4px (0.25rem) and
+   assigned by Gestalt proximity, similarity, common-region, and nesting rules:
+
+   Nesting Ladder (inner spacing <= sibling spacing < container < section):
+     4px  (--space-tight)   : Atomic micro-pairs (label<->input, title<->subtitle, badge icon<->text)
+     8px  (--space-related) : Peer siblings in one control/cluster (buttons, metadata rows, chips)
+    12px  (--space-nested)  : Level-3 nested sub-regions, dense list rows, form grid gaps, footer actions
+    16px  (--space-group)   : Level-2 sub-panels, card grid gutters, form section rhythm, button padding-x
+    20px  (--space-card)    : Level-1 primary workspace cards & dialog body block separation
+    24px  (--space-section) : Major page section separation, modal backdrop inset, compact dialog frame
+    28px  (--space-modal)   : Primary dialog shell padding (desktop)
+    32px  (--space-page-x)  : Outer page canvas horizontal framing
+    40px  (--space-page-bottom): Outer page bottom breathing room
+   ========================================================================== */
+
+:root {
+  /* Tier 1 — Primitive 4px Base Scale (multiples of 4px only) */
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-16: 64px;
+  --space-18: 72px;
+
+  /* Tier 2 — Semantic Gestalt Spacing Tokens (Proximity, Common Region & Nesting) */
+  --space-tight: var(--space-1);
+  --space-related: var(--space-2);
+  --space-nested: var(--space-3);
+  --space-group: var(--space-4);
+  --space-card: var(--space-5);
+  --space-section: var(--space-6);
+  --space-modal: var(--space-7);
+
+  /* Page & Modal Structural Framing */
+  --space-page-top: var(--space-4);
+  --space-page-x: var(--space-8);
+  --space-page-bottom: var(--space-10);
+  --space-dialog-close-clearance: var(--space-18);
+}
+
+@theme inline {
+  --spacing-tight: var(--space-tight);
+  --spacing-related: var(--space-related);
+  --spacing-nested: var(--space-nested);
+  --spacing-group: var(--space-group);
+  --spacing-card: var(--space-card);
+  --spacing-section: var(--space-section);
+  --spacing-modal: var(--space-modal);
+  --spacing-page-top: var(--space-page-top);
+  --spacing-page-x: var(--space-page-x);
+  --spacing-page-bottom: var(--space-page-bottom);
+}

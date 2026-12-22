@@ -393,5 +393,26 @@ describe("CSV Export & Overdue Analysis Engine", () => {
       expect(adversarialWorkbook).toContain("&apos;=CMD");
       expect(adversarialWorkbook).toContain("&apos;+SUM(1,1)");
     });
+
+    it("omits currencies with zero overdue invoices from CSV and TSV exports", () => {
+      const nonOverdueEur: InvoiceWithClient = {
+        ...mockInvoices[0],
+        id: "inv-eur-paid",
+        code: "INV-EUR-PAID",
+        currency: "EUR",
+        status: "PAID",
+        paidCents: mockInvoices[0].amountCents,
+        dueDate: "2026-09-01",
+      };
+      const csv = generateOverdueSummaryCsv([...mockInvoices, nonOverdueEur], {
+        referenceDate: fixedNow,
+      });
+      const tsv = generateOverdueTsvForClipboard(
+        [...mockInvoices, nonOverdueEur],
+        fixedNow,
+      );
+      expect(csv).not.toContain("EUR");
+      expect(tsv).not.toContain("EUR");
+    });
   });
 });

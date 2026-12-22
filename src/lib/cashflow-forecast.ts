@@ -24,14 +24,14 @@ export function cashflowForecast(
     | "amountCents"
     | "paidCents"
   >[],
-  workOrders: Pick<
+  workOrders: (Pick<
     WorkOrderItem,
     | "payoutDueDate"
     | "currency"
     | "feeCents"
     | "payoutAmountCents"
     | "remainingPayoutCents"
-  >[],
+  > & { dueDate?: string | null })[],
   now = new Date(),
 ) {
   const today = localDateKey(now);
@@ -58,7 +58,7 @@ export function cashflowForecast(
         payouts: 0,
       })),
     ...workOrders.map((order) => ({
-      due: order.payoutDueDate?.slice(0, 10),
+      due: (order.payoutDueDate || order.dueDate)?.slice(0, 10),
       currency: order.currency,
       collections: 0,
       payouts: remainingPayout(order),

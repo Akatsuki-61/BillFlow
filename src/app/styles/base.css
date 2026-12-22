@@ -81,7 +81,7 @@ body {
 
 :where(button, [role="button"]):not(:disabled):not(
     [aria-disabled="true"]
-  ):active {
+  ):not([data-motion-control]):active {
   scale: 0.97;
   translate: 0 0.5px;
   transition-duration: 75ms;
@@ -177,7 +177,7 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .motion-chevron) {
     scale: 1.04;
   }
 
-  .motion-card:hover {
+  .motion-card:not([class*="-translate"]):hover {
     translate: none;
   }
 }
@@ -195,8 +195,14 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .motion-chevron) {
 }
 
 /* Motion owns these properties; CSS transitions would trail its animation frames. */
-[data-motion-surface] {
+[data-motion-surface],
+[data-motion-control] {
   transition: none;
+}
+
+[data-motion-control] {
+  translate: none;
+  scale: none;
 }
 
 /* Toast feedback notifications always appear on the topmost layer above all modals, overlays, and drawers. */
@@ -249,9 +255,13 @@ button[aria-expanded="true"] > :is(.hairline-chevron-down, .motion-chevron) {
     scroll-behavior: auto !important;
   }
 
-  :where(button, a, [role="button"], .motion-card),
-  :where(button, a) svg {
+  :where(button, a, [role="button"], .motion-card) {
     transform: none !important;
+    translate: none !important;
+    scale: none !important;
+  }
+
+  :where(button, a) svg {
     translate: none !important;
     scale: none !important;
   }

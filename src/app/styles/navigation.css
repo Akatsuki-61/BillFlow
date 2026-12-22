@@ -12,7 +12,7 @@
   justify-content: center;
   justify-self: center;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-tight);
   inline-size: fit-content;
   max-inline-size: 100%;
   padding: 0;
@@ -33,7 +33,7 @@
   position: relative;
   isolation: isolate;
   display: block;
-  padding: 8px 15px;
+  padding: var(--space-related) var(--space-group);
   border-radius: 12px;
   color: #1a1a1f;
   font-size: 13.5px;
@@ -235,26 +235,25 @@
 }
 
 .workspace-popover[data-motion-surface="menu"] {
-  padding: 18px;
+  padding: var(--space-card);
   border-radius: 22px;
   max-width: calc(100vw - 32px);
   line-height: 1.6;
 }
-.workspace-popover button,
-.workspace-popover a {
+.workspace-popover :is(button, a):not([data-compact="true"]) {
   min-height: 40px;
 }
 .workspace-popover button > div > div + div {
-  margin-top: 4px;
+  margin-top: var(--space-tight);
 }
 .workspace-popover button > div {
   min-width: 0;
 }
 .workspace-popover [class*="space-y"] {
-  gap: 4px;
+  gap: var(--space-tight);
 }
 .workspace-popover button[class*="bg-surface-neutral-50"] {
-  padding: 13px 12px;
+  padding: var(--space-nested);
 }
 
 /* Forms use a consistent reading rhythm across sheets and dialogs. */
@@ -273,14 +272,11 @@
   min-height: 40px;
 }
 [role="dialog"] > div:first-child p {
-  margin-top: 8px;
+  margin-top: var(--space-related);
 }
 .ui-button {
   position: relative;
 }
 .ui-button--primary:not(:disabled):hover {
   translate: 0 -1px;
-}
-.zentra-circle-btn:not(:disabled):hover {
-  box-shadow: var(--ui-white-pill-shadow);
 }

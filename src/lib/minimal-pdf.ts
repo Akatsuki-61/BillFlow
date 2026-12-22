@@ -53,20 +53,44 @@ function fmtRgb([r, g, b]: PdfRgb): string {
 export function sanitizePdfText(value: string, maxLen = 42): string {
   const clean = value
     .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\u00A0/g, " ")
+    .replace(/[^\x20-\x7E\u00A1-\u00AC\u00AE-\u00FF\u20AC]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}...` : clean;
 }
 
+export function estimatePdfTextWidth(
+  text: string,
+  size: number,
+  bold = false,
+): number {
+  return text.length * size * (bold ? 0.56 : 0.52);
+}
+
 function escapePdfLiteral(value: string): string {
-  const ascii = value
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[^\x20-\x7E]/g, " ");
-  return ascii
-    .replace(/\\/g, "\\\\")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
+  let out = "";
+  for (const ch of value.replace(/[\u2013\u2014]/g, "-").replace(/\u00A0/g, " ")) {
+    const code = ch.codePointAt(0)!;
+    if (ch === "\\") {
+      out += "\\\\";
+    } else if (ch === "(") {
+      out += "\\(";
+    } else if (ch === ")") {
+      out += "\\)";
+    } else if (code >= 0x20 && code <= 0x7e) {
+      out += ch;
+    } else if (code === 0x20ac) {
+      // WinAnsiEncoding byte for Euro sign (€) is 0x80 (octal 200).
+      out += "\\200";
+    } else if (code >= 0xa1 && code <= 0xff && code !== 0xad) {
+      // WinAnsiEncoding matches Latin-1 for printable 0xA1..0xFF (excluding soft hyphen 0xAD).
+      out += `\\${code.toString(8).padStart(3, "0")}`;
+    } else {
+      out += " ";
+    }
+  }
+  return out;
 }
 
 export function createMinimalPdf(
@@ -133,11 +157,11 @@ export function createMinimalPdf(
         },
         {
           id: 3,
-          body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+          body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
         },
         {
           id: 4,
-          body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+          body: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
         },
         ...objects,
       ];

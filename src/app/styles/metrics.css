@@ -4,8 +4,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 14px;
+  gap: var(--space-tight);
+  padding: var(--space-related) var(--space-group);
   border-radius: 9999px;
   font-size: 12px;
   line-height: 16px;
@@ -17,7 +17,7 @@
   border: 1px solid var(--ui-keycap-border);
   box-shadow: var(--ui-keycap-shadow);
 }
-.ui-filter-pill:hover:not([aria-pressed="true"]) {
+.ui-filter-pill:hover:not([aria-pressed="true"]):not([aria-selected="true"]) {
   color: var(--ui-text);
   background: var(--ui-keycap-bg-hover);
   border-color: var(--ui-keycap-border-hover);
@@ -26,16 +26,16 @@
 :root[data-theme="dark"] .ui-filter-pill {
   color: #b8bcc8;
 }
-:root[data-theme="dark"] .ui-filter-pill:hover:not([aria-pressed="true"]) {
+:root[data-theme="dark"] .ui-filter-pill:hover:not([aria-pressed="true"]):not([aria-selected="true"]) {
   color: #f4f5f8;
 }
-.ui-filter-pill[aria-pressed="true"] {
+.ui-filter-pill:is([aria-pressed="true"], [aria-selected="true"]) {
   color: #ffffff;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
 }
-:root[data-theme="dark"] .ui-filter-pill[aria-pressed="true"] {
+:root[data-theme="dark"] .ui-filter-pill:is([aria-pressed="true"], [aria-selected="true"]) {
   color: #101116;
   border-color: transparent;
   background: transparent;
@@ -74,14 +74,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-nested);
   min-height: 240px;
-  padding: 36px 24px;
+  padding: var(--space-9) var(--space-section);
   text-align: center;
 }
 .ui-empty--compact {
   min-height: 180px;
-  padding: 24px;
+  padding: var(--space-section);
 }
 .ui-empty-icon {
   width: 48px;
@@ -93,7 +93,7 @@
   background: var(--ui-subtle);
   border: 1px solid var(--ui-border);
   color: var(--ui-text);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-tight);
 }
 .ui-empty-icon svg {
   width: 20px;
@@ -113,13 +113,15 @@
   max-width: 48ch;
 }
 .ui-empty > .ui-button {
-  margin-top: 8px;
+  margin-top: var(--space-related);
 }
 
 .ui-switch {
-  width: 40px;
-  height: 24px;
-  padding: 3px;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: var(--space-tight);
   border-radius: 999px;
   background: linear-gradient(180deg, #c9cbd6 0%, #dcdee6 100%);
   border: 1px solid rgba(15, 17, 26, 0.1);
@@ -178,7 +180,7 @@
   font-size: 18px;
 }
 [data-motion-surface="menu"] {
-  padding: 5px;
+  padding: var(--space-related);
   border-radius: 16px;
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
@@ -191,7 +193,7 @@
   font-weight: 500;
   color: var(--ui-muted);
   letter-spacing: -0.01em;
-  padding-block: 14px;
+  padding-block: var(--space-nested);
   background: var(--ui-subtle);
 }
 .workspace-page table td {
@@ -202,24 +204,10 @@
 }
 @media (max-width: 1200px) {
   .workspace-page {
-    padding: 18px 24px 36px;
+    padding: var(--space-group) var(--space-section) var(--space-9);
   }
   .workspace-heading h1 {
     font-size: 32px;
-  }
-}
-@media (max-width: 760px) {
-  .workspace-page {
-    padding: 16px 16px 32px;
-  }
-  .workspace-header {
-    gap: 14px;
-  }
-  .workspace-heading {
-    flex-basis: 100%;
-  }
-  .ui-segmented {
-    flex-wrap: wrap;
   }
 }
 .ui-card--danger {
@@ -264,28 +252,28 @@
   font-size: 12px;
   line-height: 1.65;
   color: var(--ui-muted);
-  margin-top: 6px;
+  margin-top: var(--space-tight);
 }
 .data-breakdown {
   display: grid;
-  gap: 16px;
+  gap: var(--space-group);
 }
 .data-breakdown--2col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
+  gap: var(--space-related) var(--space-group);
 }
 
 /* Compact KPI Summary Strip (Invoices, Clients, Catalog, Expenses, Outsourcing, Tasks)
    Keeps essential KPIs legible while giving primary lists/boards maximum above-the-fold space */
 .kpi-strip {
-  gap: 12px;
+  gap: var(--space-nested);
 }
 .kpi-strip-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--space-nested);
+  padding: var(--space-group);
   border-radius: 18px;
 }
 .kpi-strip-card h2 {
@@ -303,18 +291,18 @@
 .kpi-strip-card .summary-caption {
   font-size: 11.5px;
   line-height: 1.35;
-  margin-top: 2px;
+  margin-top: var(--space-tight);
 }
 .kpi-strip-card .data-breakdown {
-  gap: 7px;
+  gap: var(--space-related);
 }
 .kpi-strip-card .data-breakdown--2col {
-  gap: 6px 12px;
+  gap: var(--space-related) var(--space-nested);
 }
 .kpi-strip-card .data-breakdown-label {
   font-size: 11px;
   line-height: 1.3;
-  margin-bottom: 3px;
+  margin-bottom: var(--space-tight);
 }
 .kpi-strip-card .data-track {
   height: 6px;
@@ -323,13 +311,13 @@
 .kpi-strip-card .data-months figcaption {
   font-size: 10.5px;
   line-height: 1.3;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-related);
 }
 .kpi-strip-card .data-months-grid {
-  gap: 6px;
+  gap: var(--space-related);
 }
 .kpi-strip-card .data-month {
-  gap: 3px;
+  gap: var(--space-tight);
   font-size: 9.5px;
 }
 .kpi-strip-card .data-month-value {
@@ -343,7 +331,7 @@
   height: 28px;
 }
 .kpi-strip-card .zentra-pill-badge {
-  padding: 2.5px 9px;
+  padding: var(--space-tight) var(--space-related);
   font-size: 11px;
   line-height: 15px;
 }
@@ -351,10 +339,10 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-nested);
   font-size: 12px;
   line-height: 1.6;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-tight);
   color: var(--ui-muted);
 }
 .data-breakdown-label strong {
@@ -382,18 +370,18 @@
   font-size: 11px;
   color: var(--ui-muted);
   line-height: 1.6;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-nested);
 }
 .data-months-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-related);
 }
 .data-month {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-related);
   font-size: 10px;
   color: var(--ui-muted);
   min-width: 0;
@@ -421,7 +409,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-group);
   block-size: 78px;
-  padding-inline: 34px;
+  padding-inline: var(--space-page-x);
 }

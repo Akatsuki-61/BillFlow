@@ -1,10 +1,4 @@
 /* Zentra Unified Bento & Data Graphic Primitives (Zero Conflicting Overrides) */
-.workspace-heading h1,
-.dashboard-page > header h1 {
-  font-size: 44px;
-  letter-spacing: -0.03em;
-  font-weight: 400;
-}
 .ui-card :is(h2, h3) {
   font-size: 18.5px;
   font-weight: 500;
@@ -16,7 +10,7 @@
   container-type: inline-size;
 }
 .dashboard-grid .dashboard-widget > .ui-card {
-  --widget-padding: clamp(1.125rem, 4.5cqi, 1.5rem);
+  --widget-padding: var(--space-card);
   min-inline-size: 0;
   padding: var(--widget-padding);
   background: var(--ui-surface);
@@ -25,11 +19,11 @@
   box-shadow: var(--ui-card-shadow);
 }
 .dashboard-widget[data-size="compact"] > .ui-card {
-  --widget-padding: 1rem;
+  --widget-padding: var(--space-group);
   border-radius: 20px;
 }
 .dashboard-widget:has(> .dashboard-widget-controls) > .ui-card {
-  padding-block-start: max(3.25rem, var(--widget-padding));
+  padding-block-start: max(var(--space-14), var(--widget-padding));
 }
 .dashboard-widget > .ui-card h3 {
   font-size: 18.5px;
@@ -51,21 +45,12 @@
 }
 .dashboard-widget .dashboard-widget-footer {
   flex-wrap: wrap;
-  gap: 0.375rem 0.75rem;
+  gap: var(--space-related) var(--space-nested);
   border-color: var(--ui-border-hairline);
 }
 .dashboard-widget .dashboard-widget-footer a {
   max-inline-size: 100%;
   margin-inline-start: auto;
-}
-
-.summary-value {
-  font-size: clamp(32px, 2.9vw, 46px);
-  font-weight: 400;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text);
 }
 
 /* Signature Pure-White / Satin Pill Track for Hatched Progress Bars */
@@ -89,33 +74,35 @@
 .pipeline-stage-active {
   background: linear-gradient(
     180deg,
-    transparent 8%,
-    rgba(164, 206, 255, 0.26) 100%
+    transparent 0%,
+    rgba(164, 206, 255, 0.24) 68%,
+    transparent 100%
   );
 }
 :root[data-theme="dark"] .pipeline-stage-active {
   background: linear-gradient(
     180deg,
-    transparent 8%,
-    rgba(79, 148, 255, 0.16) 100%
+    transparent 0%,
+    rgba(79, 148, 255, 0.16) 68%,
+    transparent 100%
   );
 }
 
 /* Circular Dot-Matrix Equalizer */
 .data-dots {
-  margin: 14px 0 0;
+  margin: var(--space-group) 0 0;
 }
 .data-dots-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 10px;
+  gap: var(--space-nested);
 }
 .data-dots-column > div {
   height: 64px;
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-tight);
 }
 .data-dots-column span {
   width: 8.5px;
@@ -125,13 +112,15 @@
   flex-shrink: 0;
   animation: page-arrive 320ms var(--motion-ease);
 }
-.data-dots-column[data-peak="true"] span {
+.data-dots-column[data-peak="true"] span,
+.data-dots-column span[data-peak="true"] {
   background: var(--data-blue);
 }
 .data-dots--green .data-dots-column span {
   background: var(--data-green-muted);
 }
-.data-dots--green .data-dots-column[data-peak="true"] span {
+.data-dots--green .data-dots-column[data-peak="true"] span,
+.data-dots--green .data-dots-column span[data-peak="true"] {
   background: var(--data-green);
 }
 .data-dots-column small {
@@ -139,23 +128,13 @@
   text-align: center;
   font-size: 10px;
   color: var(--ui-muted);
-  margin-top: 6px;
+  margin-top: var(--space-tight);
 }
 .data-dots figcaption {
   font-size: 10.5px;
   color: var(--ui-muted);
   line-height: 1.5;
-  margin-top: 8px;
-}
-
-@media (max-width: 800px) {
-  .workspace-heading h1,
-  .dashboard-page > header h1 {
-    font-size: 34px;
-  }
-  .workspace-page {
-    padding: 18px 20px 36px;
-  }
+  margin-top: var(--space-related);
 }
 
 /* Iridescent / Accent-Harmonized Profile Avatar Ring (top right closeup) */
@@ -175,6 +154,6 @@
 @media (min-width: 1100px) {
   .task-overview .data-breakdown {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
+    gap: var(--space-card);
   }
 }

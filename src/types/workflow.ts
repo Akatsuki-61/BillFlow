@@ -5,7 +5,6 @@ export type TaskCreateInput = Pick<TaskItem, "id" | "title" | "description" | "s
 export type TaskPatchInput = Partial<Omit<TaskCreateInput, "id">> & {
   invoiceId?: string | null;
   invoiceItemId?: string | null;
-  invoiceCode?: string | null;
 };
 export interface TaskHistoryEntry { id: string; taskId: string; fromStatus: string | null; toStatus: string; occurredAt: string }
 export interface TrackingOffer { invoiceId: string; code: string; clientName: string; eligibleAt: string; advanceCents: number; receivedCents: number; currency: Currency }

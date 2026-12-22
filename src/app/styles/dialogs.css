@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-section);
   background: color-mix(in srgb, var(--theme-canvas) 55%, #14141b 20%);
   backdrop-filter: blur(9px);
   -webkit-app-region: no-drag !important;
@@ -63,9 +63,9 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-shrink: 0;
-  gap: 18px;
+  gap: var(--space-group);
   margin: 0;
-  padding: 28px 78px 22px 28px;
+  padding: var(--space-modal) var(--space-dialog-close-clearance) var(--space-card) var(--space-modal);
   border: 0;
   background: transparent;
 }
@@ -79,7 +79,7 @@
   line-height: 1.25;
 }
 .app-dialog .app-dialog-header p {
-  margin-top: 8px;
+  margin-top: var(--space-related);
   color: var(--ui-muted);
   font-size: 12.5px;
   font-weight: 400;
@@ -109,7 +109,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 28px 28px;
+  padding: var(--space-tight) var(--space-modal) var(--space-modal);
   scrollbar-gutter: stable;
 }
 .app-dialog .app-dialog-section {
@@ -124,16 +124,16 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-nested);
   margin: 0;
-  padding: 18px 28px;
+  padding: var(--space-card) var(--space-modal);
   border-top: 1px solid var(--ui-border);
   background: var(--ui-subtle);
 }
 .app-dialog-body
   > :where(div, fieldset, section)
   + :where(div, fieldset, section) {
-  margin-top: 20px;
+  margin-top: var(--dialog-section-gap, var(--space-card));
 }
 .app-dialog .app-dialog-body label {
   text-transform: none;
@@ -186,18 +186,18 @@
   resize: vertical;
 }
 .app-dialog .app-dialog-confirmation {
-  padding-top: 32px;
+  padding-top: var(--space-8);
   text-align: left;
 }
 .app-dialog-confirmation > :is(h2, h3) {
-  padding-right: 40px;
-  margin-top: 18px;
+  padding-right: var(--space-10);
+  margin-top: var(--space-group);
 }
 .app-dialog-confirmation > p {
   font-size: 13px;
   line-height: 1.7;
   color: var(--ui-muted);
-  margin-top: 12px;
+  margin-top: var(--space-nested);
 }
 .app-dialog-confirmation > div:first-child {
   margin-left: 0;
@@ -209,20 +209,20 @@
 }
 @media (max-width: 680px) {
   .app-dialog-backdrop {
-    padding: 12px;
+    padding: var(--space-nested);
   }
   .app-dialog {
     max-height: calc(100dvh - 24px);
     border-radius: 24px;
   }
   .app-dialog .app-dialog-header {
-    padding: 24px 68px 20px 22px;
+    padding: var(--space-section) var(--space-16) var(--space-card) var(--space-card);
   }
   .app-dialog .app-dialog-body {
-    padding-inline: 22px;
+    padding-inline: var(--space-card);
   }
   .app-dialog .app-dialog-footer {
-    padding-inline: 22px;
+    padding-inline: var(--space-card);
   }
   .app-dialog .app-dialog-close {
     top: 20px;

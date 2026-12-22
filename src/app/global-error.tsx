@@ -22,7 +22,7 @@ export default function GlobalError({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          padding: "24px",
+          padding: "var(--space-section, 24px)",
           fontFamily:
             "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif",
           backgroundColor: "#f8fafc",
@@ -37,16 +37,16 @@ export default function GlobalError({
             backgroundColor: "#ffffff",
             border: "1px solid #e2e8f0",
             borderRadius: "16px",
-            padding: "24px",
+            padding: "var(--space-section, 24px)",
             boxShadow: "0 10px 30px rgba(15, 23, 42, 0.08)",
           }}
         >
-          <h2 style={{ margin: "0 0 8px", fontSize: "17px", fontWeight: 600 }}>
+          <h2 style={{ margin: "0 0 var(--space-related, 8px)", fontSize: "17px", fontWeight: 600 }}>
             BillFlow ran into a display error
           </h2>
           <p
             style={{
-              margin: "0 0 14px",
+              margin: "0 0 var(--space-group, 16px)",
               fontSize: "13px",
               lineHeight: 1.5,
               color: "#475569",
@@ -58,26 +58,26 @@ export default function GlobalError({
           {error.message && (
             <p
               style={{
-                margin: "0 0 16px",
+                margin: "0 0 var(--space-group, 16px)",
                 fontSize: "12px",
                 fontFamily: "monospace",
                 color: "#9f1239",
                 backgroundColor: "#fff1f2",
                 border: "1px solid #fecdd3",
                 borderRadius: "8px",
-                padding: "8px 10px",
+                padding: "var(--space-related, 8px) var(--space-nested, 12px)",
                 wordBreak: "break-word",
               }}
             >
               {error.message}
             </p>
           )}
-          <div style={{ display: "flex", gap: "10px" }}>
+          <div style={{ display: "flex", gap: "var(--space-nested, 12px)" }}>
             <button
               type="button"
               onClick={reset}
               style={{
-                padding: "8px 14px",
+                padding: "var(--space-related, 8px) var(--space-group, 16px)",
                 borderRadius: "8px",
                 border: "none",
                 backgroundColor: "#0f172a",
@@ -93,7 +93,7 @@ export default function GlobalError({
               type="button"
               onClick={() => window.location.reload()}
               style={{
-                padding: "8px 14px",
+                padding: "var(--space-related, 8px) var(--space-group, 16px)",
                 borderRadius: "8px",
                 border: "1px solid #cbd5e1",
                 backgroundColor: "#ffffff",

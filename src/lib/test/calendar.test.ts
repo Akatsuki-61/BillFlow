@@ -311,4 +311,38 @@ describe("Calendar Date & Item Mapping", () => {
     expect(result.tasks[0].startTime).toBe("14:00");
     expect(result.tasks[0].endTime).toBe("15:00");
   });
+
+  it("converts UTC Z-suffixed ICS timestamps to local time while preserving floating timestamps", () => {
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:utc-event-1",
+      "SUMMARY:UTC Sync",
+      "DTSTART:20261120T120000Z",
+      "DTEND:20261120T130000Z",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:floating-event-1",
+      "SUMMARY:Floating Sync",
+      "DTSTART:20261120T093000",
+      "DTEND:20261120T103000",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const parsed = parseIcsCalendar(ics);
+    const utcEvt = parsed.find((e) => e.title === "UTC Sync");
+    const floatingEvt = parsed.find((e) => e.title === "Floating Sync");
+    const expectedLocalStart = new Date(Date.UTC(2026, 10, 20, 12, 0, 0));
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(utcEvt?.startDate).toBe(
+      `${expectedLocalStart.getFullYear()}-${pad(expectedLocalStart.getMonth() + 1)}-${pad(expectedLocalStart.getDate())}`,
+    );
+    expect(utcEvt?.startTime).toBe(
+      `${pad(expectedLocalStart.getHours())}:${pad(expectedLocalStart.getMinutes())}`,
+    );
+    expect(floatingEvt?.startDate).toBe("2026-11-20");
+    expect(floatingEvt?.startTime).toBe("09:30");
+  });
 });

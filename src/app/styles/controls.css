@@ -4,8 +4,8 @@
   overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
+  gap: var(--space-nested);
+  padding: var(--space-nested) var(--space-group);
   border-radius: 18px;
   background: var(--accent-toast-bg);
   border: 1px solid var(--accent-toast-border);
@@ -77,9 +77,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-related);
   min-height: 40px;
-  padding: 8px 16px;
+  padding: var(--space-related) var(--space-group);
   border: 1px solid transparent;
   border-radius: var(--ui-radius-control);
   font-size: 13px;
@@ -212,14 +212,14 @@
   background: transparent;
   color: var(--ui-secondary);
   min-height: 36px;
-  padding: 8px 12px;
+  padding: var(--space-related) var(--space-nested);
 }
 .ui-button--menu:hover {
   background: var(--ui-hover);
 }
 .ui-button--small {
   min-height: 32px;
-  padding: 5px 11px;
+  padding: var(--space-tight) var(--space-nested);
   border-radius: 10px;
   font-size: 12.5px;
 }
@@ -227,7 +227,7 @@
   width: 36px;
   height: 36px;
   min-height: 36px;
-  padding: 7px;
+  padding: var(--space-related);
   border-radius: 9999px;
   flex-shrink: 0;
 }
@@ -239,7 +239,7 @@
 :where(.ui-field) {
   min-height: 40px;
   border-radius: var(--ui-radius-control);
-  padding: 8px 14px;
+  padding: var(--space-related) var(--space-nested);
   font-size: 13px;
   line-height: 22px;
   background-color: var(--ui-surface-pure);
@@ -257,7 +257,7 @@
 .ui-field {
   min-height: 40px;
   border-radius: var(--ui-radius-control);
-  padding-block: 8px;
+  padding-block: var(--space-related);
   font-size: 13px;
   line-height: 22px;
   background-color: var(--ui-surface-pure);
@@ -299,7 +299,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 select option {
   background-color: var(--ui-surface, #ffffff);
   color: var(--ui-text, #0d0d12);
-  padding: 8px 12px;
+  padding: var(--space-related) var(--space-nested);
 }
 :root[data-theme="dark"] select option,
 [data-theme="dark"] select option,
@@ -317,11 +317,11 @@ select option {
 .ui-field-search,
 input.ui-search-input,
 input.ui-field-search {
-  padding-left: 40px !important;
+  padding-left: var(--space-10) !important;
 }
 .ui-textarea {
   min-height: 96px;
-  padding: 10px 14px;
+  padding: var(--space-nested);
   resize: vertical;
 }
 .ui-field:focus,
@@ -338,8 +338,8 @@ input.ui-field-search {
 }
 
 /* Custom Inset Select Chevrons (Prevents arrow touching corner border) */
-select:not([multiple]):not([size]):not(.appearance-none),
-select.ui-field:not(.appearance-none),
+select:not([multiple]):not([size]):not(.appearance-none):not(.ui-status-pill),
+select.ui-field:not(.appearance-none):not(.ui-status-pill),
 .ui-select {
   appearance: none !important;
   -webkit-appearance: none !important;
@@ -348,23 +348,23 @@ select.ui-field:not(.appearance-none),
   background-repeat: no-repeat;
   background-position: right 14px center;
   background-size: 15px 15px;
-  padding-right: 40px !important;
+  padding-right: var(--space-10) !important;
   cursor: pointer;
 }
 select::picker-icon {
   display: none;
 }
 
-[data-theme="dark"] select:not([multiple]):not([size]):not(.appearance-none),
-[data-theme="dark"] select.ui-field:not(.appearance-none),
+[data-theme="dark"] select:not([multiple]):not([size]):not(.appearance-none):not(.ui-status-pill),
+[data-theme="dark"] select.ui-field:not(.appearance-none):not(.ui-status-pill),
 [data-theme="dark"] .ui-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23A1A1AA' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.25 6.12 L6.82 8.69 C7.47 9.34 8.52 9.34 9.17 8.69 L11.74 6.12'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"])
-    select:not([multiple]):not([size]):not(.appearance-none),
-  :root:not([data-theme="light"]) select.ui-field:not(.appearance-none),
+    select:not([multiple]):not([size]):not(.appearance-none):not(.ui-status-pill),
+  :root:not([data-theme="light"]) select.ui-field:not(.appearance-none):not(.ui-status-pill),
   :root:not([data-theme="light"]) .ui-select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16' fill='none' stroke='%23A1A1AA' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.25 6.12 L6.82 8.69 C7.47 9.34 8.52 9.34 9.17 8.69 L11.74 6.12'/%3E%3C/svg%3E");
   }
@@ -376,15 +376,21 @@ select::-ms-expand {
 
 input[type="checkbox"] {
   accent-color: var(--ui-accent);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] input[type="checkbox"] {
+  color-scheme: dark;
+  accent-color: var(--theme-accent-solid);
 }
 
 .ui-segmented {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-tight);
   min-height: 40px;
-  padding: 3px;
+  padding: var(--space-tight);
   border-radius: 12px;
   background: linear-gradient(180deg, #dedee4 0%, #e9e9ee 100%);
   border: 1px solid rgba(0, 0, 0, 0.06);
@@ -408,9 +414,9 @@ input[type="checkbox"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-related);
   min-height: 32px;
-  padding: 5px 13px;
+  padding: var(--space-tight) var(--space-nested);
   border: 1px solid transparent;
   border-radius: 9px;
   color: var(--ui-muted);
@@ -474,12 +480,12 @@ input[type="checkbox"] {
 }
 .ui-segmented--compact {
   min-height: 34px;
-  padding: 2.5px;
+  padding: var(--space-tight);
   border-radius: 11px;
 }
 .ui-segmented--compact button {
   min-height: 27px;
-  padding: 4px 11px;
+  padding: var(--space-tight) var(--space-related);
   font-size: 12px;
   line-height: 18px;
   border-radius: 8px;

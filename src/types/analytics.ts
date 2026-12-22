@@ -5,6 +5,7 @@ export interface AnalyticsMonthlyTrend {
   label: string;
   revenueCents: number;
   expensesCents: number;
+  cashExpensesCents?: number;
   profitCents: number;
   marginPct: number;
 }

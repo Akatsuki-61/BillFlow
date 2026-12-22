@@ -19,7 +19,7 @@ export default function WorkspaceError({
         role="alert"
         className="ui-card max-w-md w-full p-6 space-y-4 text-left"
       >
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <h2 className="text-base font-semibold text-content-neutral-900">
             Something went wrong in this view
           </h2>
@@ -28,12 +28,12 @@ export default function WorkspaceError({
             reload the workspace to recover.
           </p>
           {error.message && (
-            <p className="text-[11px] font-mono text-content-rose-600 bg-surface-rose-50 border border-line-rose-200 rounded-lg px-2.5 py-2 break-words">
+            <p className="text-[11px] font-mono text-content-rose-600 bg-surface-rose-50 border border-line-rose-200 rounded-lg px-3 py-2 break-words">
               {error.message}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={reset}

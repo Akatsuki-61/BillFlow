@@ -684,13 +684,30 @@ function parseIcsDateTimeValue(rawVal: string): {
     };
   }
 
-  const [, y, m, d, hh, mm] = match;
-  const dateStr = `${y}-${m}-${d}`;
+  const [, y, m, d, hh, mm, ss, zFlag] = match;
   if (!hh || !mm) {
-    return { dateStr, timeStr: null, isAllDay: true };
+    return { dateStr: `${y}-${m}-${d}`, timeStr: null, isAllDay: true };
+  }
+  if (zFlag === "Z") {
+    const localDate = new Date(
+      Date.UTC(
+        Number(y),
+        Number(m) - 1,
+        Number(d),
+        Number(hh),
+        Number(mm),
+        Number(ss ?? "0"),
+      ),
+    );
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return {
+      dateStr: `${localDate.getFullYear()}-${pad(localDate.getMonth() + 1)}-${pad(localDate.getDate())}`,
+      timeStr: `${pad(localDate.getHours())}:${pad(localDate.getMinutes())}`,
+      isAllDay: false,
+    };
   }
   return {
-    dateStr,
+    dateStr: `${y}-${m}-${d}`,
     timeStr: `${hh}:${mm}`,
     isAllDay: false,
   };
@@ -953,9 +970,14 @@ export function hydrateTaskTimeSlots(
     if (key.startsWith(prefix)) inMemoryTaskTimeSlots.delete(key);
   for (const [id, slot] of Object.entries(slots))
     inMemoryTaskTimeSlots.set(prefix + id, slot);
-  if (typeof window !== "undefined")
-    window.localStorage.setItem(
-      profileStorageKey(TASK_TIME_SLOTS_STORAGE_KEY),
-      JSON.stringify(slots),
-    );
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        profileStorageKey(TASK_TIME_SLOTS_STORAGE_KEY),
+        JSON.stringify(slots),
+      );
+    } catch {
+      // Ignore storage quota or private-mode access errors.
+    }
+  }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import {
   SPRING_NAV_GLIDE,
   SPRING_MENU_POPOVER,
@@ -210,6 +210,7 @@ const CATEGORIES = [
 ] as const;
 
 export default function SupportPage() {
+  const reducedMotion = useReducedMotion();
   const {
     isElectron,
     settings,
@@ -316,7 +317,7 @@ export default function SupportPage() {
     <div className="workspace-page motion-page space-y-8 pb-16">
       {/* Page Header */}
       <PageHeader title="Help & Support">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <Button
             variant="secondary"
             onClick={handleCopyDiagnostics}
@@ -340,7 +341,7 @@ export default function SupportPage() {
             href="https://github.com/Akatsuki-61/BillFlow/issues"
             target="_blank"
             rel="noreferrer"
-            className="ui-button ui-button--primary text-xs font-semibold flex items-center gap-1.5"
+            className="ui-button ui-button--primary text-xs font-semibold flex items-center gap-2"
           >
             <Bug className="w-3.5 h-3.5" />
             <span>Report Issue</span>
@@ -377,7 +378,7 @@ export default function SupportPage() {
           </p>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3.5 inset-y-0 my-auto pointer-events-none" />
+            <Search className="w-4 h-4 text-content-neutral-400 absolute left-3 inset-y-0 my-auto pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -390,7 +391,7 @@ export default function SupportPage() {
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 inset-y-0 my-auto w-7 h-7 flex items-center justify-center rounded-md text-content-neutral-400 hover:text-content-neutral-700 hover:bg-surface-neutral-100 transition-colors cursor-pointer"
+                className="absolute right-2 inset-y-0 my-auto w-7 h-7 flex items-center justify-center rounded-md text-content-neutral-400 hover:text-content-neutral-700 hover:bg-surface-neutral-100 transition-colors cursor-pointer"
                 aria-label="Clear search query"
               >
                 <X className="w-4 h-4 hover:scale-100" />
@@ -399,7 +400,7 @@ export default function SupportPage() {
           </div>
 
           {searchQuery.trim() && (
-            <div className="bg-surface rounded-xl border border-line-neutral-200/90 shadow-md p-3.5 max-h-72 overflow-y-auto space-y-2 mt-2">
+            <div className="bg-surface rounded-xl border border-line-neutral-200/90 shadow-md p-4 max-h-72 overflow-y-auto space-y-2 mt-2">
               <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-content-neutral-500 uppercase tracking-wider">
                 <span>
                   {liveSearchResults.length}{" "}
@@ -439,13 +440,13 @@ export default function SupportPage() {
                             block: "center",
                           });
                       }}
-                      className="w-full text-left py-2.5 px-2 rounded-lg hover:bg-surface-neutral-50 transition-colors group cursor-pointer block"
+                      className="w-full text-left py-2 px-2 rounded-lg hover:bg-surface-neutral-50 transition-colors group cursor-pointer block"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-content-neutral-900 group-hover:text-accent">
                           {faq.question}
                         </span>
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-surface-neutral-100 text-content-neutral-600 shrink-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded bg-surface-neutral-100 text-content-neutral-600 shrink-0">
                           {faq.category}
                         </span>
                       </div>
@@ -573,7 +574,7 @@ export default function SupportPage() {
               <h3 className="text-sm font-semibold text-content-neutral-900">
                 Workspace Diagnostics & Environment
               </h3>
-              <p className="text-xs text-content-neutral-500 mt-0.5">
+              <p className="text-xs text-content-neutral-500 mt-1">
                 Technical state of your active local database and desktop
                 session.
               </p>
@@ -586,7 +587,7 @@ export default function SupportPage() {
                 variant="secondary"
                 size="small"
                 onClick={handleRevealDb}
-                className="text-xs flex items-center gap-1.5"
+                className="text-xs flex items-center gap-2"
                 title="Open SQLite database folder in Finder or Explorer"
               >
                 <Folder className="w-3.5 h-3.5 text-content-neutral-500" />
@@ -600,7 +601,7 @@ export default function SupportPage() {
               variant="secondary"
               size="small"
               onClick={handleCopyDiagnostics}
-              className="text-xs flex items-center gap-1.5"
+              className="text-xs flex items-center gap-2"
             >
               <IconCrossfade
                 iconKey={copiedDiag ? "copied" : "copy"}
@@ -618,19 +619,19 @@ export default function SupportPage() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="p-3.5 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
+          <div className="p-4 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
             <span className="text-[11px] font-semibold text-content-neutral-500 uppercase tracking-wider block">
               Runtime
             </span>
-            <div className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-content-emerald-500" />
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-surface-emerald-500" />
               <span className="text-xs font-semibold text-content-neutral-900">
                 {isElectron ? "Desktop Native" : "Web Preview"}
               </span>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
+          <div className="p-4 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
             <span className="text-[11px] font-semibold text-content-neutral-500 uppercase tracking-wider block">
               Records Tracked
             </span>
@@ -639,7 +640,7 @@ export default function SupportPage() {
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
+          <div className="p-4 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
             <span className="text-[11px] font-semibold text-content-neutral-500 uppercase tracking-wider block">
               Tasks & Vendors
             </span>
@@ -648,7 +649,7 @@ export default function SupportPage() {
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
+          <div className="p-4 rounded-xl bg-surface-tinted/50 border border-line-neutral-100 space-y-1">
             <span className="text-[11px] font-semibold text-content-neutral-500 uppercase tracking-wider block">
               Default Currency
             </span>
@@ -659,7 +660,7 @@ export default function SupportPage() {
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-surface-neutral-50/70 border border-line-neutral-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="p-4 rounded-xl bg-surface-neutral-50/70 border border-line-neutral-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 overflow-hidden">
             <Database className="w-4 h-4 text-accent shrink-0" />
             <span className="text-content-neutral-500 shrink-0">
@@ -685,13 +686,14 @@ export default function SupportPage() {
             <h3 className="text-lg font-semibold text-content-neutral-900">
               Frequently Asked Questions & Workflow Reference
             </h3>
-            <p className="text-xs text-content-neutral-500 mt-0.5">
+            <p className="text-xs text-content-neutral-500 mt-1">
               Select a category or search terms above to find detailed guidance.
             </p>
           </div>
 
           {/* Category Filter Pills */}
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <LayoutGroup id="support-category-filter">
+          <div className="flex items-center gap-2 flex-wrap">
             {CATEGORIES.map((cat) => {
               const active = selectedCategory === cat.id;
               return (
@@ -699,7 +701,7 @@ export default function SupportPage() {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer active:scale-[0.97] ${
+                  className={`relative px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer active:scale-[0.97] ${
                     active
                       ? "text-white"
                       : "bg-surface-tinted text-content-neutral-600 hover:text-content-neutral-900 hover:bg-surface-tinted/80"
@@ -709,7 +711,7 @@ export default function SupportPage() {
                     <m.span
                       layoutId="support-category-pill"
                       transition={SPRING_NAV_GLIDE}
-                      className="absolute inset-0 rounded-lg bg-accent shadow-xs"
+                      className="absolute inset-0 rounded-lg bg-accent-solid shadow-xs"
                     />
                   )}
                   <span className="relative z-10">{cat.label}</span>
@@ -717,6 +719,7 @@ export default function SupportPage() {
               );
             })}
           </div>
+          </LayoutGroup>
         </div>
 
         {/* FAQ List */}
@@ -759,14 +762,14 @@ export default function SupportPage() {
                     type="button"
                     onClick={() => toggleAccordion(faq.id)}
                     aria-expanded={isOpen}
-                    className="w-full p-4.5 text-left flex items-center justify-between gap-4 cursor-pointer focus:outline-none"
+                    className="w-full p-5 text-left flex items-center justify-between gap-4 cursor-pointer focus:outline-none"
                   >
                     <span className="text-sm font-semibold text-content-neutral-900">
                       {faq.question}
                     </span>
                     <ChevronDown
                       className={`w-4 h-4 text-content-neutral-500 shrink-0 transition-transform duration-200 ${
-                        isOpen ? "rotate-180 text-accent" : ""
+                        isOpen ? "text-accent" : ""
                       }`}
                     />
                   </button>
@@ -791,20 +794,20 @@ export default function SupportPage() {
                         <m.div
                           initial={{ opacity: 0, y: 4 }}
                           animate={{ opacity: 1, y: 0 }}
-                          transition={detailSettleTransition(0)}
-                          className="px-4.5 pb-4.5 pt-1 border-t border-line-neutral-100/70 text-xs text-content-neutral-600 leading-relaxed space-y-3"
+                          transition={detailSettleTransition(0, Boolean(reducedMotion))}
+                          className="px-5 pb-5 pt-1 border-t border-line-neutral-100/70 text-xs text-content-neutral-600 leading-relaxed space-y-3"
                         >
                           <p>{faq.answer}</p>
                           {faq.actionHref && (
                             <m.div
                               initial={{ opacity: 0, y: 4 }}
                               animate={{ opacity: 1, y: 0 }}
-                              transition={detailSettleTransition(1)}
+                              transition={detailSettleTransition(1, Boolean(reducedMotion))}
                               className="pt-2"
                             >
                               <Link
                                 href={faq.actionHref}
-                                className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline"
+                                className="inline-flex items-center gap-2 font-semibold text-accent hover:underline"
                               >
                                 <span>{faq.actionText || "Learn more"}</span>
                                 <ArrowRight className="w-3.5 h-3.5" />
@@ -843,7 +846,7 @@ export default function SupportPage() {
             href="https://github.com/Akatsuki-61/BillFlow#readme"
             target="_blank"
             rel="noreferrer"
-            className="ui-button ui-button--secondary text-xs font-semibold flex items-center gap-1.5"
+            className="ui-button ui-button--secondary text-xs font-semibold flex items-center gap-2"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Project Guide</span>
@@ -854,7 +857,7 @@ export default function SupportPage() {
             href="https://github.com/Akatsuki-61/BillFlow/issues"
             target="_blank"
             rel="noreferrer"
-            className="ui-button ui-button--primary text-xs font-semibold flex items-center gap-1.5"
+            className="ui-button ui-button--primary text-xs font-semibold flex items-center gap-2"
           >
             <Bug className="w-3.5 h-3.5" />
             <span>Feedback & Issues</span>

@@ -68,7 +68,7 @@
   display: inline-flex;
   align-items: center;
   height: 24px;
-  padding: 0 9px;
+  padding: 0 var(--space-related);
   border-radius: 8px;
   background: var(--ui-keycap-bg);
   border: 1px solid var(--ui-keycap-border);
@@ -102,8 +102,8 @@
 }
 
 .task-priority-pill {
-  gap: 5px;
-  padding: 0 8px;
+  gap: var(--space-tight);
+  padding: 0 var(--space-related);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.03em;

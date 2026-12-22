@@ -367,8 +367,10 @@ export function computeCashflowRunwayCard(
   currency: Currency,
 ) {
   const monthlyBurnCents = Math.round(
-    financials.monthlyTrends.reduce((sum, m) => sum + m.expensesCents, 0) /
-      Math.max(1, financials.monthlyTrends.length),
+    financials.monthlyTrends.reduce(
+      (sum, m) => sum + (m.cashExpensesCents ?? m.expensesCents),
+      0,
+    ) / Math.max(1, financials.monthlyTrends.length),
   );
 
   if (monthlyBurnCents > 0) {

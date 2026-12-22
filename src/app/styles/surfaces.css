@@ -58,11 +58,11 @@
 .workspace-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-section);
   width: 100%;
   max-width: 100%;
   margin-inline: auto;
-  padding: 12px 34px 40px;
+  padding: var(--space-page-top) var(--space-page-x) var(--space-page-bottom);
 }
 .workspace-page > :not([data-motion-surface]) {
   margin-block: 0;
@@ -75,9 +75,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 20px;
+  gap: var(--space-nested) var(--space-card);
   min-height: 54px;
-  padding-block: 4px;
+  padding-block: var(--space-tight);
   margin-bottom: 0;
 }
 .workspace-heading {
@@ -87,7 +87,7 @@
 .workspace-heading-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-nested);
 }
 .workspace-heading h1 {
   font-family:
@@ -104,7 +104,7 @@
   margin: 0;
 }
 .workspace-heading p {
-  margin-top: 6px;
+  margin-top: var(--space-tight);
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--ui-muted);
@@ -114,7 +114,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-related);
 }
 .workspace-actions > div {
   flex-wrap: wrap;
@@ -157,8 +157,8 @@
 .zentra-pill-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
+  gap: var(--space-tight);
+  padding: var(--space-tight) var(--space-nested);
   border-radius: 9px;
   background: var(--ui-keycap-bg);
   border: 1px solid var(--ui-keycap-border);
@@ -179,8 +179,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: var(--space-tight);
+  padding: var(--space-tight) var(--space-related);
   border-radius: var(--ui-radius-status-pill);
   background: var(--pill-bg);
   border: 1px solid var(--pill-border);
@@ -329,9 +329,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-related);
   height: 40px;
-  padding: 0 15px;
+  padding: 0 var(--space-group);
   border-radius: 12px;
   background: var(--ui-keycap-bg);
   border: 1px solid var(--ui-keycap-border);
@@ -360,9 +360,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-related);
   height: 40px;
-  padding: 0 14px;
+  padding: 0 var(--space-group);
   border-radius: 12px;
   background: var(--ui-keycap-bg);
   border: 1px solid var(--ui-keycap-border);

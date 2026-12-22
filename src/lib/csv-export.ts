@@ -106,9 +106,10 @@ function splitMultiCurrencyTable(
   );
   return [
     blocks[0],
-    ...blocks
-      .slice(1)
-      .map((block) => block.slice(block.indexOf(sep) + sep.length)),
+    ...blocks.slice(1).map((block) => {
+      const idx = block.indexOf(sep);
+      return idx === -1 ? block : block.slice(idx + sep.length);
+    }),
   ].join(sep);
 }
 
@@ -197,13 +198,12 @@ export function generateOverdueSummaryCsv(
   invoices: InvoiceWithClient[],
   options?: { referenceDate?: Date },
 ): string {
-  const multi = splitMultiCurrencyTable(invoices, "\r\n", (subset) =>
+  const refDate = options?.referenceDate || new Date();
+  const overdueList = getSortedOverdue(invoices, refDate);
+  const multi = splitMultiCurrencyTable(overdueList, "\r\n", (subset) =>
     generateOverdueSummaryCsv(subset, options),
   );
   if (multi !== null) return multi;
-
-  const refDate = options?.referenceDate || new Date();
-  const overdueList = getSortedOverdue(invoices, refDate);
 
   const headers = [
     "Invoice Number",
@@ -581,12 +581,11 @@ export function generateOverdueTsvForClipboard(
   invoices: InvoiceWithClient[],
   referenceDate = new Date(),
 ): string {
-  const multi = splitMultiCurrencyTable(invoices, "\n", (subset) =>
+  const overdueList = getSortedOverdue(invoices, referenceDate);
+  const multi = splitMultiCurrencyTable(overdueList, "\n", (subset) =>
     generateOverdueTsvForClipboard(subset, referenceDate),
   );
   if (multi !== null) return multi;
-
-  const overdueList = getSortedOverdue(invoices, referenceDate);
   const headers = [
     "#",
     "Invoice Number",
